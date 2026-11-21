@@ -343,9 +343,18 @@ def _pull_manifest_blob_impl(rctx):
         "digest",
         manifest_info.digest,
     )
+
+    # The same bytes as a blob, for a digest that is also used as one (such as a
+    # layer of a referrer that carries a pulled manifest): one repository serves
+    # a digest, whatever it is used as.
+    rctx.file(
+        "blob",
+        content = manifest_info.data,
+        executable = False,
+    )
     rctx.file(
         "BUILD.bazel",
-        content = """exports_files(["manifest.json"])
+        content = """exports_files(["manifest.json", "blob"])
 
 filegroup(
     name = "manifest",
