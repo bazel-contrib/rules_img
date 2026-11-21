@@ -5,6 +5,7 @@ bazel_dep(name = "rules_go", version = "0.65.0")
 bazel_dep(name = "rules_img", version = "0.3.26")
 bazel_dep(name = "rules_img_internal_tools", version = "0.0.1")
 bazel_dep(name = "rules_img_private", version = "0.0.1")
+bazel_dep(name = "rules_img_sbom", version = "0.0.1")
 bazel_dep(name = "rules_img_signer_cosign", version = "0.0.1")
 bazel_dep(name = "rules_img_tool", version = "0.3.26")
 
@@ -15,6 +16,38 @@ go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk")
 go_sdk.download(version = "1.27.3")  # Keep in sync with the root MODULE.bazel.
 
 register_toolchains("@rules_img_tool//toolchain:all")
+
+# Every published image gets a CycloneDX and an SPDX SBOM, pushed (and signed)
+# along with it as OCI referrers.
+register_toolchains("@rules_img_sbom//toolchains:cyclonedx_and_spdx")
+
+# rules_img_sbom is overridden to its source here (see .bazelrc), so it builds its
+# SBOM writer from source; two of its Go dependencies need overrides that only the
+# root module can declare. (A released rules_img_sbom downloads a prebuilt SBOM
+# writer and needs none of this.)
+bazel_dep(name = "gazelle", version = "0.54.0")
+
+go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps")
+
+# supplychain-go ships BUILD files that a Go repository can't load.
+go_deps.gazelle_override(
+    build_file_generation = "clean",
+    path = "github.com/bazel-contrib/supply-chain/lib/supplychain-go",
+)
+
+# Windows builds of syft (through hcsshim): the checked-in generated code of
+# cgroups' metrics.
+go_deps.gazelle_override(
+    directives = ["gazelle:go_generate_proto false"],
+    path = "github.com/containerd/cgroups/v3",
+)
+
+# syft embeds its CPE dictionary from a directory that is a Go package of its own.
+go_deps.module_override(
+    patch_strip = 1,
+    patches = ["@rules_img_sbom//third_party:syft-cpe-index-embed.patch"],
+    path = "github.com/anchore/syft",
+)
 
 http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
 
