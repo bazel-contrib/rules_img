@@ -55,6 +55,11 @@ type Options struct {
 	// again after a network error or a response that says to try again later.
 	// Unset, it tries three times.
 	Backoff remote.Backoff
+	// Index is the image index (raw) whose entries BuildKitAttestationType
+	// searches: the index the subjects of Discover belong to. Unset, they
+	// have no BuildKit attestations. A subject it lists as an attestation
+	// manifest has no referrers: Discover doesn't look for them.
+	Index []byte
 }
 
 // Source tells where a listing came from.
@@ -374,12 +379,33 @@ const AnyArtifactType = "*"
 // artifacts instead (see discoverCosign), which aren't referrers in the OCI
 // sense: they're found by a tag named after subject, and only their signed
 // payloads tie them to it. AnyArtifactType doesn't select them: request them
-// next to it.
+// next to it. So does BuildKitAttestationType, which finds the BuildKit
+// attestation manifests that options.Index lists for subject (see
+// BuildKitAttestations): no request is made for those.
 func Discover(ctx context.Context, repo name.Repository, subject string, artifactTypes []string, options Options) (map[string][]string, error) {
 	found := make(map[string][]string, len(artifactTypes))
+	// A BuildKit attestation manifest is an attestation, not an image: its
+	// referrers (and cosign tags) aren't looked for, which saves a request per
+	// artifact type for every platform of an image built with attestations.
+	if _, attestation, err := BuildKitAttestationSubject(options.Index, subject); err != nil {
+		return nil, err
+	} else if attestation {
+		for _, artifactType := range artifactTypes {
+			found[artifactType] = []string{}
+		}
+		return found, nil
+	}
 	var ociTypes []string
 	for _, artifactType := range artifactTypes {
 		found[artifactType] = []string{}
+		if artifactType == BuildKitAttestationType {
+			attestations, err := BuildKitAttestations(options.Index, subject)
+			if err != nil {
+				return nil, err
+			}
+			found[artifactType] = attestations
+			continue
+		}
 		suffix, ok := cosignTagSuffix(artifactType)
 		if !ok {
 			ociTypes = append(ociTypes, artifactType)

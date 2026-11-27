@@ -330,13 +330,7 @@ func referrerJobs(requests []ReferrerRequest, imagesByDigest map[string]ImageInf
 			sourcesByReferrer[request.Digest] = sources
 			order = append(order, request.Digest)
 		}
-		for repository, registries := range anchorSources {
-			for _, registry := range registries {
-				if !slices.Contains(sources[repository], registry) {
-					sources[repository] = append(sources[repository], registry)
-				}
-			}
-		}
+		addSources(sources, anchorSources)
 	}
 	jobs := make([]ManifestDownloadJob, 0, len(order))
 	for _, digest := range order {
@@ -349,15 +343,16 @@ func referrerJobs(requests []ReferrerRequest, imagesByDigest map[string]ImageInf
 	return jobs
 }
 
-// attributeCosignArtifacts records the subject of the cosign tag-scheme
-// artifacts that were discovered: the manifest whose cosign tag they were found
-// under, which their signed payloads were checked to name (their manifests have
-// no subject field to record).
-func attributeCosignArtifacts(requests []DiscoveryRequest, discovered map[string]map[string][]string, ociRefGraph map[string]RefGraphEntry) {
+// attributeCosignArtifacts records the subject of the artifacts discovered by
+// a pseudo artifact type, whose manifests may have no subject field to record:
+// cosign's tag-scheme artifacts, about the manifest whose cosign tag they were
+// found under (which their signed payloads were checked to name), and BuildKit
+// attestation manifests, about the manifest the image index lists them for.
+func attributeCosignArtifacts(requests []DiscoveryRequest, discovered map[string]map[string][]string, imagesByDigest map[string]ImageInfo, ociRefGraph map[string]RefGraphEntry) {
 	for _, discovery := range requests {
 		for _, manifest := range treeOf(discovery.Anchor, ociRefGraph) {
 			for _, artifactType := range discovery.ArtifactTypes {
-				if !imgreferrers.IsCosignTagType(artifactType) {
+				if !imgreferrers.IsCosignTagType(artifactType) && artifactType != imgreferrers.BuildKitAttestationType {
 					continue
 				}
 				for _, referrer := range discovered[manifest][artifactType] {
@@ -384,31 +379,59 @@ func attributeCosignArtifacts(requests []DiscoveryRequest, discovered map[string
 // without a subject field: cosign's tag-scheme artifacts, about the manifest of
 // their anchor's tree that their signed payloads name. Their layers are read
 // from the sources of the images containing the anchor.
-func attributePinnedCosignArtifacts(ctx context.Context, requests []ReferrerRequest, manifests map[string][]byte, imagesByDigest map[string]ImageInfo, ociRefGraph map[string]RefGraphEntry) error {
+func attributePinnedCosignArtifacts(ctx context.Context, requests []ReferrerRequest, manifests map[string][]byte, imagesByDigest map[string]ImageInfo, ociRefGraph map[string]RefGraphEntry, indexes *indexCache) error {
+	options := pull.ReferrersOptions(registryopts.DirectTransport())
 	for _, request := range requests {
 		entry, ok := ociRefGraph[request.Digest]
 		raw := manifests[request.Digest]
 		if !ok || entry.Kind != "manifest" {
 			continue
 		}
-		sources := mergedSources(request.Anchor, imagesByDigest, ociRefGraph)
-		if sources == nil {
+		// The anchor itself, if it is an index (which lists the attestations
+		// of its children), else the indexes that list the anchor.
+		candidates := buildKitIndexes(request.Anchor, request.Anchor, imagesByDigest, ociRefGraph)
+		if anchor, ok := ociRefGraph[request.Anchor]; ok && anchor.Kind == "index" {
+			candidates = []string{request.Anchor}
+		}
+		if entry.Subject != "" {
+			// Its own, or one an index that still counts named (an index is
+			// content-addressed: what it lists doesn't change).
+			if entry.SubjectIndex == "" || slices.Contains(candidates, entry.SubjectIndex) {
+				continue
+			}
+			entry.Subject, entry.SubjectIndex = "", ""
+			ociRefGraph[request.Digest] = entry
+		}
+		sources := orderedSources(mergedSources(request.Anchor, imagesByDigest, ociRefGraph))
+		if len(sources) == 0 {
 			continue
+		}
+		// A BuildKit attestation manifest (oci-artifact=false) of the anchor index:
+		// the index names its subject.
+		if anchor, ok := ociRefGraph[request.Anchor]; ok && anchor.Kind == "index" {
+			subject, found, err := buildKitAttestationSubject(indexes, request.Anchor, request.Digest, sources)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "Warning: %v (not attributing %s as a BuildKit attestation)\n", err, request.Digest)
+			}
+			if found && slices.Contains(tree, subject) {
+				entry.Subject, entry.SubjectIndex = subject, index
+				ociRefGraph[request.Digest] = entry
+				attributed = true
+				break
+			}
 		}
 		read := func(layer registryv1.Descriptor) ([]byte, error) {
 			var lastErr error
-			for repository, registries := range sources {
-				for _, registry := range registries {
-					repo, err := name.NewRepository(fmt.Sprintf("%s/%s", registry, repository), registryopts.NameOptions()...)
-					if err != nil {
-						return nil, err
-					}
-					data, err := imgreferrers.RemoteLayers(ctx, repo, pull.ReferrersOptions(registryopts.DirectTransport()))(layer)
-					if err == nil {
-						return data, nil
-					}
-					lastErr = err
+			for _, src := range sources {
+				repo, err := src.repository()
+				if err != nil {
+					return nil, err
 				}
+				data, err := imgreferrers.RemoteLayers(ctx, repo, options)(layer)
+				if err == nil {
+					return data, nil
+				}
+				lastErr = err
 			}
 			return nil, lastErr
 		}
@@ -422,6 +445,113 @@ func attributePinnedCosignArtifacts(ctx context.Context, requests []ReferrerRequ
 	return nil
 }
 
+// buildKitAttestationSubject returns the manifest that the image index lists
+// the BuildKit attestation manifest digest for.
+func buildKitAttestationSubject(indexes *indexCache, index, digest string, sources []source) (string, bool, error) {
+	raw, err := indexes.get(index, sources)
+	if err != nil {
+		return "", false, err
+	}
+	return imgreferrers.BuildKitAttestationSubject(raw, digest)
+}
+
+// source is a registry serving a repository.
+type source struct {
+	repo     string
+	registry string
+}
+
+func (s source) String() string { return s.registry + "/" + s.repo }
+
+func (s source) repository() (name.Repository, error) {
+	repo, err := name.NewRepository(s.String(), registryopts.NameOptions()...)
+	if err != nil {
+		return name.Repository{}, fmt.Errorf("creating repository reference: %w", err)
+	}
+	return repo, nil
+}
+
+// orderedSources lists the sources in the order to try them: repositories
+// sorted (a map has no order of its own), each one's registries in the given
+// order. That keeps what a fetch finds independent of map iteration order.
+func orderedSources(sources map[string][]string) []source {
+	repositories := make([]string, 0, len(sources))
+	for repository := range sources {
+		repositories = append(repositories, repository)
+	}
+	slices.Sort(repositories)
+	var ordered []source
+	for _, repository := range repositories {
+		for _, registry := range sources[repository] {
+			ordered = append(ordered, source{repo: repository, registry: registry})
+		}
+	}
+	return ordered
+}
+
+// indexCache fetches every image index once, however many manifests of its
+// tree need it.
+type indexCache struct {
+	// fetch gets the manifest digest from src.
+	fetch func(src source, digest string) ([]byte, error)
+
+	mu      sync.Mutex
+	entries map[string]*cachedIndex
+}
+
+type cachedIndex struct {
+	once sync.Once
+	raw  []byte
+	err  error
+}
+
+func newIndexCache() *indexCache {
+	options := pull.ReferrersOptions(registryopts.DirectTransport())
+	return &indexCache{
+		fetch: func(src source, digest string) ([]byte, error) {
+			repo, err := src.repository()
+			if err != nil {
+				return nil, err
+			}
+			descriptor, err := remote.Get(repo.Digest(digest), options.Remote...)
+			if err != nil {
+				return nil, err
+			}
+			return descriptor.Manifest, nil
+		},
+		entries: map[string]*cachedIndex{},
+	}
+}
+
+// get returns the image index digest, from the first of sources that has it.
+// go-containerregistry checks its content against the digest, so it doesn't
+// matter which source that is.
+func (c *indexCache) get(digest string, sources []source) ([]byte, error) {
+	c.mu.Lock()
+	entry, ok := c.entries[digest]
+	if !ok {
+		entry = &cachedIndex{}
+		c.entries[digest] = entry
+	}
+	c.mu.Unlock()
+	entry.once.Do(func() {
+		var lastErr error
+		for _, src := range sources {
+			raw, err := c.fetch(src, digest)
+			if err == nil {
+				entry.raw = raw
+				return
+			}
+			lastErr = err
+		}
+		if lastErr == nil {
+			lastErr = fmt.Errorf("no sources available")
+		}
+		entry.err = fmt.Errorf("fetching the image index %s: %w", digest, lastErr)
+	})
+	return entry.raw, entry.err
+}
+
 // treeOf returns the anchor and, if it is an index, its children.
 func treeOf(anchor string, ociRefGraph map[string]RefGraphEntry) []string {
 	tree := []string{anchor}
@@ -431,17 +561,24 @@ func treeOf(anchor string, ociRefGraph map[string]RefGraphEntry) []string {
 	return tree
 }
 
-// mergedSources returns the merged sources of every image whose tree contains digest.
+// mergedSources returns the merged sources of every image whose tree contains
+// digest, or nil if none does. The images are visited in digest order, so the
+// registries of a repository are in the same order every time.
 func mergedSources(digest string, imagesByDigest map[string]ImageInfo, ociRefGraph map[string]RefGraphEntry) map[string][]string {
+	roots := make([]string, 0, len(imagesByDigest))
+	for rootDigest := range imagesByDigest {
+		roots = append(roots, rootDigest)
+	}
+	slices.Sort(roots)
 	var sources map[string][]string
-	for rootDigest, img := range imagesByDigest {
+	for _, rootDigest := range roots {
 		if !treeContains(rootDigest, digest, ociRefGraph) {
 			continue
 		}
 		if sources == nil {
 			sources = map[string][]string{}
 		}
-		addSources(sources, img.Sources)
+		addSources(sources, imagesByDigest[rootDigest].Sources)
 	}
 	return sources
 }
@@ -461,7 +598,10 @@ func addSources(into, from map[string][]string) {
 type discoveryJob struct {
 	manifest      string
 	artifactTypes []string
-	sources       map[string][]string
+	sources       []source
+	// index is the image index the manifest belongs to (the anchor, if it is
+	// an index), whose entries name its BuildKit attestations.
+	index string
 }
 
 // buildKitIndexesKey records, next to the BuildKit attestations discovered for
@@ -481,6 +621,34 @@ func discoverReferrers(ctx context.Context, requests []DiscoveryRequest, imagesB
 	// referrer found that way is fetched from.
 	typeSources := map[string]map[string]map[string][]string{}
 	var order []string
+	// indexes are the indexes whose BuildKit attestations of a manifest are
+	// asked for: those of the requests that select them. otherIndexes are those
+	// of the other requests, which only tell which manifests are attestations
+	// themselves (and have no referrers to look for).
+	indexes := map[string][]string{}
+	otherIndexes := map[string][]string{}
+	for _, request := range requests {
+		if mergedSources(request.Anchor, imagesByDigest, ociRefGraph) == nil {
+			continue
+		}
+		into := otherIndexes
+		if slices.Contains(request.ArtifactTypes, imgreferrers.BuildKitAttestationType) {
+			into = indexes
+		}
+		for _, manifest := range treeOf(request.Anchor, ociRefGraph) {
+			for _, index := range buildKitIndexes(request.Anchor, manifest, imagesByDigest, ociRefGraph) {
+				if !slices.Contains(into[manifest], index) {
+					into[manifest] = append(into[manifest], index)
+				}
+			}
+		}
+	}
+	for _, manifestIndexes := range indexes {
+		slices.Sort(manifestIndexes)
+	}
+	for _, manifestIndexes := range otherIndexes {
+		slices.Sort(manifestIndexes)
+	}
 	for _, request := range requests {
 		anchorSources := mergedSources(request.Anchor, imagesByDigest, ociRefGraph)
 		if anchorSources == nil {
@@ -525,12 +693,39 @@ func discoverReferrers(ctx context.Context, requests []DiscoveryRequest, imagesB
 
 	var jobs []discoveryJob
 	for _, manifest := range order {
-		if len(missing[manifest]) > 0 {
-			jobs = append(jobs, discoveryJob{manifest: manifest, artifactTypes: missing[manifest], sources: sources[manifest]})
+		// One job per set of sources: the artifact types looked for in the
+		// same ones are looked for together.
+		var groups [][]string
+		groupOf := map[string]int{}
+		for _, artifactType := range missing[manifest] {
+			key := strings.Join(orderedSources(typeSources[manifest][artifactType]), "\n")
+			i, ok := groupOf[key]
+			if !ok {
+				i = len(groups)
+				groupOf[key] = i
+				groups = append(groups, nil)
+			}
+			groups[i] = append(groups[i], artifactType)
+		}
+		for _, types := range groups {
+			jobIndexes := indexes[manifest]
+			if !slices.Contains(types, imgreferrers.BuildKitAttestationType) {
+				// Only to tell whether the manifest is an attestation: one does.
+				jobIndexes = append(slices.Clone(indexes[manifest]), otherIndexes[manifest]...)
+				if len(jobIndexes) > 1 {
+					jobIndexes = jobIndexes[:1]
+				}
+			}
+			indexSources := map[string][]string{}
+			for _, index := range jobIndexes {
+				indexSources[index] = orderedSources(mergedSources(index, imagesByDigest, ociRefGraph))
+			}
+			jobs = append(jobs, discoveryJob{manifest: manifest, artifactTypes: types, sources: orderedSources(typeSources[manifest][types[0]]), indexes: jobIndexes, indexSources: indexSources})
 		}
 	}
 	results := make([]map[string][]string, len(jobs))
 	errs := make([]error, len(jobs))
+	indexCache := newIndexCache()
 	var wg sync.WaitGroup
 	semaphore := make(chan struct{}, 10)
 	for i, job := range jobs {
@@ -539,7 +734,7 @@ func discoverReferrers(ctx context.Context, requests []DiscoveryRequest, imagesB
 			defer wg.Done()
 			semaphore <- struct{}{}
 			defer func() { <-semaphore }()
-			results[i], errs[i] = discoverFromSources(ctx, job)
+			results[i], errs[i] = discoverFromSources(ctx, job, indexCache)
 		}()
 	}
 	wg.Wait()
@@ -574,21 +769,30 @@ func cachedDiscovery(facts Facts, manifest string) map[string][]string {
 }
 
 // discoverFromSources queries the sources in turn until one answers.
-func discoverFromSources(ctx context.Context, job discoveryJob) (map[string][]string, error) {
-	var lastErr error
-	for repository, registries := range job.sources {
-		for _, registry := range registries {
-			repo, err := name.NewRepository(fmt.Sprintf("%s/%s", registry, repository), registryopts.NameOptions()...)
-			if err != nil {
-				return nil, fmt.Errorf("creating repository reference: %w", err)
-			}
-			found, err := imgreferrers.Discover(ctx, repo, job.manifest, job.artifactTypes, pull.ReferrersOptions(registryopts.DirectTransport()))
-			if err == nil {
-				return found, nil
-			}
-			lastErr = err
-			fmt.Fprintf(os.Stderr, "Warning: Failed to discover referrers from %s/%s: %v\n", registry, repository, err)
+func discoverFromSources(ctx context.Context, job discoveryJob, indexes *indexCache) (map[string][]string, error) {
+	options := pull.ReferrersOptions(registryopts.DirectTransport())
+	// The index names the BuildKit attestation manifests of its children, and
+	// tells which of them are attestation manifests, which have no referrers
+	// to look for.
+	if job.index != "" {
+		index, err := indexes.get(job.index, job.sources)
+		if err != nil {
+			return nil, err
 		}
+		all = append(all, attestations...)
+	}
+	var lastErr error
+	for _, src := range job.sources {
+		repo, err := src.repository()
+		if err != nil {
+			return nil, err
+		}
+		found, err := imgreferrers.Discover(ctx, repo, job.manifest, job.artifactTypes, options)
+		if err == nil {
+			return found, nil
+		}
+		lastErr = err
+		fmt.Fprintf(os.Stderr, "Warning: Failed to discover referrers from %s: %v\n", src, err)
 	}
 	if lastErr != nil {
 		return nil, fmt.Errorf("failed to discover referrers from all sources: %w", lastErr)
