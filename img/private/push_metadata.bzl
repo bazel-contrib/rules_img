@@ -8,6 +8,7 @@ load("//img/private:layer_path_hints.bzl", "layer_hints_for_deploy_metadata")
 load("//img/private:root_symlinks.bzl", "runfiles_slot")
 load("//img/private:soci_deploy.bzl", "soci_deploy_children")
 load("//img/private:stamp.bzl", "expand_or_write")
+load("//img/private/automatic_referrers:automatic_referrers.bzl", "referrers_for_destination")
 load("//img/private/common:build.bzl", "TOOLCHAIN")
 load("//img/private/common:deploy_helpers.bzl", "add_build_time_push_outputs", "add_tool_settings_args", "content_tracking_json_vars", "cross_mount_blob_repository", "resolve_tool_settings")
 load("//img/private/providers:deploy_info.bzl", "DeployInfo")
@@ -528,6 +529,44 @@ def _registry_env(gateway, push_gateway, pull_gateway, insecure, registry_auth_f
         env["IMG_INSECURE"] = "1"
     return env
 
+def build_time_referrer_blob_actions(ctx, *, push_idx, referrers, validation, **kwargs):
+    """Create the PushImage actions that push the blobs of a push's referrers.
+
+    The referrers' layers and configs are pushed at build time like the image's
+    (content "blobs"), so a deploy that may not upload layers
+    (forbid_layer_push) finds them in the registry: a referrer that is new
+    there, such as an SBOM made for this build, has nowhere else to come from.
+
+    Args:
+      ctx: the rule context.
+      push_idx: what disambiguates the declared output files of the push.
+      referrers: List of struct(manifest_info, index_info) of the referrers.
+      validation: the deploy manifest File of the push, whose generation checks
+        that the referrers refer to the image: the actions wait for it, so a
+        referrer of another image isn't uploaded.
+      **kwargs: the other arguments of build_time_push_actions, except
+        manifest_info, index_info, sparse_layout, content, manifest_repository
+        and pull_info.
+
+    Returns:
+      List of Files that drive the emitted actions when built.
+    """
+    results = []
+    for (i, referrer) in enumerate(referrers):
+        results.extend(build_time_push_actions(
+            ctx,
+            push_idx = "{}.referrer.{}".format(push_idx, i),
+            manifest_info = referrer.manifest_info,
+            index_info = referrer.index_info,
+            sparse_layout = None,
+            content = "blobs",
+            manifest_repository = None,
+            pull_info = None,
+            extra_inputs = [validation],
+            **kwargs
+        ))
+    return results
+
 def build_time_push_actions(
         ctx,
         *,
@@ -547,7 +586,8 @@ def build_time_push_actions(
         pull_info,
         exec_requirements,
         destination_file = None,
-        registry_auth_file = ""):
+        registry_auth_file = "",
+        extra_inputs = []):
     """Create the PushImage actions for one push operation.
 
     Emits one action per blob (mnemonic PushImage) that pushes a single blob to
@@ -602,6 +642,7 @@ def build_time_push_actions(
       registry_auth_file: optional path to a Docker-compatible registry auth
         config, passed to every emitted action as REGISTRY_AUTH_FILE. It is not
         declared as an input, so the file must exist where the actions run.
+      extra_inputs: Files the blob actions wait for, without reading them.
 
     Returns:
       List of Files that drive the emitted actions when built: the per-layer and
@@ -648,7 +689,7 @@ def build_time_push_actions(
                 args.add("--blob-repository", blob_repository)
             args.add("--mode", mode)
             args.add("--output", result)
-            inputs = [configuration_json, layer.metadata]
+            inputs = [configuration_json, layer.metadata] + extra_inputs
             if destination_file != None:
                 args.add("--destination-file", destination_file)
                 inputs.append(destination_file)
@@ -695,7 +736,7 @@ def build_time_push_actions(
                 ztoc_args.add("--blob-repository", blob_repository)
             ztoc_args.add("--mode", mode)
             ztoc_args.add("--output", result)
-            ztoc_inputs = [configuration_json, ztoc_layer.blob]
+            ztoc_inputs = [configuration_json, ztoc_layer.blob] + extra_inputs
             if destination_file != None:
                 ztoc_args.add("--destination-file", destination_file)
                 ztoc_inputs.append(destination_file)
@@ -732,7 +773,7 @@ def build_time_push_actions(
             config_args.add("--blob-repository", blob_repository)
         config_args.add("--mode", mode)
         config_args.add("--output", config_result)
-        config_inputs = [configuration_json, manifest.config]
+        config_inputs = [configuration_json, manifest.config] + extra_inputs
         if destination_file != None:
             config_args.add("--destination-file", destination_file)
             config_inputs.append(destination_file)
@@ -819,7 +860,7 @@ def process_deploy_specs(
         load_specs,
         allow_manifest_tags,
         sparse_layout = None,
-        automatic_referrers = []):
+        automatic_referrers = None):
     """Process push_specs and load_specs to produce a DeployInfo provider.
 
     Args:
@@ -833,8 +874,8 @@ def process_deploy_specs(
         allow_manifest_tags: If False, fail when a push spec has manifest_tags set.
         sparse_layout: The image's sparse OCI layout tree artifact (required when
             push_at_build_time is active; supplies manifest(s) + config to the push).
-        automatic_referrers: The image's automatic referrers (ReferrersInfo.referrers),
-            pushed by every push spec that pushes automatic referrers.
+        automatic_referrers: The image's ReferrersInfo, or None: its automatic referrers,
+            made for its destination, are pushed by every push spec that pushes them.
 
     Each push spec carries its own resolved push-at-build-time configuration
     (mode, content, blob/manifest repository, exec properties, gateways, output
@@ -867,9 +908,6 @@ def process_deploy_specs(
 
     for push_idx, deployment in enumerate(push_specs):
         push_config = deployment[PushConfigInfo]
-        spec_referrers = push_config.referrers
-        if push_config.push_automatic_referrers:
-            spec_referrers = spec_referrers + automatic_referrers
 
         if not allow_manifest_tags and push_config.manifest_tags:
             fail("'manifest_tags' in push spec '{}' cannot be used with image_manifest (single-platform). Use image_index instead.".format(deployment.label))
@@ -901,6 +939,22 @@ def process_deploy_specs(
             json_vars = json_vars,
             json_path_to_root = json_path_to_root,
         )
+
+        spec_referrers = push_config.referrers
+        if push_config.push_automatic_referrers:
+            # Made for this push's destination (an SBOM naming the image there, say).
+            automatic = referrers_for_destination(
+                ctx,
+                automatic_referrers,
+                configuration = configuration_json,
+                destination_file = push_config.destination_file,
+                key = "push{}".format(push_idx),
+            )
+            spec_referrers = spec_referrers + automatic.referrers
+            if automatic.sbom_files:
+                # Takes the place of the image's own `sbom` output group: the
+                # SBOMs made for its destinations, naming the image there.
+                push_output_groups.setdefault("sbom", []).extend(automatic.sbom_files)
 
         manifest_tags_expanded = []
         if push_config.manifest_tags:
@@ -950,27 +1004,36 @@ def process_deploy_specs(
 
         # Push at build time via PushImage actions, per push spec.
         if push_config.push_at_build_time_mode in ("best_effort", "enabled"):
+            common = dict(
+                configuration_json = configuration_json,
+                mode = push_config.push_at_build_time_mode,
+                blob_repository = push_config.blob_repository,
+                gateway = push_config.push_at_build_time_gateway,
+                push_gateway = push_config.push_at_build_time_push_gateway,
+                pull_gateway = push_config.push_at_build_time_pull_gateway,
+                insecure = push_config.insecure,
+                exec_requirements = push_config.push_at_build_time_exec_properties,
+                destination_file = push_config.destination_file,
+                registry_auth_file = push_config.registry_auth_file,
+            )
             add_build_time_push_outputs(
                 push_output_groups,
                 build_time_push_actions(
                     ctx,
                     push_idx = push_idx,
-                    configuration_json = configuration_json,
                     manifest_info = manifest_info,
                     index_info = index_info,
                     sparse_layout = sparse_layout,
-                    mode = push_config.push_at_build_time_mode,
                     content = push_config.push_at_build_time_content,
-                    blob_repository = push_config.blob_repository,
                     manifest_repository = push_config.push_at_build_time_manifest_repository,
-                    gateway = push_config.push_at_build_time_gateway,
-                    push_gateway = push_config.push_at_build_time_push_gateway,
-                    pull_gateway = push_config.push_at_build_time_pull_gateway,
-                    insecure = push_config.insecure,
                     pull_info = pull_info,
-                    exec_requirements = push_config.push_at_build_time_exec_properties,
-                    destination_file = push_config.destination_file,
-                    registry_auth_file = push_config.registry_auth_file,
+                    **common
+                ) + build_time_referrer_blob_actions(
+                    ctx,
+                    push_idx = push_idx,
+                    referrers = spec_referrers,
+                    validation = deploy_metadata,
+                    **common
                 ),
                 push_config.push_at_build_time_output_group,
             )

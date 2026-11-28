@@ -63,4 +63,15 @@ toolchain(
     toolchain_type = "//img:automatic_referrers_toolchain_type",
 )
 
+fake_automatic_referrers_toolchain(
+    name = "fake_destination_toolchain_impl",
+    destination_only = True,
+)
+
+toolchain(
+    name = "fake_destination_toolchain",
+    toolchain = ":fake_destination_toolchain_impl",
+    toolchain_type = "//img:automatic_referrers_toolchain_type",
+)
+
 automatic_referrers_test_suite(name = "automatic_referrers_test")

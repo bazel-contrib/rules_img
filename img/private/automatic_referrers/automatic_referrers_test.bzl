@@ -45,6 +45,22 @@ def _generate(ctx, toolchain, request):
         ))
     return artifacts
 
+def _generate_nothing(_ctx, _toolchain, _request):
+    return []
+
+def _for_destination(ctx, toolchain, request):
+    """Makes an artifact per format for a destination, though generate made none."""
+    artifacts = []
+    for sbom_format in toolchain.data.formats:
+        out = ctx.actions.declare_file("{}_fake_{}_{}.json".format(request.output_prefix, request.kind, sbom_format))
+        ctx.actions.write(out, json.encode(dict(kind = request.kind, name = request.name)))
+        artifacts.append(struct(
+            file = out,
+            media_type = "application/vnd.example.{}+json".format(sbom_format),
+            artifact_type = "application/vnd.example.{}".format(sbom_format),
+        ))
+    return artifacts
+
 def _scan_layer(ctx, _toolchain, request):
     """Writes a summary of the request instead of scanning the layer."""
     out = ctx.actions.declare_file(request.name + ".fake_scan.json")
@@ -59,7 +75,8 @@ def _fake_toolchain_impl(ctx):
     return [platform_common.ToolchainInfo(
         automatic_referrers = AutomaticReferrersToolchainInfo(
             child_referrers = ctx.attr.child_referrers,
-            generate = _generate,
+            generate = _generate_nothing if ctx.attr.destination_only else _generate,
+            for_destination = _for_destination if ctx.attr.destination_only else None,
             scan_layer = _scan_layer if ctx.attr.scan else None,
             data = struct(marker = ctx.attr.marker, formats = ctx.attr.formats),
         ),
@@ -72,6 +89,7 @@ fake_automatic_referrers_toolchain = rule(
         "formats": attr.string_list(default = ["cyclonedx", "spdx"]),
         "child_referrers": attr.string(default = "forward"),
         "scan": attr.bool(),
+        "destination_only": attr.bool(doc = "Generate nothing, but make artifacts for every destination."),
     },
 )
 
@@ -90,6 +108,8 @@ def _referrer_actions(env):
 _WITH_TOOLCHAIN = {"//command_line_option:extra_toolchains": [_FAKE_TOOLCHAIN]}
 
 _WITH_SCANNING_TOOLCHAIN = {"//command_line_option:extra_toolchains": [str(Label("//img/private/automatic_referrers:fake_scanning_toolchain"))]}
+
+_WITH_DESTINATION_TOOLCHAIN = {"//command_line_option:extra_toolchains": [str(Label("//img/private/automatic_referrers:fake_destination_toolchain"))]}
 
 _WITH_DROPPING_TOOLCHAIN = {"//command_line_option:extra_toolchains": [str(Label("//img/private/automatic_referrers:fake_dropping_toolchain"))]}
 
@@ -269,6 +289,34 @@ push_dropping_test = analysistest.make(
     _push_test_impl,
     config_settings = _WITH_DROPPING_TOOLCHAIN,
     attrs = {"expected_referrers": attr.int()},
+)
+
+# A toolchain whose referrers are all made for the destination: generate makes
+# none, for an index or its manifests, yet a push of either pushes them.
+push_destination_test = analysistest.make(
+    _push_test_impl,
+    config_settings = _WITH_DESTINATION_TOOLCHAIN,
+    attrs = {"expected_referrers": attr.int()},
+)
+
+def _multi_deploy_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    target = analysistest.target_under_test(env)
+    groups = target[OutputGroupInfo]
+
+    # The SBOMs of every operation, as each operation pushes them.
+    sboms = [f.short_path for f in groups.sbom.to_list()]
+    asserts.equals(env, ctx.attr.expected_sboms, len(sboms))
+    asserts.equals(env, len(sboms), len({path: None for path in sboms}), "duplicate SBOMs: {}".format(sboms))
+
+    # The merged deploy manifest replaces those of the operations.
+    asserts.equals(env, [target.label.name + ".json"], [f.basename for f in groups.deploy_manifest.to_list()])
+    return analysistest.end(env)
+
+multi_deploy_test = analysistest.make(
+    _multi_deploy_test_impl,
+    config_settings = _WITH_TOOLCHAIN,
+    attrs = {"expected_sboms": attr.int()},
 )
 
 def _layer_scan_test_impl(ctx):

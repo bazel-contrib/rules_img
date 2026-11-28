@@ -4,9 +4,10 @@ load("@bazel_features//:features.bzl", "bazel_features")
 load("@package_metadata//rules:package_metadata.bzl", "package_metadata")
 load("//img:image.bzl", "image_index", "image_manifest")
 load("//img:layer.bzl", "image_layer")
+load("//img:multi_deploy.bzl", "multi_deploy")
 load("//img:push.bzl", "image_push")
 load("//img/private:import.bzl", "image_import")
-load(":automatic_referrers_test.bzl", "dropped_children_test", "forwarded_children_test", "index_test", "layer_scan_test", "manifest_test", "no_layer_scan_test", "none_with_toolchain_test", "none_without_toolchain_test", "pulled_base_test", "push_dropping_test", "push_test")
+load(":automatic_referrers_test.bzl", "dropped_children_test", "forwarded_children_test", "index_test", "layer_scan_test", "manifest_test", "multi_deploy_test", "no_layer_scan_test", "none_with_toolchain_test", "none_without_toolchain_test", "pulled_base_test", "push_destination_test", "push_dropping_test", "push_test")
 
 # Bazel 8 added the package_metadata attribute to every rule (with symbolic
 # macros, which mark the release). Bazel 7 only has its predecessor,
@@ -200,6 +201,12 @@ def automatic_referrers_test_suite(name):
         repository = "example/image",
         tags = ["manual"],
     )
+    multi_deploy(
+        name = name + "_multi_deploy",
+        deploy_operations = ["push"],
+        operations = [":" + name + "_push", ":" + name + "_push_index"],
+        tags = ["manual"],
+    )
 
     tests = []
 
@@ -230,6 +237,15 @@ def automatic_referrers_test_suite(name):
     _test(dropped_children_test, "dropped_children_test", "index")
     _test(forwarded_children_test, "forwarded_children_test", "opted_out_index")
     _test(push_dropping_test, "push_index_dropping_test", "push_index", expected_referrers = 2)
+    _test(push_destination_test, "push_destination_test", "push", expected_referrers = 2)
+
+    # Two formats for the index, and for each of its two manifests.
+    _test(push_destination_test, "push_index_destination_test", "push_index", expected_referrers = 6)
+
+    # Both pushes' SBOMs: two formats for the index and for each of its two
+    # manifests. The image pushed on its own is one of them, so its SBOMs are
+    # listed once.
+    _test(multi_deploy_test, "multi_deploy_test", "multi_deploy", expected_sboms = 6)
 
     pkg = "img/private/automatic_referrers/"
     _test(
