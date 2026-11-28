@@ -3,6 +3,7 @@ package deploy
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/bazel-contrib/rules_img/img_tool/pkg/push"
@@ -24,8 +25,8 @@ const (
 	// pushed as an attachment (an OCI referrer) of another manifest, such as
 	// an SBOM or a provenance artifact.
 	printKindReferrer = "referrer"
-	// printKindAll selects every kind. It is the default, and wins over any
-	// other value in the same list.
+	// printKindAll selects every kind, and wins over any other value in the
+	// same list.
 	printKindAll = "all"
 	// printKindNone selects nothing, silencing stdout.
 	printKindNone = "none"
@@ -35,17 +36,22 @@ const (
 // error messages.
 var printKinds = []string{printKindTag, printKindManifest, printKindReferrer}
 
+// defaultPrintKinds are the kinds printed when --print is not given: the
+// references a user asked to push. Referrers are attachments the rules add on
+// their own (SBOMs, signatures, provenance), often several per image, and
+// would bury those lines; --print=all or --print=referrer brings them back.
+var defaultPrintKinds = []string{printKindTag, printKindManifest}
+
 // printFilter decides which of the references a deploy produced are printed.
-// The zero value prints all of them, which is the default and keeps any caller
-// that does not configure one at the historical behavior.
+// The zero value is the default selection, so a caller that does not configure
+// one prints the same as an empty --print.
 type printFilter struct {
-	// selected holds the chosen kinds. A nil map means "every kind", so that
-	// the zero printFilter prints everything.
+	// selected holds the chosen kinds. A nil map means defaultPrintKinds.
 	selected map[string]bool
 }
 
 // parsePrintFilter turns a --print value into a filter. An empty list keeps
-// the default of printing every kind.
+// the default selection.
 func parsePrintFilter(list []string) (printFilter, error) {
 	if len(list) == 0 {
 		return printFilter{}, nil
@@ -55,7 +61,10 @@ func parsePrintFilter(list []string) (printFilter, error) {
 		switch kind {
 		case printKindAll:
 			// "all" is the widest selection, so nothing after it can narrow it.
-			return printFilter{}, nil
+			for _, k := range printKinds {
+				selected[k] = true
+			}
+			return printFilter{selected: selected}, nil
 		case printKindNone:
 			// Selects nothing; a kind listed alongside it still applies.
 		case printKindTag, printKindManifest, printKindReferrer:
@@ -69,7 +78,10 @@ func parsePrintFilter(list []string) (printFilter, error) {
 
 // wants reports whether references of the given kind are printed.
 func (f printFilter) wants(kind string) bool {
-	return f.selected == nil || f.selected[kind]
+	if f.selected == nil {
+		return slices.Contains(defaultPrintKinds, kind)
+	}
+	return f.selected[kind]
 }
 
 // printRefs writes refs to w, one per line, when kind is selected. It is used

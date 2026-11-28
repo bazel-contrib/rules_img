@@ -54,7 +54,7 @@ type deployWorkerHandler struct {
 	deduplicatedPush dedupFlags
 
 	// printSpec is the raw process-wide --print value, selecting which references
-	// are reported in a work response. Empty leaves every kind selected, and a
+	// are reported in a work response. Empty keeps the default selection, and a
 	// work request may override it in turn.
 	printSpec string
 

@@ -9,8 +9,8 @@ import (
 )
 
 func TestParsePrintFilter(t *testing.T) {
-	// An empty --print, "all", and listing every kind are all the same
-	// selection, so none of them can silently drop a line.
+	// "all" and listing every kind are the same selection, so neither can
+	// silently drop a line. An empty --print leaves out referrers.
 	allRefs := []push.PushedReference{
 		{Ref: "reg/repo@sha256:aa"},
 		{Ref: "reg/repo:latest", Tag: true},
@@ -21,7 +21,7 @@ func TestParsePrintFilter(t *testing.T) {
 		value string
 		want  []string
 	}{
-		{"", []string{"reg/repo@sha256:aa", "reg/repo:latest", "reg/repo@sha256:bb"}},
+		{"", []string{"reg/repo@sha256:aa", "reg/repo:latest"}},
 		{"all", []string{"reg/repo@sha256:aa", "reg/repo:latest", "reg/repo@sha256:bb"}},
 		{"tag,manifest,referrer", []string{"reg/repo@sha256:aa", "reg/repo:latest", "reg/repo@sha256:bb"}},
 		{"manifest", []string{"reg/repo@sha256:aa"}},
@@ -83,13 +83,22 @@ func TestPrintFilterPrintRefs(t *testing.T) {
 	}
 }
 
-// TestPrintFilterZeroValuePrintsEverything pins the zero value, which every
-// caller that does not configure a selection relies on.
-func TestPrintFilterZeroValuePrintsEverything(t *testing.T) {
+// TestPrintFilterZeroValueIsDefault pins the zero value, which every caller
+// that does not configure a selection relies on: tags and manifests, but not
+// referrers.
+func TestPrintFilterZeroValueIsDefault(t *testing.T) {
 	var filter printFilter
+	parsed, err := parsePrintFilter(nil)
+	if err != nil {
+		t.Fatalf("parsePrintFilter(nil) returned error: %v", err)
+	}
 	for _, kind := range append(printKinds, "anything-else") {
-		if !filter.wants(kind) {
-			t.Errorf("zero printFilter does not want %q", kind)
+		want := kind == printKindTag || kind == printKindManifest
+		if got := filter.wants(kind); got != want {
+			t.Errorf("zero printFilter wants(%q) = %v, want %v", kind, got, want)
+		}
+		if got := parsed.wants(kind); got != want {
+			t.Errorf("default printFilter wants(%q) = %v, want %v", kind, got, want)
 		}
 	}
 }
