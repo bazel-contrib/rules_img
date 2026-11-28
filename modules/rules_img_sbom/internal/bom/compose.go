@@ -199,8 +199,23 @@ func ComposeManifest(m Manifest) (Document, error) {
 	if err != nil {
 		return Document{}, err
 	}
-	if err := addLayerScans(b, m.Layers, primary, baseRef, inherited, distroOf(b.doc.Components)); err != nil {
+	// The operating system: the one an SBOM of the base image names, else the
+	// one its operating system packages name (for the package URLs of scanned
+	// packages too, unless a layer scan finds it).
+	distro := distroOf(b.doc.Components)
+	inferred := distro == nil
+	if inferred {
+		distro = distroOfPackages(b.doc.Components)
+	}
+	if err := addLayerScans(b, m.Layers, primary, baseRef, inherited, fromBazel, distro); err != nil {
 		return Document{}, err
+	}
+	if inferred && distro != nil && distroOf(b.doc.Components) == nil {
+		parent := primary
+		if baseRef != "" && len(inherited) > 0 {
+			parent = baseRef
+		}
+		b.Depend(parent, b.Merge(operatingSystemComponent(distro)))
 	}
 	return b.Document(), nil
 }
@@ -270,9 +285,88 @@ func addBase(b *Builder, m Manifest, log io.Writer) (string, map[string]bool, er
 
 	var inherited map[string]bool
 	if m.BaseMode == BaseInherit {
+		if used.Scope == "index" {
+			// An SBOM of the index describes every platform: only the part
+			// about the base manifest is the base image's, if it tells which.
+			child := imported.childGraph(m.BaseImage)
+			if child == nil {
+				fmt.Fprintf(log, "note: the base SBOM %s describes the index the base image was selected from, but not which of its packages the base image has: it is only referenced\n", used.Path)
+				return baseRef, nil, nil
+			}
+			imported = child
+		}
 		inherited = inherit(b, imported, baseRef)
 	}
 	return baseRef, inherited, nil
+}
+
+// namesManifest tells whether c is the manifest with the given digest: by its
+// version, the version of its package URL, the digest after the "@" of its
+// reference (as name@digest), or its SHA-256 checksum. A digest elsewhere in
+// them doesn't count.
+func namesManifest(c Component, digest string) bool {
+	if c.Version == digest {
+		return true
+	}
+	if purl, err := packageurl.FromString(c.PURL); err == nil && purl.Version == digest {
+		return true
+	}
+	if _, after, ok := strings.Cut(c.Ref, "@"); ok && after == digest {
+		return true
+	}
+	hex, ok := strings.CutPrefix(digest, "sha256:")
+	return ok && strings.EqualFold(c.Hashes["SHA-256"], hex)
+}
+
+// childGraph returns the part of an SBOM of an index about one of its
+// manifests: the component that names the manifest's digest, and what it
+// depends on. It returns nil if the SBOM has no such component, or it depends
+// on nothing.
+func (imported *Imported) childGraph(base *BaseImage) *Imported {
+	if base == nil || base.Digest == "" {
+		return nil
+	}
+	var child *Component
+	for i, c := range imported.Components {
+		if namesManifest(c, base.Digest) {
+			child = &imported.Components[i]
+			break
+		}
+	}
+	if child == nil || len(imported.Dependencies[child.Ref]) == 0 {
+		return nil
+	}
+	reachable := map[string]bool{}
+	queue := []string{child.Ref}
+	for len(queue) > 0 {
+		ref := queue[0]
+		queue = queue[1:]
+		for _, to := range imported.Dependencies[ref] {
+			if !reachable[to] && to != child.Ref {
+				reachable[to] = true
+				queue = append(queue, to)
+			}
+		}
+	}
+	sub := &Imported{
+		Format:            imported.Format,
+		Described:         []Component{*child},
+		Dependencies:      map[string][]string{},
+		ExtractedLicenses: imported.ExtractedLicenses,
+		ExternalDocuments: imported.ExternalDocuments,
+		Reference:         imported.Reference,
+	}
+	for _, c := range imported.Components {
+		if reachable[c.Ref] {
+			sub.Components = append(sub.Components, c)
+		}
+	}
+	for from, tos := range imported.Dependencies {
+		if from == child.Ref || reachable[from] {
+			sub.Dependencies[from] = tos
+		}
+	}
+	return sub
 }
 
 // inherit copies the components of an imported SBOM, and the dependencies
@@ -299,10 +393,23 @@ func inherit(b *Builder, imported *Imported, subjectRef string) map[string]bool 
 		}
 		return ref
 	}
+	// Only edges between components this input has count: one to something
+	// the reader didn't import (a service, say) connects nothing, even if
+	// another input has a component of that reference.
+	imports := map[string]bool{}
+	for _, c := range imported.Described {
+		imports[c.Ref] = true
+	}
+	for _, c := range imported.Components {
+		imports[c.Ref] = true
+	}
 	dependedOn := map[string]bool{}
 	hasSubjectDeps := false
 	for from, tos := range imported.Dependencies {
 		for _, to := range tos {
+			if !imports[from] || !imports[to] {
+				continue
+			}
 			b.Depend(mapRef(from), mapRef(to))
 			dependedOn[to] = true
 			if mapRef(from) == subjectRef {
@@ -372,6 +479,14 @@ func ComposeIndex(i Index) (Document, error) {
 	b := NewBuilder(imageComponent(i.Descriptor.Digest, multiArch), i.Created)
 	primary := b.Primary().Ref
 	reference := i.Mode == IndexReference
+	// Every child is added before any child's packages, so that a package of
+	// one child's SBOM can't take the reference of another child: a package
+	// with a child's reference is merged into, or renamed next to, the child.
+	type childSBOM struct {
+		ref      string
+		imported *Imported
+	}
+	var children []childSBOM
 	for _, child := range i.Children {
 		// Named after the index if the child has no SBOM to take its name from.
 		component := imageComponent(child.Descriptor.Digest, platformOf(child.Descriptor))
@@ -399,10 +514,14 @@ func ComposeIndex(i Index) (Document, error) {
 				component.ExternalBOMs = []ExternalBOM{external}
 			}
 		}
+		component.Ref = b.uniqueRef(component.Ref)
 		b.Add(component)
 		b.Depend(primary, component.Ref)
-		if imported != nil && !reference {
-			inherit(b, imported, component.Ref)
+		children = append(children, childSBOM{ref: component.Ref, imported: imported})
+	}
+	for _, child := range children {
+		if child.imported != nil && !reference {
+			inherit(b, child.imported, child.ref)
 		}
 	}
 	doc := b.Document()

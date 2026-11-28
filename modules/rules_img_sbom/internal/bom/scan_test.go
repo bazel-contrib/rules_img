@@ -2,8 +2,11 @@ package bom_test
 
 import (
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 
+	cdx "github.com/CycloneDX/cyclonedx-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -218,4 +221,146 @@ func TestManifestDropsBaseSBOMPackagesUpgradedAbove(t *testing.T) {
 	}
 	// The base SBOM's other components stay.
 	assert.Contains(t, components(decoded), baseOS(t))
+}
+
+// A package that the base image's SBOM and Bazel's package metadata both
+// describe stays when a layer above replaces the package database without it:
+// Bazel says the image has it, whatever the base image's SBOM said.
+func TestManifestKeepsBaseSBOMPackagesBazelDescribes(t *testing.T) {
+	const module = "pkg:golang/github.com/example/module@v1.2.3"
+	base := strings.Replace(baseCycloneDX, `"components": [`, `"components": [
+    {"bom-ref": "module", "type": "library", "name": "github.com/example/module", "version": "v1.2.3", "purl": "pkg:golang/github.com/example/module@v1.2.3"},`, 1)
+	compose := func(t *testing.T, replaced bool) cdx.BOM {
+		m := manifest(t, bom.BaseInherit, base)
+		dir := t.TempDir()
+		upper := layerscan.Result{}
+		if replaced {
+			upper.Paths = []string{"/usr/bin/tool"}
+		}
+		m.Layers = []bom.Layer{
+			{Base: true, Scan: writeScan(t, dir, "base.scan.json", layerscan.Result{
+				Packages: []layerscan.Package{{Name: "github.com/example/module", Version: "v1.2.3", Type: "go-module", Kind: "library",
+					PURL: module, Locations: []string{"/usr/bin/tool"}}},
+				Paths: []string{"/usr/bin/tool"},
+			})},
+			{Scan: writeScan(t, dir, "app.scan.json", upper)},
+		}
+		doc, err := bom.ComposeManifest(m)
+		require.NoError(t, err)
+		data, err := bom.WriteCycloneDX(doc, "urn:uuid:00000000-0000-5000-8000-000000000000")
+		require.NoError(t, err)
+		return decodeCycloneDX(t, data)
+	}
+
+	// The control: the base image contains it.
+	require.Contains(t, dependencies(compose(t, false))[basePURL], module, "the fixture links the base image to the module")
+
+	decoded := compose(t, true)
+	assert.Contains(t, components(decoded), module, "Bazel's package metadata still has it")
+	assert.NotContains(t, dependencies(decoded)[basePURL], module, "the base image no longer contains it")
+}
+
+// baseSPDXWithoutOS is shaped like the SBOMs Docker attaches to its official
+// images: operating system packages whose package URLs name the distribution,
+// but no operating system package.
+func baseSPDXWithoutOS(purls ...string) string {
+	var packages, relationships []string
+	for i, purl := range purls {
+		id := fmt.Sprintf("SPDXRef-Package-%d", i)
+		packages = append(packages, fmt.Sprintf(`{"SPDXID": %q, "name": "pkg%d", "versionInfo": "1.0", "externalRefs": [{"referenceCategory": "PACKAGE-MANAGER", "referenceType": "purl", "referenceLocator": %q}]}`, id, i, purl))
+		relationships = append(relationships, fmt.Sprintf(`{"spdxElementId": "SPDXRef-Image", "relationshipType": "CONTAINS", "relatedSpdxElement": %q}`, id))
+	}
+	packages = append(packages, `{"SPDXID": "SPDXRef-Image", "name": "base", "primaryPackagePurpose": "CONTAINER"}`)
+	relationships = append(relationships, `{"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES", "relatedSpdxElement": "SPDXRef-Image"}`)
+	return `{"spdxVersion": "SPDX-2.3", "SPDXID": "SPDXRef-DOCUMENT", "name": "base", "documentNamespace": "https://example.com/base",
+		"creationInfo": {"created": "2026-01-01T00:00:00Z", "creators": ["Tool: docker-scout"]},
+		"packages": [` + strings.Join(packages, ",") + `], "relationships": [` + strings.Join(relationships, ",") + `]}`
+}
+
+func operatingSystems(t *testing.T, doc bom.Document) []cdx.Component {
+	t.Helper()
+	data, err := bom.WriteCycloneDX(doc, "urn:uuid:00000000-0000-5000-8000-000000000000")
+	require.NoError(t, err)
+	var out []cdx.Component
+	for _, c := range components(decodeCycloneDX(t, data)) {
+		if c.Type == cdx.ComponentTypeOS {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// Without an operating system component, scanners (Trivy, for one) ignore the
+// operating system packages: the SBOM gets the one their package URLs name.
+func TestManifestInfersOperatingSystemFromPackageURLs(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		purls         []string
+		wantName      string
+		wantVersion   string
+		wantNoneFound bool
+	}{
+		{
+			name:     "docker scout qualifiers",
+			purls:    []string{"pkg:deb/ubuntu/acl@2.3.2-2?os_distro=resolute&os_name=ubuntu&os_version=26.04", "pkg:deb/ubuntu/bash@5.2?os_distro=resolute&os_name=ubuntu&os_version=26.04", "pkg:golang/stdlib@1.27.3"},
+			wantName: "ubuntu", wantVersion: "26.04",
+		},
+		{
+			name:     "distro qualifier",
+			purls:    []string{"pkg:deb/debian/libc6@2.36-9?arch=amd64&distro=debian-12", "pkg:deb/debian/zlib1g@1.2.13?distro=debian-12", "pkg:deb/ubuntu/stray@1.0?distro=ubuntu-24.04"},
+			wantName: "debian", wantVersion: "12",
+		},
+		{
+			name:     "dashed distribution ID",
+			purls:    []string{"pkg:rpm/opensuse/bash@5.2?distro=opensuse-leap-15.6"},
+			wantName: "opensuse-leap", wantVersion: "15.6",
+		},
+		{
+			name:          "tie",
+			purls:         []string{"pkg:deb/debian/libc6@2.36-9?distro=debian-12", "pkg:deb/ubuntu/libc6@2.39?distro=ubuntu-24.04"},
+			wantNoneFound: true,
+		},
+		{
+			name:          "no distribution named",
+			purls:         []string{"pkg:deb/debian/libc6@2.36-9?arch=amd64"},
+			wantNoneFound: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc, err := bom.ComposeManifest(manifest(t, bom.BaseInherit, baseSPDXWithoutOS(tc.purls...)))
+			require.NoError(t, err)
+			found := operatingSystems(t, doc)
+			if tc.wantNoneFound {
+				assert.Empty(t, found)
+				return
+			}
+			require.Len(t, found, 1)
+			assert.Equal(t, tc.wantName, found[0].Name)
+			assert.Equal(t, tc.wantVersion, found[0].Version)
+
+			deps := dependencies(decodeCycloneDXDoc(t, doc))
+			assert.Contains(t, deps[basePURL], found[0].BOMRef, "the base image's packages name it: it is the base image's")
+		})
+	}
+}
+
+// A layer scan that finds the operating system is what the SBOM names, and the
+// packages' guess isn't added next to it.
+func TestManifestPrefersScannedOperatingSystem(t *testing.T) {
+	m := manifest(t, bom.BaseInherit, baseSPDXWithoutOS("pkg:deb/ubuntu/acl@2.3.2-2?os_name=ubuntu&os_version=26.04"))
+	m.Layers = []bom.Layer{{Base: true, Scan: writeScan(t, t.TempDir(), "base.scan.json", layerscan.Result{
+		Distro: &layerscan.Distro{ID: "ubuntu", VersionID: "26.04", PrettyName: "Ubuntu Resolute"},
+	})}}
+	doc, err := bom.ComposeManifest(m)
+	require.NoError(t, err)
+	found := operatingSystems(t, doc)
+	require.Len(t, found, 1)
+	assert.Equal(t, "Ubuntu Resolute", found[0].Description)
+}
+
+func decodeCycloneDXDoc(t *testing.T, doc bom.Document) cdx.BOM {
+	t.Helper()
+	data, err := bom.WriteCycloneDX(doc, "urn:uuid:00000000-0000-5000-8000-000000000000")
+	require.NoError(t, err)
+	return decodeCycloneDX(t, data)
 }

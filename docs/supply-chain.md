@@ -318,9 +318,23 @@ regctl artifact get --subject $IMAGE@$DIGEST \
 **Scan the image through its SBOM**, without pulling its layers:
 
 ```shell
-trivy image --sbom-sources oci $IMAGE@$DIGEST
+trivy image --sbom-sources oci --scanners vuln $IMAGE@$DIGEST
 grype sbom:sbom.cdx.json
 ```
+
+To check what Trivy read from the SBOM (the operating system, and how many packages of each kind it
+matched against its advisories), look at its JSON report:
+
+```shell
+trivy image --sbom-sources oci --scanners vuln --format json $IMAGE@$DIGEST \
+  | jq '.Metadata.OS, [.Results[] | {Target, Type, packages: (.Packages | length), vulnerabilities: (.Vulnerabilities | length)}]'
+```
+
+Trivy ignores operating system packages unless the SBOM names the operating system. If it reports
+`Detected OS family="none"`, the base image's SBOM didn't name one, and neither did the packages'
+URLs. To fix that, scan the base image's layers (`layer_scan`), which reads it from
+`/etc/os-release`. Trivy warns about any SBOM it didn't make itself ("Third-party SBOM may lead to
+inaccurate vulnerability detection").
 
 **Verify the signature** of the image (with a key; for keyless signatures, pass
 `--certificate-identity` and `--certificate-oidc-issuer` instead of `--key`):

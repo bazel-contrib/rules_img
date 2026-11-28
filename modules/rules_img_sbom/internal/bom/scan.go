@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 
+	packageurl "github.com/package-url/packageurl-go"
+
 	"github.com/bazel-contrib/rules_img_sbom/internal/layerscan"
 )
 
@@ -185,6 +187,68 @@ func scannedComponent(p layerscan.Package, distro *layerscan.Distro, layerDigest
 		}
 	}
 	return c
+}
+
+// osPackageTypes are the package URL types of operating system packages,
+// which name the distribution they were built for.
+var osPackageTypes = map[string]bool{"deb": true, "apk": true, "rpm": true, "alpm": true}
+
+// distroOfPackages returns the operating system that the package URLs of the
+// operating system packages among components name, for an SBOM that has no
+// operating system component (as the SBOMs Docker attaches to its official
+// images, whose packages name it in their os_name and os_version qualifiers).
+// Scanners need the operating system to match those packages against its
+// advisories: Trivy, for one, ignores them without it. A package URL names it
+// with the "distro" qualifier ("ubuntu-24.04", as Syft and Trivy write it), or
+// with "os_name" and "os_version" (as Docker Scout does). If the packages name
+// several, the one most of them name wins; nil if none, or a tie.
+func distroOfPackages(components []Component) *layerscan.Distro {
+	type distro struct{ id, version string }
+	votes := map[distro]int{}
+	for _, c := range components {
+		if c.PURL == "" {
+			continue
+		}
+		purl, err := packageurl.FromString(c.PURL)
+		if err != nil || !osPackageTypes[strings.ToLower(purl.Type)] {
+			continue
+		}
+		q := purl.Qualifiers.Map()
+		id, version := q["os_name"], q["os_version"]
+		if id == "" || version == "" {
+			id, version = splitDistro(q["distro"])
+		}
+		if id != "" && version != "" {
+			votes[distro{strings.ToLower(id), version}]++
+		}
+	}
+	var best distro
+	most, tie := 0, false
+	for d, n := range votes {
+		switch {
+		case n > most:
+			best, most, tie = d, n, false
+		case n == most:
+			tie = true
+		}
+	}
+	if most == 0 || tie {
+		return nil
+	}
+	return &layerscan.Distro{ID: best.id, VersionID: best.version}
+}
+
+// splitDistro splits the value of a package URL's "distro" qualifier into the
+// distribution's ID and version: "ubuntu-24.04" into "ubuntu" and "24.04",
+// "opensuse-leap-15.5" into "opensuse-leap" and "15.5". The version is what
+// follows the last "-" that a digit follows.
+func splitDistro(value string) (string, string) {
+	for i := len(value) - 1; i > 0; i-- {
+		if value[i] == '-' && i+1 < len(value) && value[i+1] >= '0' && value[i+1] <= '9' {
+			return value[:i], value[i+1:]
+		}
+	}
+	return "", ""
 }
 
 // distroOf returns the operating system an SBOM's components describe, if
