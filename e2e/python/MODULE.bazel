@@ -31,6 +31,18 @@ go_deps.gazelle_override(
     build_file_generation = "clean",
     path = "github.com/bazel-contrib/supply-chain/lib/supplychain-go",
 )
+
+# Required when building rules_img_sbom from source (local dev mode only:
+# the released module is prebuilt). Both overrides are root-module-only.
+go_deps.gazelle_override(
+    directives = ["gazelle:go_generate_proto false"],
+    path = "github.com/containerd/cgroups/v3",
+)
+go_deps.module_override(
+    patch_strip = 1,
+    patches = ["@rules_img_sbom//third_party:syft-cpe-index-embed.patch"],
+    path = "github.com/anchore/syft",
+)
 # END BAZEL_DEP
 
 bazel_dep(name = "rules_python", version = "1.9.2")
