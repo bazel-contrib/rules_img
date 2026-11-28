@@ -205,7 +205,10 @@ func toCycloneDX(c Component, extracted map[string]ExtractedLicense) (cdx.Compon
 	if len(references) > 0 {
 		component.ExternalReferences = &references
 	}
-	return component
+	if properties := sourceProperties(c); len(properties) > 0 {
+		component.Properties = &properties
+	}
+	return component, nil
 }
 
 // isSingleLicenseID reports whether an expression is a single license identifier.

@@ -98,6 +98,9 @@ type Component struct {
 	// Hashes maps CycloneDX hash algorithm names ("SHA-256", ...) to hex values.
 	Hashes       map[string]string
 	ExternalBOMs []ExternalBOM
+	// Source is the source package of an operating system package, if an
+	// SBOM it was read from names it (see sourceOf for the others).
+	Source SourcePackage
 }
 
 // Document is an SBOM.
@@ -259,6 +262,13 @@ func mergeInto(into *Component, c Component) {
 	fill(&into.Supplier, c.Supplier)
 	fill(&into.Description, c.Description)
 	fill(&into.DownloadURL, c.DownloadURL)
+	// The source package: into's own, or else what c knows of it (a scan's
+	// package URL names it in "upstream", which into's may lack).
+	if source, _ := sourceOf(*into); source.Name == "" {
+		if source, _ := sourceOf(c); source.Name != "" {
+			into.Source = source
+		}
+	}
 	if len(into.Licenses) == 0 {
 		into.Licenses = c.Licenses
 	}

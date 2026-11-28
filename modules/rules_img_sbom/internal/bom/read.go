@@ -224,6 +224,7 @@ func fromCycloneDX(c cdx.Component) Component {
 		Version:     c.Version,
 		PURL:        c.PackageURL,
 		Description: c.Description,
+		Source:      sourceFromCycloneDX(c.Properties),
 	}
 	if component.Ref == "" {
 		component.Ref = c.PackageURL
@@ -492,6 +493,7 @@ func fromSPDX(pkg *spdx.Package, scope string) Component {
 		Name:        pkg.PackageName,
 		Version:     pkg.PackageVersion,
 		Description: pkg.PackageDescription,
+		Source:      sourceFromSPDX(pkg.PackageSourceInfo),
 	}
 	if t, ok := spdxPurposeTypes[strings.ToUpper(pkg.PrimaryPackagePurpose)]; ok {
 		component.Type = t

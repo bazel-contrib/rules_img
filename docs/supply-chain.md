@@ -333,8 +333,10 @@ trivy image --sbom-sources oci --scanners vuln --format json $IMAGE@$DIGEST \
 Trivy ignores operating system packages unless the SBOM names the operating system. If it reports
 `Detected OS family="none"`, the base image's SBOM didn't name one, and neither did the packages'
 URLs. To fix that, scan the base image's layers (`layer_scan`), which reads it from
-`/etc/os-release`. Trivy warns about any SBOM it didn't make itself ("Third-party SBOM may lead to
-inaccurate vulnerability detection").
+`/etc/os-release`. A layer scan also records the source package of each operating system package
+(`openssl` for `libssl3t64`). Debian and Ubuntu file their advisories under source packages, so the
+SBOMs name them the way Trivy's own SBOMs do. Trivy warns about any SBOM it didn't make itself
+("Third-party SBOM may lead to inaccurate vulnerability detection").
 
 **Verify the signature** of the image (with a key; for keyless signatures, pass
 `--certificate-identity` and `--certificate-oidc-issuer` instead of `--key`):

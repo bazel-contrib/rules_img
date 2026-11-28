@@ -82,6 +82,7 @@ func WriteSPDX(doc Document, namespace string) ([]byte, error) {
 			PackageCopyrightText:    "NOASSERTION",
 			PackageDescription:      c.Description,
 			PrimaryPackagePurpose:   spdxPurposes[c.Type],
+			PackageSourceInfo:       spdxSourceInfo(c),
 		}
 		if c.DownloadURL != "" {
 			pkg.PackageDownloadLocation = c.DownloadURL
