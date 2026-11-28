@@ -342,6 +342,32 @@ you signed with a key and `--tlog-upload=false`, add `--insecure-ignore-tlog=tru
 commands. For Notation signatures, see the
 [Notation plugin's README](/modules/rules_img_signer_notation/README.md#verifying).
 
+### Pushing the same image again
+
+An unchanged image has the same digest every time it is pushed, so the registry already lists the
+referrers of the last push. By default, a new push adds its referrers next to those. Signatures
+differ on every push, so they pile up. Two `img deploy` flags change this. Pass them after `--`:
+
+```shell
+# Replace the older referrers of each kind this push attaches (SBOMs, signatures, attestations):
+bazel run //app:push --config=release -- --same-type-referrers=replace
+# Remove all older referrers of the images this push attaches referrers to:
+bazel run //app:push --config=release -- --clear-referrers
+```
+
+Both remove the older referrers before anything is pushed, and both keep the referrers that this
+push uploads again (a reproducible SBOM has the same digest every time). An image this push attaches
+nothing to keeps its referrers. A removed referrer takes its own referrers with it, such as the
+signature of a removed SBOM.
+
+A kind is an artifact type. For Sigstore bundles, the predicate type also counts, so a new cosign
+signature replaces the older signatures but not the SBOM attestations.
+
+Removing a referrer deletes its manifest, so the credentials need permission to delete. On
+registries without the referrers API, the referrer is also taken out of the subject's referrers tag.
+The tag is updated conditionally, so a referrer that another push adds at the same time isn't lost.
+The persistent worker doesn't support these flags.
+
 ## Reference
 
 ### How a base image's SBOM is found

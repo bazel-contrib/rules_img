@@ -36,6 +36,7 @@ import (
 	"github.com/bazel-contrib/rules_img/img_tool/pkg/progress"
 	"github.com/bazel-contrib/rules_img/img_tool/pkg/proto/blobcache"
 	"github.com/bazel-contrib/rules_img/img_tool/pkg/push"
+	"github.com/bazel-contrib/rules_img/img_tool/pkg/referrers"
 	"github.com/bazel-contrib/rules_img/img_tool/pkg/registryopts"
 )
 
@@ -62,6 +63,10 @@ func DeployProcess(ctx context.Context, args []string) {
 		}
 	}
 	if isPersistentWorker {
+		if err := rejectWorkerReferrerFlags(processedArgs); err != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			os.Exit(1)
+		}
 		jobs := extractJobsFlag(processedArgs)
 		if err := applyProgressMode(extractProgressFlag(processedArgs), true); err != nil {
 			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
@@ -99,6 +104,8 @@ func DeployProcess(ctx context.Context, args []string) {
 	var deduplicatedPushContent string
 	var allowEmpty bool
 	var printSpec string
+	var clearReferrers bool
+	var sameTypeReferrers string
 
 	flagSet := flag.NewFlagSet("deploy", flag.ContinueOnError)
 	flagSet.Var(&requestFiles, "request-file", "Deploy manifest JSON request file (can be used multiple times)")
@@ -115,6 +122,8 @@ func DeployProcess(ctx context.Context, args []string) {
 	flagSet.StringVar(&progressMode, "progress", "", "How to report progress on stderr: 'bar' (interactive progress bars), 'log' (one crane-style line per blob), 'none', or 'auto' (default: bars on a terminal, log lines otherwise). Overridable with $IMG_PROGRESS.")
 	flagSet.BoolVar(&allowEmpty, "allow-empty", false, "Exit successfully when the deploy manifest contains no operations, instead of reporting it as an error. Used for deployments that are empty by construction.")
 	flagSet.StringVar(&printSpec, "print", "", "Which of the references the deploy produced are printed to stdout, one per line: a comma-separated list of 'tag' (tag references), 'manifest' (digest references of the manifests pushed in their own right) and 'referrer' (digest references of the manifests pushed as attachments of another manifest, such as SBOMs), or 'all' for every kind, or 'none' to print nothing. Defaults to 'tag,manifest'.")
+	flagSet.BoolVar(&clearReferrers, "clear-referrers", false, "Before pushing anything, remove the referrers (SBOMs, signatures, attestations, ...) that the registry already lists for every manifest this deploy attaches referrers to, as it does if the same manifest was pushed before. Referrers this deploy pushes again stay, and so do the referrers of subjects it attaches nothing to. Removing a referrer deletes its manifest (and removes it from the referrers tag on registries without the referrers API), as well as the referrers it has in turn. Needs permission to delete manifests. Ignored when --sink is set, and for the bes push strategy.")
+	flagSet.StringVar(&sameTypeReferrers, "same-type-referrers", sameTypeReferrersAppend, "What to do with the referrers that a manifest already has of a kind this deploy attaches to it, as it does if the same manifest was pushed before: 'append' keeps them next to the new ones, 'replace' removes them before pushing anything (as --clear-referrers does, but only for those kinds). A kind is an artifact type, refined by the predicate type of a Sigstore bundle, so a cosign signature doesn't replace a cosign attestation. --clear-referrers removes referrers of every kind.")
 	flagSet.Var(&signSettingFiles, "sign_setting_file", "Additional sign_setting config file to ingest for signing (can be used multiple times)")
 	flagSet.StringVar(&defaultSignSetting, "default_sign_setting", "", "Default sign_setting for operations without one: a path to a config file, or sha256:<hex> referencing a discovered setting")
 	flagSet.BoolVar(&signForce, "sign_force", false, "Sign every push operation using the default sign_setting, even operations not configured to sign at build time")
@@ -152,6 +161,13 @@ func DeployProcess(ctx context.Context, args []string) {
 		os.Exit(1)
 	}
 
+	referrerPolicy, err := parseReferrerPolicy(clearReferrers, sameTypeReferrers)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		flagSet.Usage()
+		os.Exit(1)
+	}
+
 	// Parse platforms
 	var platformList []string
 	if platforms != "" {
@@ -182,6 +198,7 @@ func DeployProcess(ctx context.Context, args []string) {
 		Sink:                       sink,
 		AllowEmpty:                 allowEmpty,
 		Print:                      printSelection,
+		Referrers:                  referrerPolicy,
 		SignSettingFiles:           []string(signSettingFiles),
 		DefaultSignSetting:         defaultSignSetting,
 		SignForce:                  signForce,
@@ -260,6 +277,10 @@ type DeployOptions struct {
 	// Print selects which of the references the deploy produced are written to
 	// stdout. The zero value prints all of them.
 	Print printFilter
+
+	// Referrers says what to do with the referrers that the subjects this
+	// deploy attaches referrers to already have.
+	Referrers referrerPolicy
 
 	// Signing options.
 	SignSettingFiles   []string // extra sign_setting config files to ingest
@@ -463,6 +484,49 @@ func DeployWithExtras(ctx context.Context, rawRequest []byte, opts DeployOptions
 	// registryopts.EnvLogConcurrency), including on the failure paths below.
 	defer registryopts.LogConcurrencySummary(os.Stderr)
 
+	signOpts := signOptions{
+		settingFiles:       opts.SignSettingFiles,
+		defaultSetting:     opts.DefaultSignSetting,
+		force:              opts.SignForce,
+		targetOverride:     opts.SignTargets,
+		overrideRegistry:   opts.OverrideRegistry,
+		overrideRepository: opts.OverrideRepository,
+		pushTransport:      pushTransport,
+		jobs:               opts.Jobs,
+		artifacts:          vfs,
+	}
+
+	// Removing existing referrers has to be done with before the first referrer
+	// is written, and has to know every referrer this deploy writes, signatures
+	// included: so these are made first, and pushed after their subjects.
+	var signed []signedArtifacts
+	var referrerWriter *referrers.Writer
+	signedEarly := false
+	if opts.Referrers.removes() && len(pushOperations) > 0 {
+		if req.Settings.PushStrategy == "bes" {
+			fmt.Fprintln(os.Stderr, "warning: --clear-referrers and --same-type-referrers=replace are ignored for the bes push strategy")
+		} else {
+			signed, err = signForRegistry(ctx, pushOperations, req.Settings, signOpts)
+			if err != nil {
+				return err
+			}
+			signedEarly = true
+			plan := newReferrerPlan()
+			if err := plan.addPushOperations(pushOperations, vfs, opts.OverrideRegistry, opts.OverrideRepository); err != nil {
+				return err
+			}
+			if err := plan.addSignatures(signed); err != nil {
+				return err
+			}
+			if referrerWriter, err = newReferrerWriter(pushTransport, opts.Jobs); err != nil {
+				return err
+			}
+			if err := plan.removeExisting(ctx, referrerWriter, opts.Referrers, opts.Jobs, os.Stderr); err != nil {
+				return err
+			}
+		}
+	}
+
 	var pushedRefs []push.PushedReference
 	// groupCtx is cancelled once g.Wait returns; keep the outer ctx for work after it (registry_tag ops).
 	g, groupCtx := errgroup.WithContext(ctx)
@@ -585,21 +649,17 @@ func DeployWithExtras(ctx context.Context, rawRequest []byte, opts DeployOptions
 	// Note: loadedTags are already printed by the loader itself
 
 	// Sign pushed artifacts (referrers require the subjects to already exist in
-	// the registry, so this runs after the push errgroup completes). Signing
-	// creates its own pusher — the top-level pusher above is scoped to
-	// registry_tag ops, and PushAll uses its own internal pusher.
-	if len(pushOperations) > 0 {
-		if err := applySignOperations(ctx, pushOperations, req.Settings, signOptions{
-			settingFiles:       opts.SignSettingFiles,
-			defaultSetting:     opts.DefaultSignSetting,
-			force:              opts.SignForce,
-			targetOverride:     opts.SignTargets,
-			overrideRegistry:   opts.OverrideRegistry,
-			overrideRepository: opts.OverrideRepository,
-			pushTransport:      pushTransport,
-			jobs:               opts.Jobs,
-			artifacts:          vfs,
-		}); err != nil {
+	// the registry, so this runs after the push errgroup completes), or push the
+	// signatures made before.
+	switch {
+	case signedEarly:
+		if len(signed) > 0 {
+			if err := pushSignatures(ctx, referrerWriter, signed); err != nil {
+				return err
+			}
+		}
+	case len(pushOperations) > 0:
+		if err := applySignOperations(ctx, pushOperations, req.Settings, signOpts); err != nil {
 			return err
 		}
 	}

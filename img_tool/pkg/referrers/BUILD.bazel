@@ -7,6 +7,7 @@ go_library(
         "cosign.go",
         "push.go",
         "referrers.go",
+        "remove.go",
     ],
     importpath = "github.com/bazel-contrib/rules_img/img_tool/pkg/referrers",
     visibility = ["//visibility:public"],
@@ -29,6 +30,7 @@ go_test(
         "cosign_test.go",
         "push_test.go",
         "referrers_test.go",
+        "remove_test.go",
     ],
     embed = [":referrers"],
     deps = [

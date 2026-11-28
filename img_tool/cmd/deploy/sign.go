@@ -68,59 +68,109 @@ type signDecision struct {
 // push and --sink paths.
 type signEmitter func(ctx context.Context, op api.IndexedPushDeployOperation, subject api.Descriptor, imgs []registryv1.Image) error
 
+// signedArtifacts are the signature artifacts (or attestations) a signer
+// plugin produced for one subject, and the repository they are pushed to.
+type signedArtifacts struct {
+	registry, repository string
+	subject              api.Descriptor
+	imgs                 []registryv1.Image
+	// bestEffort says that failing to push them is a warning, not an error,
+	// as failing to sign them would have been.
+	bestEffort bool
+}
+
 // applySignOperations signs the eligible push operations after they have been
 // pushed to the registry. Referrers are attached to each signed subject.
 // Signing runs sequentially so interactive signer prompts (touch/PIN/OIDC) do
 // not interleave.
-//
-// It creates its own pusher: on main the deploy push path uses an
-// internally-created pusher in PushAll, and the top-level pusher is scoped to
-// registry_tag operations, so neither is available here.
 func applySignOperations(ctx context.Context, pushOps []api.IndexedPushDeployOperation, settings api.DeploySettings, opts signOptions) error {
-	store, rfHandle, err := signStore(opts)
+	signed, err := signForRegistry(ctx, pushOps, settings, opts)
+	if err != nil || len(signed) == 0 {
+		return err
+	}
+	writer, err := newReferrerWriter(opts.pushTransport, opts.jobs)
 	if err != nil {
 		return err
 	}
+	return pushSignatures(ctx, writer, signed)
+}
+
+// newReferrerWriter returns a Writer for pushing (and removing) referrers.
+//
+// It creates its own pusher: the deploy push path uses an internally-created
+// pusher in PushAll, and the top-level pusher is scoped to registry_tag
+// operations, so neither is available here.
+func newReferrerWriter(transport http.RoundTripper, jobs int) (*referrers.Writer, error) {
+	pusher, err := remote.NewPusher(registryopts.Default().WithTransport(transport).WithJobs(jobs).Remote()...)
+	if err != nil {
+		return nil, fmt.Errorf("creating pusher for referrers: %w", err)
+	}
+	return referrers.NewWriter(pusher, registryopts.Referrers(transport)).WithJobs(jobs), nil
+}
+
+// signForRegistry signs the eligible push operations, for pushing the
+// signatures to the registry (with pushSignatures). It needs nothing from the
+// registry, so it may run before the subjects are pushed.
+func signForRegistry(ctx context.Context, pushOps []api.IndexedPushDeployOperation, settings api.DeploySettings, opts signOptions) ([]signedArtifacts, error) {
+	store, rfHandle, err := signStore(opts)
+	if err != nil {
+		return nil, err
+	}
 	if !anyOpSigns(pushOps, store, opts) {
-		return nil
+		return nil, nil
 	}
 
 	// Referrers are attached to their subject in the registry, so a pusher is
 	// required. The bes strategy has no deploy-time pusher (the build-event
 	// syncer owns the push), so signing is unsupported there and is reported
 	// per operation (honoring best-effort) by the precheck below.
-	var writer *referrers.Writer
-	if settings.PushStrategy != "bes" {
-		pusher, err := remote.NewPusher(registryopts.Default().WithTransport(opts.pushTransport).WithJobs(opts.jobs).Remote()...)
-		if err != nil {
-			return fmt.Errorf("creating pusher for signing: %w", err)
-		}
-		writer = referrers.NewWriter(pusher, registryopts.Referrers(opts.pushTransport)).WithJobs(opts.jobs)
-	}
-
 	precheck := func(op api.IndexedPushDeployOperation) error {
-		if writer != nil {
+		if settings.PushStrategy != "bes" {
 			return nil
 		}
 		reg, repo := opRegistry(op, opts), opRepository(op, opts)
 		return fmt.Errorf("cannot sign %s/%s@%s: deploy-time signing is unsupported for push strategy %q", reg, repo, op.Root.Digest, settings.PushStrategy)
 	}
+	var signed []signedArtifacts
+	override := normalizeTargets(opts.targetOverride)
 	emit := func(ctx context.Context, op api.IndexedPushDeployOperation, subject api.Descriptor, imgs []registryv1.Image) error {
-		reg, repo := opRegistry(op, opts), opRepository(op, opts)
-		repository, err := name.NewRepository(reg+"/"+repo, registryopts.NameOptions()...)
-		if err != nil {
-			return fmt.Errorf("parsing repository %q: %w", reg+"/"+repo, err)
-		}
-		pushed, err := signer.PushReferrers(ctx, writer, repository, imgs)
-		if err != nil {
-			return err
-		}
-		for _, p := range pushed {
-			fmt.Fprintf(os.Stderr, "    signed %s/%s@%s -> %s\n", reg, repo, subject.Digest, p)
-		}
+		signed = append(signed, signedArtifacts{
+			registry:   opRegistry(op, opts),
+			repository: opRepository(op, opts),
+			subject:    subject,
+			imgs:       imgs,
+			bestEffort: decideSigning(op, store, opts.force, override).bestEffort,
+		})
 		return nil
 	}
-	return forEachSignature(ctx, pushOps, settings, store, rfHandle, opts, precheck, emit)
+	if err := forEachSignature(ctx, pushOps, settings, store, rfHandle, opts, precheck, emit); err != nil {
+		return nil, err
+	}
+	return signed, nil
+}
+
+// pushSignatures pushes what signForRegistry signed, attached to its subjects,
+// which must have been pushed already. Failing to push the signatures of a
+// best-effort operation is a warning, as failing to sign it is.
+func pushSignatures(ctx context.Context, writer *referrers.Writer, signed []signedArtifacts) error {
+	for _, s := range signed {
+		repository, err := name.NewRepository(s.registry+"/"+s.repository, registryopts.NameOptions()...)
+		if err != nil {
+			return fmt.Errorf("parsing repository %q: %w", s.registry+"/"+s.repository, err)
+		}
+		pushed, err := signer.PushReferrers(ctx, writer, repository, s.imgs)
+		if err != nil && s.bestEffort {
+			fmt.Fprintf(os.Stderr, "warning: pushing the signatures of %s/%s@%s skipped: %v\n", s.registry, s.repository, s.subject.Digest, err)
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("pushing the signatures of %s/%s@%s: %w", s.registry, s.repository, s.subject.Digest, err)
+		}
+		for _, p := range pushed {
+			fmt.Fprintf(os.Stderr, "    signed %s/%s@%s -> %s\n", s.registry, s.repository, s.subject.Digest, p)
+		}
+	}
+	return nil
 }
 
 // signIntoSink signs the eligible push operations and captures the resulting

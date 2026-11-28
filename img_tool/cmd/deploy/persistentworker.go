@@ -717,6 +717,8 @@ func parseWorkerArgs(args []string) (*workerOpts, error) {
 				return nil, err
 			}
 			opts.printSpec = value
+		case key == "--clear-referrers" || key == "--same-type-referrers":
+			return nil, errWorkerReferrerFlags
 		case key == "--invocation-id" || key == "--invocation_id":
 			if !hasValue {
 				if i+1 >= len(args) {

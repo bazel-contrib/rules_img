@@ -491,12 +491,19 @@ func Discover(ctx context.Context, repo name.Repository, subject string, artifac
 // inspect fetches a manifest and returns its artifact type and the digest of
 // its subject (empty if it has none).
 func inspect(ctx context.Context, repo name.Repository, digest string, options Options) (string, string, error) {
+	artifactType, subject, _, err := inspectManifest(ctx, repo, digest, options)
+	return artifactType, subject, err
+}
+
+// inspectManifest is inspect that also returns the manifest's annotations.
+func inspectManifest(ctx context.Context, repo name.Repository, digest string, options Options) (string, string, map[string]string, error) {
 	descriptor, err := remote.Get(repo.Digest(digest), append(slices.Clone(options.Remote), remote.WithContext(ctx))...)
 	if err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
 	var manifest struct {
-		ArtifactType string `json:"artifactType"`
+		ArtifactType string            `json:"artifactType"`
+		Annotations  map[string]string `json:"annotations"`
 		Config       struct {
 			MediaType string `json:"mediaType"`
 		} `json:"config"`
@@ -505,16 +512,16 @@ func inspect(ctx context.Context, repo name.Repository, digest string, options O
 		} `json:"subject"`
 	}
 	if err := json.Unmarshal(descriptor.Manifest, &manifest); err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
 	artifactType := manifest.ArtifactType
 	if artifactType == "" {
 		artifactType = manifest.Config.MediaType
 	}
 	if manifest.Subject == nil {
-		return artifactType, "", nil
+		return artifactType, "", manifest.Annotations, nil
 	}
-	return artifactType, manifest.Subject.Digest, nil
+	return artifactType, manifest.Subject.Digest, manifest.Annotations, nil
 }
 
 // isImageManifest reports whether a listed referrer is an image manifest. A
