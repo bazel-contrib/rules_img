@@ -6,6 +6,7 @@ go_library(
         "cosign.go",
         "discover.go",
         "pull.go",
+        "sources.go",
     ],
     importpath = "github.com/bazel-contrib/rules_img/img_tool/cmd/pull",
     visibility = ["//visibility:public"],

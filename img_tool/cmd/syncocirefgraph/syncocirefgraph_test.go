@@ -252,41 +252,37 @@ func TestOrderedSources(t *testing.T) {
 		"example/b": {"z.example", "a.example"},
 		"example/a": {"m.example"},
 	})
-	want := []source{
-		{repo: "example/a", registry: "m.example"},
-		{repo: "example/b", registry: "z.example"},
-		{repo: "example/b", registry: "a.example"},
-	}
+	want := []string{"example/a@m.example", "example/b@z.example", "example/b@a.example"}
 	if !slices.Equal(got, want) {
 		t.Errorf("orderedSources() = %v, want %v", got, want)
 	}
 }
 
 // The index whose entries name the BuildKit attestations of its children is
-// fetched once, not once per child, from the first source that has it.
+// fetched once, not once per child.
 func TestIndexCacheFetchesOnce(t *testing.T) {
 	var fetches atomic.Int32
 	cache := newIndexCache()
-	cache.fetch = func(src source, digest string) ([]byte, error) {
+	cache.fetch = func(_ context.Context, digest string, sources []string) ([]byte, error) {
 		fetches.Add(1)
-		if src.registry == "mirror.example" {
+		if digest != index || !slices.Equal(sources, []string{"example/index@mirror.example", "example/index@a.example"}) {
 			return nil, errors.New("not found")
 		}
 		return []byte(`{"manifests":[]}`), nil
 	}
-	sources := []source{{repo: "example/index", registry: "mirror.example"}, {repo: "example/index", registry: "a.example"}}
+	sources := []string{"example/index@mirror.example", "example/index@a.example"}
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if raw, err := cache.get(index, sources); err != nil || string(raw) != `{"manifests":[]}` {
+			if raw, err := cache.get(context.Background(), index, sources); err != nil || string(raw) != `{"manifests":[]}` {
 				t.Errorf("get() = %q, %v", raw, err)
 			}
 		}()
 	}
 	wg.Wait()
-	if got := fetches.Load(); got != 2 {
-		t.Errorf("fetched %d times, want 2 (the mirror, then the registry that has it)", got)
+	if got := fetches.Load(); got != 1 {
+		t.Errorf("fetched %d times, want once", got)
 	}
 }

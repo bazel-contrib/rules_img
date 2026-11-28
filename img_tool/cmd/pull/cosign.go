@@ -87,13 +87,18 @@ func cosignSubjects(ctx context.Context, inputPath, outputPath string) error {
 	if err := json.Unmarshal(data, &input); err != nil {
 		return fmt.Errorf("parsing %s: %w", inputPath, err)
 	}
-	remote, err := remoteBlobReader(ctx, input.Sources)
+	transport, err := registryopts.Transport(gateway.ModePull)
+	if err != nil {
+		return fmt.Errorf("configuring registry gateway: %w", err)
+	}
+	options := ReferrersOptions(transport)
+	remote, err := RemoteBlobReader(ctx, input.Sources, options)
 	if err != nil {
 		return err
 	}
 	var index []byte
 	if input.Index != "" {
-		if index, err = fetchIndexFromSources(ctx, input.Index, input.Sources); err != nil {
+		if index, err = FetchManifestFromSources(ctx, input.Index, input.Sources, options); err != nil {
 			return fmt.Errorf("fetching the image index %s: %w", input.Index, err)
 		}
 	}
@@ -134,46 +139,3 @@ func cosignSubjects(ctx context.Context, inputPath, outputPath string) error {
 	}
 	return os.WriteFile(outputPath, out, 0o644)
 }
-
-// remoteBlobReader reads blobs from the first of sources that has them, or
-// returns nil without sources.
-func remoteBlobReader(ctx context.Context, sources []string) (func(v1.Descriptor) ([]byte, error), error) {
-	if len(sources) == 0 {
-		return nil, nil
-	}
-	transport, err := registryopts.Transport(gateway.ModePull)
-	if err != nil {
-		return nil, fmt.Errorf("configuring registry gateway: %w", err)
-	}
-	options := ReferrersOptions(transport)
-	var readers []func(v1.Descriptor) ([]byte, error)
-	for _, source := range sources {
-		repo, err := sourceRepository(source)
-		if err != nil {
-			return nil, err
-		}
-		readers = append(readers, imgreferrers.RemoteLayers(ctx, repo, options))
-	}
-	return func(layer v1.Descriptor) ([]byte, error) {
-		var lastErr error
-		for _, read := range readers {
-			data, err := read(layer)
-			if err == nil {
-				return data, nil
-			}
-			lastErr = err
-		}
-		return nil, lastErr
-	}, nil
-}
-
-// fetchIndexFromSources returns the image index with the given digest from the first of sources
-// that has it.
-func fetchIndexFromSources(ctx context.Context, digest string, sources []string) ([]byte, error) {
-	transport, err := registryopts.Transport(gateway.ModePull)
-	if err != nil {
-		return nil, fmt.Errorf("configuring registry gateway: %w", err)
-	}
-	return fetchManifestFromSources(ctx, digest, sources, ReferrersOptions(transport))
-}
-

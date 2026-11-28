@@ -6,13 +6,8 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"strings"
-
-	"github.com/google/go-containerregistry/pkg/name"
-	"github.com/google/go-containerregistry/pkg/v1/remote"
 
 	"github.com/bazel-contrib/rules_img/img_tool/pkg/gateway"
-	imgreferrers "github.com/bazel-contrib/rules_img/img_tool/pkg/referrers"
 	"github.com/bazel-contrib/rules_img/img_tool/pkg/registryopts"
 )
 
@@ -62,7 +57,7 @@ func DiscoverReferrersProcess(ctx context.Context, args []string) {
 	// tells which subjects are attestation manifests themselves, which have no
 	// referrers to look for.
 	if index != "" {
-		raw, err := fetchManifestFromSources(ctx, index, sources, options)
+		raw, err := FetchManifestFromSources(ctx, index, sources, options)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error: fetching the image index %s: %v\n", index, err)
 			os.Exit(1)
@@ -71,7 +66,7 @@ func DiscoverReferrersProcess(ctx context.Context, args []string) {
 	}
 	result := map[string]map[string][]string{}
 	for _, subject := range subjects {
-		found, err := discoverFromSources(ctx, subject, artifactTypes, sources, options)
+		found, err := DiscoverFromSources(ctx, subject, artifactTypes, sources, options)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 			os.Exit(1)
@@ -88,57 +83,3 @@ func DiscoverReferrersProcess(ctx context.Context, args []string) {
 		os.Exit(1)
 	}
 }
-
-func discoverFromSources(ctx context.Context, subject string, artifactTypes, sources []string, options imgreferrers.Options) (map[string][]string, error) {
-	var lastErr error
-	for _, source := range sources {
-		repo, err := sourceRepository(source)
-		if err != nil {
-			return nil, err
-		}
-		found, err := imgreferrers.Discover(ctx, repo, subject, artifactTypes, options)
-		if err == nil {
-			return found, nil
-		}
-		lastErr = err
-		fmt.Fprintf(os.Stderr, "Warning: failed to discover referrers from %s: %v\n", source, err)
-	}
-	return nil, fmt.Errorf("discovering referrers of %s from all sources: %w", subject, lastErr)
-}
-
-// sourceRepository returns the repository of a source in the format
-// repository@registry.
-func sourceRepository(source string) (name.Repository, error) {
-	i := strings.LastIndex(source, "@")
-	if i < 0 {
-		return name.Repository{}, fmt.Errorf("invalid source %q, want repository@registry", source)
-	}
-	repository, registry := source[:i], source[i+1:]
-	repo, err := name.NewRepository(fmt.Sprintf("%s/%s", registry, repository), registryopts.NameOptions()...)
-	if err != nil {
-		return name.Repository{}, fmt.Errorf("invalid source %q: %w", source, err)
-	}
-	return repo, nil
-}
-
-// fetchManifestFromSources returns the manifest (or index) with the given digest from the first
-// source that has it. go-containerregistry checks its content against the digest.
-func fetchManifestFromSources(ctx context.Context, digest string, sources []string, options imgreferrers.Options) ([]byte, error) {
-	var lastErr error
-	for _, source := range sources {
-		repo, err := sourceRepository(source)
-		if err != nil {
-			return nil, err
-		}
-		descriptor, err := remote.Get(repo.Digest(digest), append([]remote.Option{remote.WithContext(ctx)}, options.Remote...)...)
-		if err == nil {
-			return descriptor.Manifest, nil
-		}
-		lastErr = err
-	}
-	if lastErr == nil {
-		lastErr = fmt.Errorf("no sources")
-	}
-	return nil, lastErr
-}
-
