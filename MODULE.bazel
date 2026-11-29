@@ -107,7 +107,7 @@ go_sdk.download(
     # bytes don't differ between amd64 and arm64 build hosts.
     patch_strip = 1,
     patches = ["//:patches/go-stdlib-fma.patch"],
-    version = "1.27.3",
+    version = "1.27.4",
 )
 go_sdk.nogo(
     includes = [

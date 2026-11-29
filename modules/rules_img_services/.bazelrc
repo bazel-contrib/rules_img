@@ -3,6 +3,8 @@ common --override_module=rules_img_tool=%workspace%/../../../img_tool
 common --override_module=rules_img_private=%workspace%/../../../modules/rules_img_private
 common --override_module=rules_img_internal_tools=%workspace%/../../../modules/rules_img_internal_tools
 common --override_module=rules_img_sbom=%workspace%/../../../modules/rules_img_sbom
+common --override_module=rules_img_signer_cosign=%workspace%/../../../modules/rules_img_signer_cosign
+common --override_module=rules_img_signer_notation=%workspace%/../../../modules/rules_img_signer_notation
 
 import %workspace%/.bazelrc.common
 

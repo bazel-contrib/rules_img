@@ -18,7 +18,8 @@ image_push_spec(
     visibility = ["//services:__subpackages__"],
 )
 
-# Also signs the images' SBOMs (their automatic referrers).
+# Also signs the images' SBOMs (their automatic referrers), and pushes a signed
+# in-toto attestation of each SBOM about the image it describes.
 signing_config(
     name = "cosign_keyless",
     targets = [

@@ -7,8 +7,8 @@ module(name = "sbom_e2e")
 # (//img/private/release:bcr); in local dev mode the local_path_overrides below
 # (inside the markers) build them from source instead. Versions must match
 # module(version = ...) in each plugin's MODULE.bazel.
-bazel_dep(name = "rules_img_signer_cosign", version = "0.0.1")
-bazel_dep(name = "rules_img_signer_notation", version = "0.0.1")
+bazel_dep(name = "rules_img_signer_cosign", version = "0.0.2")
+bazel_dep(name = "rules_img_signer_notation", version = "0.0.2")
 
 # The SBOM toolchain, which attaches CycloneDX and SPDX SBOMs to every image (see
 # register_toolchains below). Like the signer plugins, it resolves from the

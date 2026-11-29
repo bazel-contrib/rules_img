@@ -124,13 +124,13 @@ SIGNER_REQUIRED_FILES = [
 version(
     name = "signer_cosign_version",
     tags = ["manual"],
-    version = "0.0.1",
+    version = "0.0.2",
 )
 
 version(
     name = "signer_notation_version",
     tags = ["manual"],
-    version = "0.0.1",
+    version = "0.0.2",
 )
 
 source_bundle(
