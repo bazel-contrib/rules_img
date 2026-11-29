@@ -815,7 +815,9 @@ This is particularly powerful in development workflows where you're iterating on
 ## Users
 
 - [Aalyria Spacetime](https://github.com/aalyria/api)
+- [Arm](https://www.arm.com)
 - [Aurora](https://aurora.tech)
+- [BMW](https://www.bmw.com)
 - [Booking.com](https://github.com/bookingcom/rules_containers_util)
 - [Boston Dynamics](https://bostondynamics.com)
 - [Buildbarn](https://github.com/buildbarn/bb-storage)
@@ -829,6 +831,7 @@ This is particularly powerful in development workflows where you're iterating on
 - [KubeVirt](https://github.com/kubevirt/kubevirt)
 - [Meroton](https://github.com/meroton/buildbar)
 - [Nebius](https://nebius.com)
+- [Netflix](https://www.netflix.com)
 - [OpenAI](https://openai.com)
 - [Physical Intelligence](https://github.com/Physical-Intelligence/rules_layer_optimizer)
 - [Pinely](https://pinely.com)
