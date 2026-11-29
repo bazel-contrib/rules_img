@@ -2,6 +2,7 @@ package registryopts
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -9,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 )
 
 // blockingTransport answers requests only once release is closed, and records the
@@ -581,5 +584,67 @@ func TestLoggingEveryRequest(t *testing.T) {
 	}
 	if strings.Contains(line, "secret") {
 		t.Fatalf("log line leaks the query string: %q", line)
+	}
+}
+
+// A registry backed by object storage answers a blob HEAD with a redirect to a
+// short-lived pre-signed URL. The hop must go out at once rather than queue
+// behind uploads that took the destination slots meanwhile, or the URL can
+// expire before it is sent (bazel-contrib/rules_img#901).
+func TestRedirectHopDoesNotQueueBehindLaterRequests(t *testing.T) {
+	tracker := testTracker(t, 1)
+	uploadsRelease := make(chan struct{})
+	hopSent := make(chan struct{})
+	var rt http.RoundTripper
+	inner := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		resp := &http.Response{Header: http.Header{}, Body: http.NoBody, Request: r}
+		switch {
+		case r.Method == http.MethodPut:
+			<-uploadsRelease
+			resp.StatusCode = http.StatusCreated
+		case r.URL.Host == "registry.test":
+			// While the HEAD holds the only slot, an upload queues for it, so the
+			// upload takes the slot the moment this redirect comes back.
+			go func() {
+				resp, err := rt.RoundTrip(request(t, context.Background(), http.MethodPut, "https://registry.test/v2/foo/blobs/uploads/1"))
+				if err == nil {
+					resp.Body.Close()
+				}
+			}()
+			waitFor(t, "the upload to queue", func() bool { return tracker.stats().Destination.Blocked > 0 })
+			resp.StatusCode = http.StatusTemporaryRedirect
+			resp.Header.Set("Location", "https://bucket.s3.test/blobs/sha256/ab/data?X-Amz-Expires=1200")
+		default:
+			close(hopSent)
+			resp.StatusCode = http.StatusOK
+		}
+		return resp, nil
+	})
+	rt = wrapConcurrency(inner, RoleDestination, tracker)
+	// Wrap the way go-cr does, so the hop is seen through its transports.
+	client := &http.Client{Transport: transport.NewUserAgent(transport.NewRetry(rt), "")}
+	defer close(uploadsRelease)
+
+	done := make(chan error, 1)
+	go func() {
+		resp, err := client.Do(request(t, context.Background(), http.MethodHead, "https://registry.test/v2/foo/blobs/sha256:ab"))
+		if err == nil {
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				err = fmt.Errorf("status %d, want 200", resp.StatusCode)
+			}
+		}
+		done <- err
+	}()
+	select {
+	case <-hopSent:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("the redirect hop queued behind an upload that arrived after its request")
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("HEAD: %v", err)
+	}
+	if got := tracker.stats().Destination.Total; got != 3 {
+		t.Fatalf("destination total = %d, want 3 (HEAD, hop, upload)", got)
 	}
 }
