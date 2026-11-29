@@ -34,7 +34,7 @@ image_import(
     name = "base",
     data = DATA,
     digest = INDEX,
-    files = files(":placeholder.json", ":base.cdx.json"),
+    files = files(":placeholder.json", ":empty_layer.tar.gz", ":base.cdx.json"),
     referrers = [SBOM],
     registries = ["registry.example.com"],
     repository = "example/base",
