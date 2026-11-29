@@ -5,6 +5,7 @@ load("//img/private:oci_layout_action.bzl", "run_oci_layout_action")
 load("//img/private/common:build.bzl", "TOOLCHAIN", "TOOLCHAINS")
 load("//img/private/common:layer_helper.bzl", "IMAGE_MTREE_ATTRS", "compression_tuning_args", "image_mtree_or_none", "resolve_tar_format", "tar_format_args")
 load("//img/private/common:layout_blob.bzl", "blob_for_layout")
+load("//img/private/common:sparse_oci_layout.bzl", "build_sparse_oci_layout_for_index", "build_sparse_oci_layout_for_manifest")
 load("//img/private/providers:index_info.bzl", "ImageIndexInfo")
 load("//img/private/providers:manifest_info.bzl", "ImageManifestInfo")
 load("//img/private/providers:oci_layout_settings_info.bzl", "OCILayoutSettingsInfo")
@@ -144,6 +145,8 @@ def _optimize_manifest(ctx, manifest, settings, manifest_position = None):
         mnemonic = "ImageOptimizeManifest",
     )
 
+    sparse_layout = build_sparse_oci_layout_for_manifest(ctx, manifest_out, config_out, layers, suffix = suffix)
+
     return struct(
         info = ImageManifestInfo(
             descriptor = descriptor_out,
@@ -155,6 +158,7 @@ def _optimize_manifest(ctx, manifest, settings, manifest_position = None):
             variant = manifest.variant,
             layers = layers,
             mtree = image_mtree_or_none(ctx, ctx.attr.name + suffix, layers),
+            sparse_oci_layout = sparse_layout,
             soci_manifest = None,
             soci_config = None,
             soci_descriptor = None,
@@ -249,6 +253,7 @@ def _image_optimize_impl(ctx):
                 digest = depset([optimized.digest]),
                 oci_layout = depset([_build_manifest_oci_layout(ctx, "directory", manifest)]),
                 oci_tarball = depset([_build_manifest_oci_layout(ctx, "tar", manifest)]),
+                sparse_oci_layout = depset([manifest.sparse_oci_layout]),
             ),
             manifest,
         ]
@@ -284,10 +289,12 @@ def _image_optimize_impl(ctx):
         mnemonic = "ImageOptimizeIndex",
     )
 
+    sparse_layout = build_sparse_oci_layout_for_index(ctx, index_out, optimized_manifests)
     index_info = ImageIndexInfo(
         descriptor = descriptor_out,
         index = index_out,
         manifests = optimized_manifests,
+        sparse_oci_layout = sparse_layout,
     )
     return [
         DefaultInfo(files = depset([index_out])),
@@ -296,6 +303,7 @@ def _image_optimize_impl(ctx):
             digest = depset([digest_out]),
             oci_layout = depset([_build_index_oci_layout(ctx, "directory", index_out, optimized_manifests)]),
             oci_tarball = depset([_build_index_oci_layout(ctx, "tar", index_out, optimized_manifests)]),
+            sparse_oci_layout = depset([sparse_layout]),
         ),
         index_info,
     ]
