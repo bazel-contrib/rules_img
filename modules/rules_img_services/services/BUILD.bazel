@@ -25,7 +25,8 @@ signing_config(
         "roots",
         "child_manifests",
         "referrers",
-        "sbom_attestations",
+        # TODO: enable sbom_attestations after rules_img_signer_cosign@0.0.2 is released.
+        # "sbom_attestations",
     ],
     tool = "@rules_img_signer_cosign",
     visibility = ["//visibility:public"],
