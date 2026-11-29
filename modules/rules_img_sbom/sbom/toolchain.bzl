@@ -306,8 +306,8 @@ its own format (an SBOM of the base manifest still wins over one of the index it
 from), so nothing is lost in conversion.""",
         ),
         "sources": attr.string_list(
-            default = ["base_sbom", "package_metadata"],
-            doc = """What the SBOM of an image manifest is made from: any combination of
+            default = ["base_sbom", "package_metadata", "layer_scan"],
+            doc = """What the SBOM of an image manifest is made from: any combination of (all three by default)
 
 * **`"base_sbom"`**: the base image's SBOM (found among the referrers of a pulled base image,
   or generated for a base image built in the same build), inherited or referred to as

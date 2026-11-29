@@ -192,9 +192,10 @@ on it is a referrer like any pulled one. The spec's fields:
 
 #### Scan the base image's layers
 
-If the base image has no SBOM at all, have its layers scanned: add `"layer_scan"` to the
-toolchain's `sources` (see below), and pull the base image with `layer_handling = "eager"` (a
-shallow pull doesn't download the layers, so there is nothing to scan).
+If the base image has no SBOM at all, its layers are scanned instead (`"layer_scan"` is one of
+the toolchain's default `sources`, see below), as long as the base image is pulled with
+`layer_handling = "eager"` (a shallow pull doesn't download the layers, so there is nothing to
+scan).
 
 ## Describe your own code: `package_metadata`
 
@@ -230,7 +231,7 @@ load("@rules_img_sbom//sbom:toolchain.bzl", "sbom_toolchain")
 sbom_toolchain(
     name = "sbom_toolchain",
     formats = ["cyclonedx", "spdx"],
-    sources = ["base_sbom", "package_metadata", "layer_scan"],
+    sources = ["base_sbom", "package_metadata"],  # no layer scans
 )
 
 toolchain(
@@ -245,18 +246,18 @@ toolchain(
 register_toolchains("//:sbom")
 ```
 
-| Attribute            | Default                               | What it does                                                                                                                                                                                                       |
-| -------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `formats`            | `["cyclonedx"]`                       | `cyclonedx` (CycloneDX 1.6 JSON) and/or `spdx` (SPDX 2.3 JSON). Each SBOM is a referrer of its own.                                                                                                                |
-| `sources`            | `["base_sbom", "package_metadata"]`   | What an SBOM is made from: the base image's SBOM, the `package_metadata` of the layers' dependencies, and/or `layer_scan` (syft). A package found by several sources is one component.                         |
-| `base_sbom`          | `inherit`                             | `inherit` copies the base image's packages into the image's SBOM (scanners like grype read a single document); `reference` only links to the base image's SBOM; `ignore` leaves it out.                           |
-| `scan_pulled_layers` | `best_effort`                         | With `layer_scan`: scan the layers of pulled base images if they were downloaded (`best_effort`), fail if they weren't (`required`), or don't (`disabled`).                                                      |
-| `scan_built_layers`  | `enabled`                             | With `layer_scan`: scan the layers Bazel builds (`enabled`, `disabled`).                                                                                                                                           |
-| `index_sbom`         | `aggregate`                           | An image index's SBOM lists its platform manifests and links to their SBOMs. `aggregate` also copies their packages in, since scanners given a multi-platform tag (like Trivy) read only the index's SBOM; `reference` doesn't. |
-| `child_sboms`        | `publish`                             | `publish` pushes each platform manifest's SBOM along with the index; `drop` pushes only the index's (needs `index_sbom = "aggregate"`).                                                                          |
-| `pushed_image_purls` | `enabled`                             | The SBOMs pushed with an image name it where it is pushed (`pkg:docker/<repository>@<digest>?repository_url=<registry>`), one set per destination. With `disabled`, every push pushes the same SBOMs.          |
-| `timestamp`          | `none`                                | The creation time the SBOMs record: `none`, `stamp` (the workspace status key `stamp_key`, `BUILD_TIMESTAMP` by default, for stamped images), or `now`.                                                          |
-| `artifact_types`     | the format's media type               | The artifact type of the SBOM referrers, per format, such as `{"cyclonedx": "sbom/cyclone-dx"}` for Kyverno's Notary Project examples.                                                                           |
+| Attribute            | Default                                           | What it does                                                                                                                                                                                                       |
+| -------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `formats`            | `["cyclonedx"]`                                   | `cyclonedx` (CycloneDX 1.6 JSON) and/or `spdx` (SPDX 2.3 JSON). Each SBOM is a referrer of its own.                                                                                                                |
+| `sources`            | `["base_sbom", "package_metadata", "layer_scan"]` | What an SBOM is made from: the base image's SBOM, the `package_metadata` of the layers' dependencies, and/or `layer_scan` (syft). A package found by several sources is one component.                         |
+| `base_sbom`          | `inherit`                                         | `inherit` copies the base image's packages into the image's SBOM (scanners like grype read a single document); `reference` only links to the base image's SBOM; `ignore` leaves it out.                           |
+| `scan_pulled_layers` | `best_effort`                                     | With `layer_scan`: scan the layers of pulled base images if they were downloaded (`best_effort`), fail if they weren't (`required`), or don't (`disabled`).                                                      |
+| `scan_built_layers`  | `enabled`                                         | With `layer_scan`: scan the layers Bazel builds (`enabled`, `disabled`).                                                                                                                                           |
+| `index_sbom`         | `aggregate`                                       | An image index's SBOM lists its platform manifests and links to their SBOMs. `aggregate` also copies their packages in, since scanners given a multi-platform tag (like Trivy) read only the index's SBOM; `reference` doesn't. |
+| `child_sboms`        | `publish`                                         | `publish` pushes each platform manifest's SBOM along with the index; `drop` pushes only the index's (needs `index_sbom = "aggregate"`).                                                                          |
+| `pushed_image_purls` | `enabled`                                         | The SBOMs pushed with an image name it where it is pushed (`pkg:docker/<repository>@<digest>?repository_url=<registry>`), one set per destination. With `disabled`, every push pushes the same SBOMs.          |
+| `timestamp`          | `none`                                            | The creation time the SBOMs record: `none`, `stamp` (the workspace status key `stamp_key`, `BUILD_TIMESTAMP` by default, for stamped images), or `now`.                                                          |
+| `artifact_types`     | the format's media type                           | The artifact type of the SBOM referrers, per format, such as `{"cyclonedx": "sbom/cyclone-dx"}` for Kyverno's Notary Project examples.                                                                           |
 
 By default, SBOMs are reproducible: an unchanged image gets the same SBOMs, byte for byte, on any
 machine, so their referrer digests (and signatures) don't change between builds. Only
@@ -332,10 +333,11 @@ trivy image --sbom-sources oci --scanners vuln --format json $IMAGE@$DIGEST \
 
 Trivy ignores operating system packages unless the SBOM names the operating system. If it reports
 `Detected OS family="none"`, the base image's SBOM didn't name one, and neither did the packages'
-URLs. To fix that, scan the base image's layers (`layer_scan`), which reads it from
-`/etc/os-release`. A layer scan also records the source package of each operating system package
-(`openssl` for `libssl3t64`). Debian and Ubuntu file their advisories under source packages, so the
-SBOMs name them the way Trivy's own SBOMs do. Trivy warns about any SBOM it didn't make itself
+URLs. A scan of the base image's layers (`layer_scan`, on by default) reads it from
+`/etc/os-release`, but only if they were downloaded: pull the base image with
+`layer_handling = "eager"`. A layer scan also records the source package of each operating
+system package (`openssl` for `libssl3t64`). Debian and Ubuntu file their advisories under
+source packages, so the SBOMs name them the way Trivy's own SBOMs do. Trivy warns about any SBOM it didn't make itself
 ("Third-party SBOM may lead to inaccurate vulnerability detection").
 
 **Verify the signature** of the image (with a key; for keyless signatures, pass

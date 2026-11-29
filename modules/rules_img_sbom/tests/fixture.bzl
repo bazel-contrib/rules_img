@@ -36,16 +36,18 @@ DATA = {
     )),
 }
 
-def files(blob, sbom):
-    """The files of the fixture: every blob is a placeholder, except the SBOM.
+def files(blob, layer, sbom):
+    """The files of the fixture: every blob is a placeholder, except the layer and the SBOM.
 
     Args:
         blob: Label of a placeholder file.
+        layer: Label of the layer blob: an empty gzipped tar, which a layer scan can read.
         sbom: Label of the SBOM document.
 
     Returns:
         Dict of digest to label.
     """
-    result = {digest: blob for digest in [INDEX, AMD64, _CONFIG, _LAYER, SBOM, _EMPTY]}
+    result = {digest: blob for digest in [INDEX, AMD64, _CONFIG, SBOM, _EMPTY]}
+    result[_LAYER] = layer
     result[_SBOM_BLOB] = sbom
     return result

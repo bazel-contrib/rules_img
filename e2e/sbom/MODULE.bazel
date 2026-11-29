@@ -14,7 +14,7 @@ bazel_dep(name = "rules_img_signer_notation", version = "0.0.2")
 # register_toolchains below). Like the signer plugins, it resolves from the
 # offline BCR in released/scratch mode (downloading its prebuilt SBOM writer), and
 # from source in local dev mode.
-bazel_dep(name = "rules_img_sbom", version = "0.0.1")
+bazel_dep(name = "rules_img_sbom", version = "0.0.2")
 
 # BEGIN BAZEL_DEP
 bazel_dep(name = "rules_img")
