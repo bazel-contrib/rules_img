@@ -797,7 +797,7 @@ def build_time_push_actions(
     if sparse_layout == None:
         fail(("push_at_build_time with content='{}' needs the image's " +
               "sparse OCI layout to push the config and manifest(s), but the image referenced " +
-              "by '{}' does not provide one (e.g. image_optimize output). Set " +
+              "by '{}' does not provide one. Set " +
               "push_at_build_time_content=blobs, or reference a build-produced image.").format(content, ctx.label))
 
     # Push config + manifest(s) after all layers, mounting them from where the

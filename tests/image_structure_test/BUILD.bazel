@@ -1,4 +1,5 @@
 load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
+load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@rules_img//img:convert.bzl", "image_flatten", "image_index_from_archive", "image_index_from_oci_layout", "image_manifest_from_archive", "image_manifest_from_oci_layout")
 load("@rules_img//img:image.bzl", "image_index", "image_manifest", "image_optimize")
@@ -165,6 +166,33 @@ image_structure_test(
     size = "small",
     configs = ["hello.yaml"],
     image = ":hello_optimized",
+)
+
+image_optimize(
+    name = "hello_index_optimized",
+    image = ":hello_index",
+)
+
+# image_optimize emits a sparse OCI layout like image_manifest / image_index, so
+# push_at_build_time with content=blobs_and_manifests can push it (issue #889).
+filegroup(
+    name = "hello_optimized_sparse",
+    srcs = [":hello_optimized"],
+    output_group = "sparse_oci_layout",
+)
+
+filegroup(
+    name = "hello_index_optimized_sparse",
+    srcs = [":hello_index_optimized"],
+    output_group = "sparse_oci_layout",
+)
+
+build_test(
+    name = "optimized_sparse_oci_layout_test",
+    targets = [
+        ":hello_optimized_sparse",
+        ":hello_index_optimized_sparse",
+    ],
 )
 
 # image_manifest_from_oci_layout -> mtree rendered from the layout's tar layers.
