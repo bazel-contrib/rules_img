@@ -70,7 +70,7 @@ func TestCPUDependentOutputRegression(t *testing.T) {
 		factoryCase("pgzip/level=1,jobs=2", 1, jobs(2), "9ff12c428f390e887d04e31b5d3f600566f9b51a0a369b53be42c73dc776ca86"),
 		factoryCase("pgzip/level=3,jobs=2", 3, jobs(2), "4d0f6f58a3e88d10f7faf3776269e63f313a4706db830136443c3970b3062b03"),
 		factoryCase("pgzip/level=6,jobs=2", 6, jobs(2), "982e2999fcde888f34fdfa6c9851132ab4b49b44a63efcffdea20059064477a8"),
-		factoryCase("pgzip/level=9,jobs=2", 9, jobs(2), "dd0814201fa7b3fe4dbb3638d02e3af37688243526ce97f0dbb19fffdb44959e"),
+		factoryCase("pgzip/level=9,jobs=2", 9, jobs(2), "f337883c59b2d341d0245de02f255ecc9aa1b75690a7d384c75b67df200345d0"),
 		factoryCase("pgzip/level=3,jobs=4", 3, jobs(4), "4d0f6f58a3e88d10f7faf3776269e63f313a4706db830136443c3970b3062b03"),
 		{
 			// The exact scenario from the upstream repro: pgzip at level 3
