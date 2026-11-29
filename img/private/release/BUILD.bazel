@@ -197,7 +197,7 @@ versioned_filename_info(
 version(
     name = "sbom_version",
     tags = ["manual"],
-    version = "0.0.1",
+    version = "0.0.2",
 )
 
 source_bundle(

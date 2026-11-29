@@ -1,6 +1,6 @@
 module(name = "python_e2e")
 
-bazel_dep(name = "rules_img_sbom", version = "0.0.1")
+bazel_dep(name = "rules_img_sbom", version = "0.0.2")
 
 register_toolchains("@rules_img_sbom//toolchains:cyclonedx")
 
