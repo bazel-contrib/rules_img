@@ -54,7 +54,7 @@ type deployWorkerHandler struct {
 	deduplicatedPush dedupFlags
 
 	// printSpec is the raw process-wide --print value, selecting which references
-	// are reported in a work response. Empty leaves every kind selected, and a
+	// are reported in a work response. Empty keeps the default selection, and a
 	// work request may override it in turn.
 	printSpec string
 
@@ -329,6 +329,18 @@ func (h *deployWorkerHandler) processRequest(ctx context.Context, req persistent
 			return "", fmt.Errorf("push: %w", err)
 		}
 		printSelection.printPushed(&output, refs)
+		// Sign what was pushed, as a one-shot deploy does (and as the sink
+		// paths above do): the worker signs per the manifest's per-operation
+		// Sign config, since runtime sign overrides are command-line only.
+		if err := applySignOperations(ctx, pushOps, dm.Settings, signOptions{
+			overrideRegistry:   opts.overrideRegistry,
+			overrideRepository: opts.overrideRepository,
+			pushTransport:      h.pushTransport,
+			jobs:               h.jobs,
+			artifacts:          vfs,
+		}); err != nil {
+			return "", err
+		}
 	}
 
 	if len(registryTagOps) > 0 {
@@ -411,6 +423,7 @@ func (h *deployWorkerHandler) routeGlobalSink(ctx context.Context, vfs *deployvf
 	if err := signIntoSink(ctx, h.globalSink, pushOps, dm.Settings, signOptions{
 		overrideRegistry:   opts.overrideRegistry,
 		overrideRepository: opts.overrideRepository,
+		artifacts:          vfs,
 	}); err != nil {
 		return "", err
 	}
@@ -447,6 +460,7 @@ func (h *deployWorkerHandler) routePerRequestSink(ctx context.Context, vfs *depl
 	if err := signIntoSink(ctx, s, pushOps, dm.Settings, signOptions{
 		overrideRegistry:   opts.overrideRegistry,
 		overrideRepository: opts.overrideRepository,
+		artifacts:          vfs,
 	}); err != nil {
 		s.Close()
 		return "", err
@@ -475,7 +489,8 @@ func (h *deployWorkerHandler) pushOps(ctx context.Context, vfs *deployvfs.VFS, v
 		}).
 		WithPusher(h.pusher).
 		WithJobs(h.jobs).
-		WithRemoteOptions(registryopts.Default().WithTransport(h.pushTransport).Remote()...)
+		WithRemoteOptions(registryopts.Default().WithTransport(h.pushTransport).Remote()...).
+		WithReferrerOptions(registryopts.Referrers(h.pushTransport))
 	if opts.overrideRegistry != "" {
 		uploadBuilder = uploadBuilder.WithOverrideRegistry(opts.overrideRegistry)
 	}
@@ -702,6 +717,8 @@ func parseWorkerArgs(args []string) (*workerOpts, error) {
 				return nil, err
 			}
 			opts.printSpec = value
+		case key == "--clear-referrers" || key == "--same-type-referrers":
+			return nil, errWorkerReferrerFlags
 		case key == "--invocation-id" || key == "--invocation_id":
 			if !hasValue {
 				if i+1 >= len(args) {

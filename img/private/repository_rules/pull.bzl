@@ -16,13 +16,18 @@ load(
     _learn_digest_from_tag = "learn_digest_from_tag",
     _resolve_docker_config_path = "resolve_docker_config_path",
 )
-load(":registry.bzl", "get_registries")
+load(":referrers.bzl", "build_referrer_artifacts", "buildkit_attestation_subjects", "check_digests", "cosign_attribution", "cosign_subjects_with_tool", "discover_referrers_with_tool", "discovery_types", "flatten_discovered", "has_subject", "queries_registry", "referrer_blob_digests", "referrer_subject", "subject_descriptors")
+load(":registry.bzl", "get_registries", "image_purl")
 
 def _pull_impl(rctx):
     """Pull an image from a registry and generate a BUILD file."""
 
     # Parse the platform filter before any network access, so a typo fails fast.
     platform_specs = [parse_platform_spec(spec) for spec in rctx.attr.platforms]
+    check_digests(rctx.attr.referrer_digests, "referrer_digests of {}".format(rctx.attr.repository))
+
+    # The img tool discovers cosign's tag-scheme artifacts for pseudo artifact types.
+    referrer_discovery_types = discovery_types(rctx.attr.referrer_artifact_types, rctx.attr.referrer_cosign_tags, rctx.attr.repository, rctx.attr.referrer_buildkit_attestations)
     _resolve_docker_config_path(rctx, rctx.attr.docker_config_path, rctx.attr.config)
 
     have_valid_digest = True
@@ -58,6 +63,9 @@ def _pull_impl(rctx):
             tool_path = tool_path,
             reference = reference,
             platforms = rctx.attr.platforms,
+            referrers = rctx.attr.referrer_digests,
+            referrer_artifact_types = referrer_discovery_types,
+            discovered_referrers = _DISCOVERED_REFERRERS if referrer_discovery_types else None,
         )
 
     manifest_kwargs = dict(
@@ -139,6 +147,93 @@ Available platforms: {available}""".format(
         for layer in manifest.get("layers", []):
             sets.insert(layer_digests, layer["digest"])
 
+    # Referrers apply to the root or to one of its children, as named by their own
+    # `subject`. They are fetched in full whatever the layer handling: an SBOM or a
+    # signature is read during the build even if the image's layers are not.
+    image_name = "{}@{}".format(rctx.attr.repository, digest)
+    subjects = subject_descriptors(digest, root_blob_info.data)
+    referrer_digests = list(rctx.attr.referrer_digests)
+
+    # Discover referrers by artifact type, for the root and the downloaded children.
+    attributed = {}
+    if referrer_discovery_types:
+        if rctx.attr.downloader == "img_tool":
+            discovered = json.decode(rctx.read(_DISCOVERED_REFERRERS))
+            rctx.delete(_DISCOVERED_REFERRERS)
+        else:
+            discovered = discover_referrers_with_tool(
+                rctx,
+                index = digest if is_index else None,
+                subjects = [digest] + ([child["digest"] for child in manifests] if is_index else []),
+                artifact_types = referrer_discovery_types,
+                sources = sources,
+            )
+        attributed = cosign_attribution(discovered)
+        for found in discovered.values():
+            for referrer_digest in flatten_discovered(found):
+                if referrer_digest not in referrer_digests:
+                    referrer_digests.append(referrer_digest)
+
+    referrers = []
+    referrer_blobs = {}
+    unattributed = []
+    for referrer_digest in referrer_digests:
+        if referrer_digest in referrers or referrer_digest == digest:
+            continue
+
+        # A BuildKit attestation manifest is also a child of the index: if it was downloaded
+        # as one (no platform filter), it is still a referrer, with its layers in full.
+        if referrer_digest in data:
+            referrer_info = struct(data = data[referrer_digest])
+        else:
+            referrer_info = _download_manifest_rctx(rctx, downloader = rctx.attr.downloader, reference = referrer_digest)
+        referrer_manifest = json.decode(referrer_info.data)
+        if has_subject(referrer_manifest) or referrer_digest in attributed:
+            referrer_subject(referrer_digest, referrer_manifest, subjects, image_name, attributed)
+        else:
+            unattributed.append(referrer_digest)
+        data[referrer_digest] = referrer_info.data
+        referrers.append(referrer_digest)
+        for blob_digest in referrer_blob_digests(referrer_manifest):
+            referrer_blobs[blob_digest] = True
+    blob_paths = {}
+    for blob in _download_layers(rctx, downloader = rctx.attr.downloader, digests = referrer_blobs.keys(), sources = sources):
+        referrer_blobs[blob.digest] = "//:{}".format(blob.path)
+        blob_paths[blob.digest] = str(rctx.path(blob.path))
+
+    # Pinned referrers without a subject: BuildKit attestation manifests of the index
+    # (oci-artifact=false), which the index attributes, and cosign's tag-scheme
+    # artifacts, which their (downloaded) signed payloads attribute.
+    in_index = buildkit_attestation_subjects(root_blob)
+    for referrer_digest in [d for d in unattributed if d in in_index]:
+        attributed[referrer_digest] = in_index[referrer_digest]
+    unattributed = [d for d in unattributed if d not in in_index]
+    attributed.update(cosign_subjects_with_tool(
+        rctx,
+        tree = subjects.keys(),
+        artifacts = [
+            dict(
+                digest = referrer_digest,
+                manifest = str(rctx.path("blobs/sha256/" + referrer_digest.removeprefix("sha256:"))),
+                blobs = {blob: blob_paths[blob] for blob in referrer_blob_digests(json.decode(data[referrer_digest])) if blob in blob_paths},
+            )
+            for referrer_digest in unattributed
+        ],
+    ))
+    for referrer_digest in unattributed:
+        referrer_subject(referrer_digest, json.decode(data[referrer_digest]), subjects, image_name, attributed)
+
+    # Artifacts from other sources, built locally into blobs/ and bound to their subject.
+    local_referrers = []
+    for artifact in build_referrer_artifacts(rctx, specs = rctx.attr.referrer_artifacts, subjects = subjects, default_subject = digest):
+        if artifact.digest in data:
+            continue
+        artifact_data = rctx.read("blobs/" + artifact.digest.replace("sha256:", "sha256/"))
+        data[artifact.digest] = artifact_data
+        local_referrers.append(artifact.digest)
+        for blob_digest in referrer_blob_digests(json.decode(artifact_data)):
+            referrer_blobs[blob_digest] = "//:blobs/{}".format(blob_digest.replace("sha256:", "sha256/"))
+
     files = {
         digest: "//:blobs/{}".format(digest.replace("sha256:", "sha256/"))
         for digest in data.keys()
@@ -155,6 +250,7 @@ Available platforms: {available}""".format(
             digest: "//:{}".format(digest.replace("sha256:", "sha256_"))
             for digest in sets.to_list(layer_digests)
         })
+    files.update(referrer_blobs)
 
     name = getattr(rctx, "original_name", rctx.attr.name)
     if not hasattr(rctx, "original_name"):
@@ -171,9 +267,7 @@ Available platforms: {available}""".format(
 
     # Construct purl for package_metadata
     identifier = digest if have_valid_digest else rctx.attr.tag
-    purl = "pkg:docker/{}@{}".format(rctx.attr.repository, identifier)
-    if len(registries) == 1:
-        purl += "?repository_url={}".format(registries[0])
+    purl = image_purl(rctx.attr.repository, identifier, registries)
 
     loads = [
         (str(Label("@package_metadata//rules:package_metadata.bzl")), "package_metadata"),
@@ -228,6 +322,9 @@ image_import(
     data = {data},
     files = {files},
     omitted_manifests = {omitted_manifests},
+    referrers = {referrers},
+    referrer_subjects = {referrer_subjects},
+    local_referrers = {local_referrers},
     registries = {registries},
     repository = {repository},
     tag = {tag},
@@ -284,6 +381,21 @@ image_load(
                 prefix = "    ",
                 indent = "    ",
             ),
+            referrers = json.encode_indent(
+                referrers,
+                prefix = "    ",
+                indent = "    ",
+            ),
+            referrer_subjects = json.encode_indent(
+                {referrer: attributed[referrer] for referrer in referrers if referrer in attributed},
+                prefix = "    ",
+                indent = "    ",
+            ),
+            local_referrers = json.encode_indent(
+                local_referrers,
+                prefix = "    ",
+                indent = "    ",
+            ),
             registries = json.encode_indent(
                 registries,
                 prefix = "    ",
@@ -301,11 +413,14 @@ repo(
 )
 """)
     if len(rctx.attr.digest) > 0 and hasattr(rctx, "repo_metadata"):
-        # allows participating in repo contents cache
-        return rctx.repo_metadata(reproducible = True)
+        # allows participating in repo contents cache, unless the referrers depend on
+        # what the registry lists right now
+        return rctx.repo_metadata(reproducible = not queries_registry(referrer_discovery_types))
 
     # only to make buildifier happy
     return None
+
+_DISCOVERED_REFERRERS = "discovered_referrers.json"
 
 pull = repository_rule(
     implementation = _pull_impl,
@@ -387,6 +502,94 @@ there is nothing to skip).
 **Note:** the index blob is stored verbatim, so it keeps listing every platform while only
 the selected children are available locally. A filtered image is meant to be used as a base
 image; pushing or loading its unmodified index is not supported.""",
+        ),
+        "referrer_digests": attr.string_list(
+            doc = """Digests of trusted referrer manifests (SBOMs, signatures, attestations, ...) to pull with the image.
+
+Each referrer is fetched by digest from the image's registries and repository, along with its
+config and layers -- regardless of `layer_handling`, since artifacts like an SBOM are meant to be
+read during the build. The empty config most artifacts use is never fetched.
+
+A referrer is attributed to the manifest named by its own `subject` field: the pulled manifest or
+index, or one of the child manifests of the index. Fetching fails if a referrer has no subject, or
+if its subject is not part of the pulled image. Only image manifests are supported as referrers.
+
+Cosign's tag-scheme signatures and attestations (the manifests tagged `sha256-<hex>.sig` and
+`.att`, see `referrer_cosign_tags`) have no subject. Pinned here, one is attributed to the manifest
+of the image that its signed payloads name: the `docker-manifest-digest` of a signature's simple
+signing payload, or the subject of an attestation's in-toto statement. Unlike discovering them by
+tag, pinning them keeps the repository reproducible.
+
+The referrers are exposed through the image's `PulledReferrersInfo` provider. Use, for example,
+`oras discover` or `crane manifest` on the referrers API to find the digests to list.""",
+        ),
+        "referrer_artifact_types": attr.string_list(
+            doc = """Artifact types of referrers to discover and pull, without knowing their digests.
+
+For the pulled manifest or index and, for an index, every child manifest that is downloaded (see
+`platforms`), the referrers of these artifact types are listed and pulled like those in
+`referrer_digests`. Listing uses the registry's referrers API, falling back to the referrers tag
+schema (`sha256-<hex>`) on registries that don't support it.
+
+This is meant for artifacts whose digests can't be known in advance, such as every signature of an
+image, which a policy can then verify downstream. For example:
+`["application/vnd.cncf.notary.signature", "application/vnd.dev.sigstore.bundle.v0.3+json"]`.
+`"*"` stands for any artifact type: `["*"]` pulls every referrer, cosign's tag-scheme signatures
+and attestations too (as `referrer_cosign_tags = ["sig", "att"]` does), and the BuildKit
+attestations of the index (as `referrer_buildkit_attestations = True` does).
+
+Listing follows the distribution spec: only a `404` from the referrers API falls back to the tag
+schema, paginated responses are followed, and a referrers tag that is not an image index means
+there are no referrers. Since a referrers tag is maintained by clients rather than the registry,
+every manifest it lists is fetched, and kept only if its own artifact type matches and its
+`subject` is the manifest. Discovery always uses the `img` tool, even with `downloader = "bazel"`,
+because Bazel's downloader exposes neither response status nor headers.
+
+Because the result depends on what the registry lists at fetch time, the repository is not
+reproducible when this is set (it does not participate in the repository contents cache).""",
+        ),
+        "referrer_buildkit_attestations": attr.bool(
+            doc = """Pull the BuildKit attestations (SBOMs, SLSA provenance) of the pulled index's manifests as their referrers.
+
+`docker buildx build --sbom=true --provenance=true` doesn't attach attestations as referrers: it
+stores them in the image index, as an attestation manifest per platform manifest, with the
+platform `unknown/unknown` and the annotations `vnd.docker.reference.type = attestation-manifest`
+and `vnd.docker.reference.digest` naming the manifest it is about. Each of its layers is an in-toto
+statement whose predicate type the layer's `in-toto.io/predicate-type` annotation names. With this
+set, the attestation manifests that the index lists for the manifests that are downloaded (see
+`platforms`) are pulled like referrers of those manifests (whether or not the attestation
+manifest has a `subject`; BuildKit's `oci-artifact=false` format has none), and the SBOMs among
+them are found by the SBOM toolchain of an image built on this one.
+
+They are listed by the index, which the digest pins, so this doesn't make the repository
+irreproducible. Attestation manifests that a registry lists as referrers (where the BuildKit
+attestations were copied to referrers, or as Docker Hardened Images publish them) are found with
+`referrer_artifact_types = ["application/vnd.docker.attestation.manifest.v1+json",
+"application/vnd.in-toto+json"]` instead.""",
+        ),
+        "referrer_cosign_tags": attr.string_list(
+            doc = """Cosign tag-scheme artifacts to discover and pull: `"sig"` for signatures, `"att"` for attestations.
+
+Unless told to use OCI referrers, cosign doesn't attach signatures and attestations as referrers:
+it pushes them as manifests tagged after the digest of the image, `sha256-<hex>.sig` and
+`sha256-<hex>.att`, without a `subject`. For the pulled manifest or index and, for an index, every
+child manifest that is downloaded (see `platforms`), the manifests under these tags are pulled
+like referrers, and attributed to the manifest they are tagged after. As the tag is only a
+naming convention, every layer of such a manifest is checked to name that manifest in its signed
+payload: the `docker-manifest-digest` of a signature's simple signing payload, or the subject of
+an attestation's in-toto statement. Any other content fails the fetch. Signatures are not verified.
+
+Like `referrer_artifact_types`, this queries the registry at fetch time, so the repository is not
+reproducible when it is set.""",
+        ),
+        "referrer_artifacts": attr.label_list(
+            doc = """Referrer artifact spec files describing artifacts from other sources, such as an SBOM database.
+
+Each spec is a JSON file, typically written by your own repository rule, that lists artifacts and
+the files that make them up. At fetch time, every artifact becomes an OCI artifact manifest (an
+empty config, the files as layers) whose `subject` is the pulled manifest, so it is exposed through
+`PulledReferrersInfo` exactly like a referrer from `referrer_digests`. See
+[the supply chain security guide](/docs/supply-chain.md#attach-sboms-from-your-own-source) for the format.""",
         ),
         "layer_handling": attr.string(
             default = "shallow",

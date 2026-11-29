@@ -40,6 +40,10 @@ manifests whose `subject` field points at the signed image. Verifiers discover
 them through the registry's Referrers API by asking "what refers to this
 digest?", so no extra tag or naming convention is required.
 
+Registries without the Referrers API (GHCR, for one) list referrers under a tag
+named after the image's digest (`sha256-<hex>`) instead. `img` keeps that tag up
+to date for you, even when several pushes run at once.
+
 ## How signing works in `rules_img`
 
 Signing happens as the last step of `img deploy` — the tool behind
@@ -150,10 +154,17 @@ A target's own `sign_setting` attribute overrides the global
 `//img/settings:sign_setting`, so different images can be signed by different
 plugins in a single `multi_deploy`.
 
-The `targets` attribute of `signing_config` selects **which descriptors** get a
-signature: `roots` (the pushed image or index — the default), `child_manifests`
-(each per-platform child of an index), and `referrers` (referrer artifacts such
-as SBOMs).
+The `targets` attribute of `signing_config` selects **what** gets signed:
+
+| Target | Signs |
+| --- | --- |
+| `roots` (default) | The pushed image or index. |
+| `child_manifests` | Each platform manifest of a pushed index. |
+| `referrers` | The referrers pushed with the image, such as its SBOMs. |
+| `sbom_attestations` | Not a signature: a signed in-toto attestation of each SBOM about the image. cosign only. |
+
+`all` stands for the first three. For SBOMs, their signatures and attestations,
+and how to verify them, see [supply chain security](supply-chain.md).
 
 ### Deploy-time overrides
 
@@ -162,7 +173,7 @@ Because signing runs inside `img deploy`, a few things can be overridden at
 
 | Flag | Effect |
 | --- | --- |
-| `--sign_targets=roots,child_manifests,referrers` (or `all`) | Override which descriptors are signed. |
+| `--sign_targets=roots,child_manifests,referrers,sbom_attestations` (or `all`) | Override which descriptors are signed (and which SBOMs attested). Referrers are only signed if the list includes `referrers`. |
 | `--sign_force` | Sign every pushed image with the default signer, even targets not configured to sign at build time. |
 | `--default_sign_setting=<path\|sha256:...>` | Provide the default signer at deploy time. |
 | `--sign_setting_file=<path>` | Ingest an extra signer config file. |
@@ -276,6 +287,22 @@ A plugin is any executable that:
 5. Never contacts the container registry — that is `img`'s job. The plugin may
    reach its *own* signing infrastructure (KMS, HSM, transparency log).
 
+A plugin that can make attestations (for the `sbom_attestations` target) also
+accepts the subcommand `attest-oci-artifact`, with the same flags. It reads a
+JSON request from **stdin**:
+
+```json
+{
+  "subject": {"mediaType": "...", "digest": "sha256:...", "size": 1234},
+  "predicate_type": "https://cyclonedx.org/bom",
+  "predicate": {"bomFormat": "CycloneDX", "...": "..."}
+}
+```
+
+and writes an OCI image layout tar with the attestation artifact, whose manifest
+sets `subject` to the request's subject (the image, not the SBOM referrer). A
+plugin that can't attest should fail with a clear message.
+
 In Go, the bundled plugins share a small helper package that implements the
 stdin/stdout framing and the OCI-layout writing for you; you only implement the
 signing itself:
@@ -285,6 +312,13 @@ signing itself:
 type OCIArtifactSigner interface {
     // Sign returns a v1.Image (the signature artifact) whose subject is `subject`.
     Sign(ctx context.Context, subject v1.Descriptor) (v1.Image, error)
+}
+
+// OCIArtifactAttester is optional: implement it to support attest-oci-artifact.
+type OCIArtifactAttester interface {
+    // Attest returns a v1.Image (the attestation artifact) whose subject is
+    // `subject`, attesting `predicate` of `predicateType` about it.
+    Attest(ctx context.Context, subject v1.Descriptor, predicateType string, predicate json.RawMessage) (v1.Image, error)
 }
 ```
 

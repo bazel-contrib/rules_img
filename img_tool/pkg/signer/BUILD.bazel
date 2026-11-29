@@ -5,6 +5,7 @@ go_library(
     srcs = [
         "layout.go",
         "push.go",
+        "sbom.go",
         "settings.go",
         "subprocess.go",
     ],
@@ -12,10 +13,10 @@ go_library(
     visibility = ["//visibility:public"],
     deps = [
         "//pkg/api",
+        "//pkg/referrers",
         "@com_github_google_go_containerregistry//pkg/name",
         "@com_github_google_go_containerregistry//pkg/v1:pkg",
         "@com_github_google_go_containerregistry//pkg/v1/partial",
-        "@com_github_google_go_containerregistry//pkg/v1/remote",
         "@com_github_google_go_containerregistry//pkg/v1/types",
         "@rules_go//go/runfiles",
     ],
@@ -26,6 +27,7 @@ go_test(
     srcs = [
         "artifact_test.go",
         "layout_test.go",
+        "sbom_test.go",
         "settings_test.go",
         "subprocess_test.go",
     ],

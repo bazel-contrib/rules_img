@@ -1238,6 +1238,13 @@ func (l noUploadLayer) Uncompressed() (io.ReadCloser, error) {
 	return nil, l.uploadForbiddenError()
 }
 
+// LocalCompressed reads the bytes from where the deploy has them, for a use
+// that isn't an upload (attesting an SBOM, say): forbid_layer_push forbids
+// uploading them, not reading them.
+func (l noUploadLayer) LocalCompressed() (io.ReadCloser, error) {
+	return l.blobEntry.Compressed()
+}
+
 func (l noUploadLayer) uploadForbiddenError() error {
 	return fmt.Errorf("refusing to upload layer %s: %s", l.Descriptor.Digest, l.reason)
 }

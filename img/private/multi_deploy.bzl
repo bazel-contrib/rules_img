@@ -159,6 +159,30 @@ def _blob_validation_operations(deploy_infos):
         for deploy_info in deploy_infos
     ]
 
+def _forwarded_output_groups(operations):
+    """Merge the output groups of all operations, group by group.
+
+    A build of the multi_deploy with `--output_groups=sbom` (or `tarball`,
+    `push_at_build_time`, ...) gets that group of every operation. Internal
+    groups (`_validation`, ...) are left out, since Bazel already handles them
+    for the operations, and so is `deploy_manifest`, which the multi_deploy
+    replaces with its merged manifest.
+    """
+    transitive = {}
+    for op in operations:
+        if OutputGroupInfo not in op:
+            continue
+        groups = op[OutputGroupInfo]
+        for name in dir(groups):
+            if name.startswith("_") or name == "deploy_manifest":
+                continue
+            files = getattr(groups, name)
+            if type(files) != "depset":
+                # Not a group (struct methods like to_json on older Bazel).
+                continue
+            transitive.setdefault(name, []).append(files)
+    return {name: depset(transitive = files) for name, files in transitive.items()}
+
 def _multi_deploy_impl(ctx):
     """Implementation of the multi_deploy rule."""
     if not ctx.attr.operations:
@@ -254,14 +278,8 @@ def _multi_deploy_impl(ctx):
     if docker_config_path:
         environment["REGISTRY_AUTH_FILE"] = docker_config_path
 
-    output_groups = dict(
-        deploy_manifest = depset([deploy_metadata]),
-        push_at_build_time = depset(transitive = [
-            op[OutputGroupInfo].push_at_build_time
-            for op in ctx.attr.operations
-            if OutputGroupInfo in op and hasattr(op[OutputGroupInfo], "push_at_build_time")
-        ]),
-    )
+    output_groups = _forwarded_output_groups(ctx.attr.operations)
+    output_groups["deploy_manifest"] = depset([deploy_metadata])
 
     # Keep the blobs this deployment reads from Bazel's cache in it. Every
     # operation is deployed with the strategy resolved here for its kind, so one

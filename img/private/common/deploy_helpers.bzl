@@ -182,6 +182,20 @@ def extract_referrers(ctx):
         referrers.append(struct(manifest_info = ref_manifest_info, index_info = ref_index_info))
     return referrers
 
+def push_automatic_referrers(ctx):
+    """Whether this push target pushes the image's automatic referrers.
+
+    Args:
+        ctx: Rule context with push_automatic_referrers and _push_automatic_referrers.
+
+    Returns:
+        bool.
+    """
+    mode = ctx.attr.push_automatic_referrers
+    if mode == "auto":
+        mode = ctx.attr._push_automatic_referrers[BuildSettingInfo].value
+    return mode == "enabled"
+
 def extract_cross_mount_from(ctx):
     """Extract cross_mount_from DeployInfo if set.
 

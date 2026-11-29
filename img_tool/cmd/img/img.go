@@ -32,15 +32,18 @@ import (
 	"github.com/bazel-contrib/rules_img/img_tool/cmd/layer"
 	"github.com/bazel-contrib/rules_img/img_tool/cmd/manifest"
 	"github.com/bazel-contrib/rules_img/img_tool/cmd/manifestfromocilayout"
+	"github.com/bazel-contrib/rules_img/img_tool/cmd/layertar"
 	mtreecmd "github.com/bazel-contrib/rules_img/img_tool/cmd/mtree"
 	ocilayoutcmd "github.com/bazel-contrib/rules_img/img_tool/cmd/ocilayoutcmd"
 	"github.com/bazel-contrib/rules_img/img_tool/cmd/ocilayoutmetadata"
 	"github.com/bazel-contrib/rules_img/img_tool/cmd/optimize"
 	"github.com/bazel-contrib/rules_img/img_tool/cmd/pull"
 	pushcmd "github.com/bazel-contrib/rules_img/img_tool/cmd/push"
+	"github.com/bazel-contrib/rules_img/img_tool/cmd/referrerartifacts"
 	socicmd "github.com/bazel-contrib/rules_img/img_tool/cmd/soci"
 	"github.com/bazel-contrib/rules_img/img_tool/cmd/sparseocilayout"
 	"github.com/bazel-contrib/rules_img/img_tool/cmd/syncocirefgraph"
+	"github.com/bazel-contrib/rules_img/img_tool/cmd/updateimages"
 	"github.com/bazel-contrib/rules_img/img_tool/cmd/validate"
 	"github.com/bazel-contrib/rules_img/img_tool/pkg/auth/protohelper"
 	"github.com/bazel-contrib/rules_img/img_tool/pkg/registryopts"
@@ -73,10 +76,15 @@ Commands:
   manifest-from-archive    converts a Docker save or OCI layout tar archive to an image manifest
   manifest-from-oci-layout converts an OCI layout to an image manifest
   mtree                    writes an mtree spec of a layer's metadata and merges mtree files
+  layer-tar                writes the files of a layer, in any layer format, as an uncompressed tar
   oci-layout               assembles an OCI layout directory from manifest and layers
   oci-layout-metadata      extracts per-platform config and mtree from an OCI image layout
   optimize                 rewrites image metadata after layer optimization
   pull                     pulls an image from a registry
+  update-images            updates the images a workspace pulls to newer versions, pins tags and referrers, lists them
+  discover-referrers       lists the referrers of manifests by artifact type (referrers API or tag schema)
+  cosign-subjects          attributes cosign's tag-scheme signatures and attestations to the manifests they name
+  referrer-artifacts       builds OCI artifact manifests that refer to a pulled image from referrer artifact specs
   sparse-oci-layout        assembles a sparse OCI layout (without layer blobs) from manifest and layers
   soci-index               creates a SOCI Index Manifest v2 from per-layer ztoc blobs
   ztoc                     generates a ztoc (SOCI table of contents) for a gzip-compressed layer
@@ -137,6 +145,8 @@ func Run(ctx context.Context, args []string) {
 		flattenimage.FlattenImageProcess(ctx, args[2:])
 	case "mtree":
 		mtreecmd.MtreeProcess(ctx, args[2:])
+	case "layer-tar":
+		layertar.LayerTarProcess(ctx, args[2:])
 	case "oci-layout-metadata":
 		ocilayoutmetadata.OCILayoutMetadataProcess(ctx, args[2:])
 	case "image-structure-test":
@@ -173,6 +183,14 @@ func Run(ctx context.Context, args []string) {
 		downloadmanifest.DownloadManifestProcess(ctx, args[2:])
 	case "pull":
 		pull.PullProcess(ctx, args[2:])
+	case "update-images":
+		updateimages.Process(ctx, args[2:])
+	case "discover-referrers":
+		pull.DiscoverReferrersProcess(ctx, args[2:])
+	case "cosign-subjects":
+		pull.CosignSubjectsProcess(ctx, args[2:])
+	case "referrer-artifacts":
+		referrerartifacts.ReferrerArtifactsProcess(args[2:])
 	case "sync-oci-ref-graph":
 		syncocirefgraph.SyncOCIRefGraphProcess(ctx, args[2:])
 	case "hash":

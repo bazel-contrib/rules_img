@@ -3,7 +3,9 @@
 load("@bazel_skylib//lib:sets.bzl", "sets")
 load("@img_toolchain//:defs.bzl", "tool_for_repository_os")
 load("//img/private:manifest_media_type.bzl", "get_media_type", manifest_kind = "kind")
+load("//img/private/extensions:images_referrers.bzl", "DISCOVERY_FACT_PREFIX", "images_containing", "referrers_tool_input", "tree_of")
 load("//img/private/repository_rules:download.bzl", "auth_environment", "download_manifest", "execute_kwargs")
+load("//img/private/repository_rules:referrers.bzl", "BUILDKIT_ATTESTATION_TYPE", "cosign_attribution", "cosign_subjects_with_tool", "delete_if_possible", "discover_referrers_with_tool")
 
 def pull_tag_to_struct(tag, digest = None):
     """Convert a pull tag to a struct for easier attribute access.
@@ -180,18 +182,23 @@ def get_merged_sources_from_images(image_digests, images_by_digest):
         if not hasattr(img, "sources"):
             fail("Image digest '{}' does not have sources field".format(image_digest))
 
-        # Merge sources into merged_sources
-        for repository, registries in img.sources.items():
-            if repository not in merged_sources:
-                merged_sources[repository] = []
-
-            # Add registries, avoiding duplicates using sets
-            registries_set = sets.make(merged_sources[repository])
-            for registry in registries:
-                sets.insert(registries_set, registry)
-            merged_sources[repository] = sets.to_list(registries_set)
+        merge_sources(merged_sources, img.sources)
 
     return merged_sources
+
+def merge_sources(merged, sources):
+    """Add the registries of a sources dict to those of another, in place.
+
+    Args:
+        merged: Sources dict (repository to registries) to add to.
+        sources: Sources dict whose registries to add, in order, leaving out
+            those `merged` has already.
+    """
+    for repository, registries in sources.items():
+        known = merged.setdefault(repository, [])
+        for registry in registries:
+            if registry not in known:
+                known.append(registry)
 
 def check_facts_for_manifest(facts, digest):
     """Check if manifest structure is cached in facts.
@@ -205,19 +212,22 @@ def check_facts_for_manifest(facts, digest):
     """
     return facts.get("oci_ref_graph@{}".format(digest))
 
-def download_and_parse_manifest(ctx, digest, img, facts, downloader, credential_helper = None, docker_config_path = None, timeout = None):
+def download_and_parse_manifest(ctx, digest, img, facts, downloader, credential_helper = None, docker_config_path = None, timeout = None, sources = None, require_subject = False):
     """Download a manifest and parse it into ref graph entry.
 
     Args:
         ctx: Module extension context
         digest: Manifest digest to download
-        img: Image struct with registry/repository info
+        img: Image struct with registry/repository info (unused if sources is set)
         facts: Facts dictionary for caching structure (not blob data)
         downloader: Downloader to use
         credential_helper: Optional credential helper path to pass to the img tool.
         docker_config_path: Optional Docker-compatible auth config path to pass to the img tool.
         timeout: Optional timeout in seconds for img tool executions. Ignored by the
                  "bazel" downloader.
+        sources: Optional sources dict to download from, instead of the image's.
+        require_subject: Ignore a cached entry without a subject (a referrer recorded
+                 by a version that did not store subjects).
 
     Returns:
         Tuple of (ref_graph_entry, manifest_data_string)
@@ -225,7 +235,10 @@ def download_and_parse_manifest(ctx, digest, img, facts, downloader, credential_
 
     # Check if structure is cached in facts
     cached_ref_graph_entry = check_facts_for_manifest(facts, digest)
-    sources = get_sources_from_image(img)
+    if require_subject and cached_ref_graph_entry != None and not cached_ref_graph_entry.get("subject"):
+        cached_ref_graph_entry = None
+    if sources == None:
+        sources = get_sources_from_image(img)
 
     if cached_ref_graph_entry != None:
         # Structure is cached, but we still need to download the blob
@@ -279,6 +292,9 @@ def download_and_parse_manifest(ctx, digest, img, facts, downloader, credential_
             for m in manifest.get("manifests", [])
             if "digest" in m
         ]
+    subject = manifest.get("subject")
+    if type(subject) == type({}) and subject.get("digest"):
+        ref_graph_entry["subject"] = subject["digest"]
 
     return (ref_graph_entry, manifest_data)
 
@@ -503,12 +519,14 @@ def build_facts_to_store(oci_ref_graph):
         facts_to_store["oci_ref_graph@{}".format(digest)] = oci_ref_graph[digest]
     return facts_to_store
 
-def reachable_facts_to_dict(images_by_digest, facts):
+def reachable_facts_to_dict(images_by_digest, facts, referrer_requests = []):
     """Extract reachable facts for top-level images into a dictionary.
 
     Args:
         images_by_digest: Dictionary mapping digest to image struct
         facts: Facts dictionary from previous extension evaluation
+        referrer_requests: List of referrer requests. Their pinned referrers, and those
+            previously discovered for a reachable manifest, are reachable too.
 
     Returns:
         Dictionary of reachable facts for top-level images
@@ -526,6 +544,26 @@ def reachable_facts_to_dict(images_by_digest, facts):
     # Now also include all reachable child manifests
     for child_digest in sets.to_list(children):
         fact_key = "oci_ref_graph@{}".format(child_digest)
+        if fact_key in facts:
+            reachable_facts[fact_key] = facts[fact_key]
+
+    # And the referrers: the pinned ones, and those discovered before.
+    referrers = sets.make()
+    for request in referrer_requests:
+        for digest in request.digests:
+            sets.insert(referrers, digest)
+    for digest in list(images_by_digest.keys()) + sets.to_list(children):
+        fact_key = DISCOVERY_FACT_PREFIX + digest
+        if fact_key in facts:
+            reachable_facts[fact_key] = facts[fact_key]
+            for artifact_type, found in facts[fact_key].items():
+                if artifact_type == _BUILDKIT_INDEXES_KEY:
+                    # The indexes BuildKit attestations were read from, not referrers.
+                    continue
+                for referrer in found:
+                    sets.insert(referrers, referrer)
+    for referrer in sets.to_list(referrers):
+        fact_key = "oci_ref_graph@{}".format(referrer)
         if fact_key in facts:
             reachable_facts[fact_key] = facts[fact_key]
 
@@ -572,7 +610,7 @@ def normalize_repository_name(name, repository):
 
     return normalized
 
-def sync_oci_ref_graph(ctx, images_by_digest, facts, downloader, credential_helper = None, docker_config_path = None, timeout = None):
+def sync_oci_ref_graph(ctx, images_by_digest, facts, downloader, credential_helper = None, docker_config_path = None, timeout = None, referrer_requests = []):
     """Sync the OCI reference graph by downloading manifests.
 
     Uses parallel downloading with the img_tool, or falls back to sequential
@@ -587,17 +625,25 @@ def sync_oci_ref_graph(ctx, images_by_digest, facts, downloader, credential_help
         docker_config_path: Optional Docker-compatible auth config path to pass to the img tool.
         timeout: Optional timeout in seconds for img tool executions. Ignored by the
                  "bazel" downloader, which cannot be given a timeout from Starlark.
+        referrer_requests: List of referrer requests (see images_referrers.bzl). Their
+                 referrer manifests, pinned and discovered, are added to the graph.
 
     Returns:
-        Dictionary mapping digest to ref_graph_entry
+        struct(graph, discovered): `graph` maps digest to ref_graph_entry, and
+        `discovered` maps manifest digests to artifact types to discovered referrers.
     """
+    if not images_by_digest and not referrer_requests:
+        # Nothing to fetch: don't require an img tool for the host either.
+        return struct(graph = {}, discovered = {})
+
     ctx.report_progress("Syncing OCI reference graph...")
     oci_ref_graph = {}
+    discovered = {}
 
     # Use the img tool to prefetch the full OCI ref graph in parallel
     if downloader == "img_tool":
         # Prepare facts JSON (convert facts to a format expected by the tool)
-        facts_json_content = json.encode(reachable_facts_to_dict(images_by_digest, facts))
+        facts_json_content = json.encode(reachable_facts_to_dict(images_by_digest, facts, referrer_requests))
         ctx.file("facts_input.json", facts_json_content)
 
         # Prepare images JSON (convert images_by_digest to JSON)
@@ -614,6 +660,7 @@ def sync_oci_ref_graph(ctx, images_by_digest, facts, downloader, credential_help
             }
         images_json_content = json.encode(images_for_json)
         ctx.file("images_input.json", images_json_content)
+        ctx.file("referrers_input.json", json.encode(referrers_tool_input(referrer_requests)))
 
         # Execute sync-oci-ref-graph command
         tool = tool_for_repository_os(ctx)
@@ -629,6 +676,8 @@ def sync_oci_ref_graph(ctx, images_by_digest, facts, downloader, credential_help
                 "images_input.json",
                 "--output",
                 "facts_output.json",
+                "--referrers",
+                "referrers_input.json",
             ],
             environment = auth_environment(
                 ctx,
@@ -650,7 +699,9 @@ def sync_oci_ref_graph(ctx, images_by_digest, facts, downloader, credential_help
             if key.startswith("oci_ref_graph@"):
                 digest = key.removeprefix("oci_ref_graph@")
                 oci_ref_graph[digest] = value
-        return oci_ref_graph
+            elif key.startswith(DISCOVERY_FACT_PREFIX):
+                discovered[key.removeprefix(DISCOVERY_FACT_PREFIX)] = value
+        return struct(graph = oci_ref_graph, discovered = discovered)
 
     # Fallback to sequential downloading for "bazel" downloader
     # Download top-level manifests/indexes
@@ -691,5 +742,168 @@ def sync_oci_ref_graph(ctx, images_by_digest, facts, downloader, credential_help
             fail("Expected manifest for digest '{}' but got '{}'.".format(digest, ref_graph_entry["kind"]))
         oci_ref_graph[digest] = ref_graph_entry
 
+    # Discover referrers by artifact type, reusing the types recorded in the facts. The
+    # BuildKit attestations of a manifest are those its indexes list: recorded ones are
+    # reused for the same indexes only.
+    referrer_sources = {}
+    for request in referrer_requests:
+        containing = images_containing(request.anchor, images_by_digest, oci_ref_graph)
+        if len(containing) == 0:
+            continue
+        sources = get_merged_sources_from_images(containing, images_by_digest)
+        referrer_digests = list(request.digests)
+        missing = {}
+        for manifest in tree_of(request.anchor, oci_ref_graph):
+            found = discovered.setdefault(manifest, {})
+            cached = facts.get(DISCOVERY_FACT_PREFIX + manifest, {})
+            indexes = buildkit_indexes(request.anchor, manifest, images_by_digest, oci_ref_graph)
+            for artifact_type in request.artifact_types:
+                reusable = artifact_type in cached
+                if artifact_type == BUILDKIT_ATTESTATION_TYPE and cached.get(_BUILDKIT_INDEXES_KEY, []) != indexes:
+                    reusable = False
+                if artifact_type in found:
+                    pass
+                elif reusable:
+                    found[artifact_type] = cached[artifact_type]
+                    if artifact_type == BUILDKIT_ATTESTATION_TYPE:
+                        found[_BUILDKIT_INDEXES_KEY] = indexes
+                else:
+                    missing[artifact_type] = True
+        tree = tree_of(request.anchor, oci_ref_graph)
+        if missing:
+            for manifest, found in discover_referrers_with_tool(
+                ctx,
+                subjects = tree,
+                index = _index_of_tree(request.anchor, images_by_digest, oci_ref_graph),
+                artifact_types = missing.keys(),
+                sources = sources,
+                credential_helper = credential_helper,
+                docker_config_path = docker_config_path,
+                timeout = timeout,
+            ).items():
+                for artifact_type, digests in found.items():
+                    discovered[manifest].setdefault(artifact_type, digests)
+                if BUILDKIT_ATTESTATION_TYPE in missing:
+                    discovered[manifest][_BUILDKIT_INDEXES_KEY] = buildkit_indexes(request.anchor, manifest, images_by_digest, oci_ref_graph)
+        for manifest in tree:
+            for artifact_type in request.artifact_types:
+                referrer_digests.extend(discovered[manifest].get(artifact_type, []))
+        for digest in referrer_digests:
+            merge_sources(referrer_sources.setdefault(digest, {}), sources)
+    discovered = {manifest: found for manifest, found in discovered.items() if found}
+
+    # Download the referrer manifests from the sources of the images they apply to.
+    referrer_manifests = {}
+    for digest, sources in referrer_sources.items():
+        ref_graph_entry, manifest_data = download_and_parse_manifest(
+            ctx,
+            digest,
+            None,
+            facts,
+            downloader,
+            credential_helper = credential_helper,
+            docker_config_path = docker_config_path,
+            timeout = timeout,
+            sources = sources,
+            require_subject = True,
+        )
+        oci_ref_graph[digest] = ref_graph_entry
+        referrer_manifests[digest] = manifest_data
+
+    # Cosign's tag-scheme artifacts and BuildKit attestation manifests (oci-artifact=false)
+    # have no subject field. They apply to the manifest they were found for: whose tag
+    # they were found under (which the img tool checked their signed payloads to name),
+    # or which the index lists them for.
+    # A subject an index named before is replaced by the one the current discovery
+    # found, which follows the indexes.
+    for digest, subject in cosign_attribution(discovered).items():
+        entry = oci_ref_graph.get(digest)
+        if entry != None and (not entry.get("subject") or entry.get("subject_index")):
+            oci_ref_graph[digest] = dict(entry, subject = subject)
+
+    # Pinned referrers without a subject field: BuildKit attestation manifests, about
+    # the manifest their anchor index lists them for, and cosign's tag-scheme artifacts,
+    # about the manifest of their anchor's tree that their signed payloads name.
+    # A subject that an index named holds while that index counts for the anchor (an
+    # index is content-addressed: what it lists doesn't change); else it is derived
+    # again.
+    for request in referrer_requests:
+        index = _index_of_tree(request.anchor, images_by_digest, oci_ref_graph)
+        for digest in request.digests:
+            entry = oci_ref_graph.get(digest)
+            if entry == None or entry["kind"] != "manifest":
+                continue
+            if entry.get("subject") and (not entry.get("subject_index") or entry["subject_index"] == index):
+                continue
+            if referrer_manifests.get(digest) == None:
+                # From the facts: fetched for the attribution.
+                entry, referrer_manifests[digest] = download_and_parse_manifest(
+                    ctx,
+                    digest,
+                    None,
+                    {},
+                    downloader,
+                    credential_helper = credential_helper,
+                    docker_config_path = docker_config_path,
+                    timeout = timeout,
+                    sources = referrer_sources[digest],
+                )
+            if entry.get("subject"):
+                # Its own subject field.
+                oci_ref_graph[digest] = entry
+                continue
+            manifest_path = "cosign_subject_manifest_{}.json".format(digest.removeprefix("sha256:"))
+            ctx.file(manifest_path, referrer_manifests[digest], executable = False)
+            attributed = cosign_subjects_with_tool(
+                ctx,
+                tree = tree_of(request.anchor, oci_ref_graph),
+                index = index,
+                artifacts = [dict(digest = digest, manifest = str(ctx.path(manifest_path)), blobs = {})],
+                sources = referrer_sources[digest],
+                credential_helper = credential_helper,
+                docker_config_path = docker_config_path,
+                timeout = timeout,
+            )
+            delete_if_possible(ctx, manifest_path)
+            if index:
+                oci_ref_graph[digest] = dict(entry, subject = attributed[digest], subject_index = index)
+            else:
+                oci_ref_graph[digest] = dict(entry, subject = attributed[digest])
+
     ctx.report_progress("OCI reference graph synced with {} entries.".format(len(oci_ref_graph)))
-    return oci_ref_graph
+    return struct(graph = oci_ref_graph, discovered = discovered)
+
+# Records, next to the BuildKit attestations discovered for a manifest, the indexes they
+# were read from (as the img tool's sync-oci-ref-graph does).
+_BUILDKIT_INDEXES_KEY = BUILDKIT_ATTESTATION_TYPE + "@indexes"
+
+def buildkit_indexes(anchor, manifest, images_by_digest, oci_ref_graph):
+    """The image indexes whose entries name the BuildKit attestations of a manifest.
+
+    Args:
+        anchor: The manifest a referrer request is anchored at.
+        manifest: A manifest of the tree of anchor.
+        images_by_digest: The pulled images.
+        oci_ref_graph: OCI reference graph.
+
+    Returns:
+        The anchor, if it is an index other than the manifest, or else the pulled
+        indexes that list the manifest, sorted.
+    """
+    if oci_ref_graph.get(anchor, {}).get("kind") == "index":
+        return [] if anchor == manifest else [anchor]
+    return sorted([
+        root
+        for root in images_by_digest
+        if oci_ref_graph.get(root, {}).get("kind") == "index" and manifest in oci_ref_graph[root].get("manifests", [])
+    ])
+
+def _index_of_tree(anchor, images_by_digest, oci_ref_graph):
+    """The index that lists the BuildKit attestations of the tree of anchor, or None.
+
+    The anchor itself, if it is an index, or else the first pulled index that lists it.
+    """
+    if oci_ref_graph.get(anchor, {}).get("kind") == "index":
+        return anchor
+    indexes = buildkit_indexes(anchor, anchor, images_by_digest, oci_ref_graph)
+    return indexes[0] if indexes else None
