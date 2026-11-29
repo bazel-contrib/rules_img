@@ -2,6 +2,8 @@ module github.com/bazel-contrib/rules_img_signer_cosign
 
 go 1.27.0
 
+toolchain go1.27.4
+
 require (
 	github.com/google/go-containerregistry v0.22.1
 	github.com/sigstore/protobuf-specs v0.5.2

@@ -2,6 +2,8 @@ module github.com/bazel-contrib/rules_img/modules/rules_img_internal_tools
 
 go 1.26.5
 
+toolchain go1.27.4
+
 require (
 	github.com/bazel-contrib/rules_img/img_tool v0.3.23
 	github.com/bazelbuild/bazel-gazelle v0.54.0

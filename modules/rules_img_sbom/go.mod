@@ -2,7 +2,7 @@ module github.com/bazel-contrib/rules_img_sbom
 
 go 1.27.0
 
-toolchain go1.27.3
+toolchain go1.27.4
 
 require (
 	github.com/CycloneDX/cyclonedx-go v0.12.0

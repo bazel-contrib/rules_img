@@ -2,6 +2,8 @@ module github.com/bazel-contrib/rules_img_signer_notation
 
 go 1.26.5
 
+toolchain go1.27.4
+
 require (
 	github.com/google/go-containerregistry v0.22.1
 	github.com/notaryproject/notation-core-go v1.3.0

@@ -2,6 +2,8 @@ module github.com/bazel-contrib/rules_img/img_tool
 
 go 1.26.5
 
+toolchain go1.27.4
+
 require (
 	cloud.google.com/go/longrunning v1.5.0
 	github.com/aws/aws-sdk-go-v2 v1.48.0

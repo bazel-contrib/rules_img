@@ -13,7 +13,7 @@ bazel_dep(name = "rules_img_tool", version = "0.3.26")
 # selection does not apply. Select the SDK here as well, including for Gazelle
 # dependency fetches, which otherwise use rules_go's older default SDK.
 go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk")
-go_sdk.download(version = "1.27.3")  # Keep in sync with the root MODULE.bazel.
+go_sdk.download(version = "1.27.4")  # Keep in sync with the root MODULE.bazel.
 
 register_toolchains("@rules_img_tool//toolchain:all")
 
