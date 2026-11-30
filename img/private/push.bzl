@@ -168,7 +168,7 @@ def _image_push_impl(ctx):
 
     # Ship the sign_setting config file and signer plugin (if signing is active).
     sign_settings = [signing.config_info] if signing != None else []
-    plugin_runfiles = add_sign_setting_symlinks(root_symlinks, sign_settings)
+    plugin_runfiles = add_sign_setting_symlinks(ctx, root_symlinks, sign_settings)
 
     # Keep the embedded request path below the launcher's 256-byte argument limit.
     request_runfile = "{}request.json".format(root_symlinks_prefix)
@@ -432,12 +432,14 @@ bazel run //path/to:push_app
 Available options:
 - **`host`** (default): Pusher executable matches the host platform.
 - **`target`**: Pusher executable matches the target platform(s) specified via `--platforms`.
+
+The signer plugin of a `signing_config` is shipped for the same platform.
 """,
             default = "host",
             values = ["host", "target"],
         ),
         deploy_tool = attr.label(
-            doc = """Optional label of a deploy tool target providing `DeployToolInfo` (created with `img_deploy_tool` from `@rules_img//img:deploy_tool.bzl`). When set, overrides `tool_cfg`.""",
+            doc = """Optional label of a deploy tool target providing `DeployToolInfo` (created with `img_deploy_tool` from `@rules_img//img:deploy_tool.bzl`). When set, overrides `tool_cfg` for the pusher; `tool_cfg` still selects the platform of the signer plugin.""",
             providers = [DeployToolInfo],
         ),
         _deploy_tool = attr.label(
