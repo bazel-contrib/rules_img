@@ -1,17 +1,32 @@
 """Defines the `signing_config` rule that describes how `img deploy` signs images."""
 
+load("@sha256.bzl", "sha256")
+load("//img/private/common:transitions.bzl", "signer_plugin_transition")
 load("//img/private/providers:signing_config_info.bzl", "SigningConfigInfo")
 
 _SIGN_TARGETS = ["roots", "child_manifests", "referrers", "sbom_attestations"]
 
-def rlocationpath(file, workspace_name):
-    """Return the runfiles rlocation path of a file (as accepted by runfiles.Rlocation)."""
-    if file.short_path.startswith("../"):
-        return file.short_path[len("../"):]
-    return workspace_name + "/" + file.short_path
+# Where push rules put the plugin they ship (as a root symlink), see plugin_path
+# of SigningConfigInfo.
+SIGN_PLUGINS_PREFIX = "++rules_img_private++/sign_plugins/"
+
+# The output group of a placeholder plugin that has no binary for the platform
+# it was built for (the unavailable_signer rule of the signer plugin modules).
+UNAVAILABLE_OUTPUT_GROUP = "rules_img_signer_unavailable"
+
+def _plugin_build(ctx, dep):
+    info = dep[DefaultInfo]
+    exe = info.files_to_run.executable
+    if exe == None:
+        fail("signing_config: tool {} is not executable".format(dep.label))
+    return struct(
+        executable = exe,
+        runfiles = ctx.runfiles(files = [exe]).merge(info.default_runfiles),
+        unavailable = OutputGroupInfo in dep and hasattr(dep[OutputGroupInfo], UNAVAILABLE_OUTPUT_GROUP),
+    )
 
 def _signing_config_impl(ctx):
-    has_tool = ctx.attr.tool != None
+    has_tool = bool(ctx.attr.tool)
     has_command = ctx.attr.tool_command != ""
     if has_tool == has_command:
         fail("signing_config requires exactly one of 'tool' (a Bazel executable) or 'tool_command' (a host tool name/path)")
@@ -22,12 +37,25 @@ def _signing_config_impl(ctx):
     # Build the config dict in a fixed key order so json.encode is deterministic
     # (its content digest must match on every build and at deploy time).
     config = {"schema_version": 1}
-    runfiles = ctx.runfiles()
+    plugin_path = None
+    plugins = None
     if has_tool:
-        exe = ctx.executable.tool
+        # Bazel merges the two builds into one key when host and target are
+        # the same configuration.
+        builds = ctx.split_attr.tool
+        plugins = {
+            key: _plugin_build(ctx, builds[key] if key in builds else builds.values()[0])
+            for key in ("host", "target")
+        }
+
+        # Both builds are shipped under the same path, so the config file is
+        # the same whichever the push rule picks. Keep a .exe suffix if either
+        # build is a Windows executable: Windows needs it to run the file, and
+        # it is harmless elsewhere.
+        suffix = ".exe" if [p for p in plugins.values() if p.executable.extension == "exe"] else ""
+        plugin_path = SIGN_PLUGINS_PREFIX + sha256(str(ctx.label)) + "/" + ctx.label.name + suffix
         config["mode"] = "rlocation"
-        config["tool"] = rlocationpath(exe, ctx.workspace_name)
-        runfiles = ctx.runfiles(files = [exe]).merge(ctx.attr.tool[DefaultInfo].default_runfiles)
+        config["tool"] = plugin_path
     else:
         config["mode"] = "command"
         config["tool"] = ctx.attr.tool_command
@@ -42,10 +70,11 @@ def _signing_config_impl(ctx):
     return [
         SigningConfigInfo(
             config_file = config_file,
-            runfiles = runfiles,
+            plugin_path = plugin_path,
+            plugins = plugins,
             targets = ctx.attr.targets,
         ),
-        DefaultInfo(files = depset([config_file]), runfiles = runfiles),
+        DefaultInfo(files = depset([config_file])),
     ]
 
 signing_config = rule(
@@ -72,9 +101,13 @@ See [image signing](/docs/image-signing.md) for how signing works and how to cho
 """,
     attrs = {
         "tool": attr.label(
-            doc = "The signer plugin, as a Bazel executable, such as `@rules_img_signer_cosign` or `@rules_img_signer_notation`. Mutually exclusive with `tool_command`.",
-            executable = True,
-            cfg = "target",
+            doc = """The signer plugin, as a Bazel executable, such as `@rules_img_signer_cosign` or `@rules_img_signer_notation`. Mutually exclusive with `tool_command`.
+
+The plugin runs next to the pusher, so it is built for the host platform and for the target platform, and the push rule ships the build that matches its `tool_cfg` (by default the host one).""",
+            # Not executable = True: Bazel cannot combine it with a split
+            # transition (it crashes); _plugin_build checks it instead.
+            allow_files = True,
+            cfg = signer_plugin_transition,
         ),
         "tool_command": attr.string(
             doc = "The signer plugin, as the name or path of a command installed on the machine that pushes, resolved on `$PATH` at deploy time. Mutually exclusive with `tool`.",
@@ -102,10 +135,10 @@ Overridable at deploy time with `--sign_targets`.""",
     provides = [SigningConfigInfo],
 )
 
-def _unset_signing_config_impl(ctx):
+def _unset_signing_config_impl(_ctx):
     # Sentinel used as the default of the //img/settings:sign_setting label flag.
     # config_file == None marks "no signing configured".
-    return [SigningConfigInfo(config_file = None, runfiles = ctx.runfiles(), targets = [])]
+    return [SigningConfigInfo(config_file = None, plugin_path = None, plugins = None, targets = [])]
 
 unset_signing_config = rule(
     implementation = _unset_signing_config_impl,

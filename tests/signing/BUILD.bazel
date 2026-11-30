@@ -2,8 +2,9 @@ load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@rules_img//img:image.bzl", "image_manifest")
 load("@rules_img//img:layer.bzl", "image_layer")
 load("@rules_img//img:multi_deploy.bzl", "multi_deploy")
-load("@rules_img//img:push.bzl", "image_push")
+load("@rules_img//img:push.bzl", "image_push", "image_push_spec")
 load("@rules_img//img:signing.bzl", "signing_config")
+load(":plugin_cfg_test.bzl", "fake_signer", "plugin_cfg_test_suite")
 
 # gazelle:exclude_from_release
 
@@ -66,3 +67,100 @@ multi_deploy(
         ":push_enabled",
     ],
 )
+
+# Signer plugin built for both platforms; see plugin_cfg_test.bzl.
+
+constraint_setting(
+    name = "plugin_support",
+    default_constraint_value = ":plugin_supported",
+)
+
+constraint_value(
+    name = "plugin_supported",
+    constraint_setting = ":plugin_support",
+)
+
+constraint_value(
+    name = "plugin_unsupported",
+    constraint_setting = ":plugin_support",
+)
+
+platform(
+    name = "unsupported_platform",
+    constraint_values = [":plugin_unsupported"],
+    parents = ["@platforms//host"],
+)
+
+platform(
+    name = "other_platform",
+    parents = ["@platforms//host"],
+)
+
+config_setting(
+    name = "is_plugin_unsupported",
+    constraint_values = [":plugin_unsupported"],
+)
+
+fake_signer(name = "signer_supported")
+
+fake_signer(
+    name = "signer_unavailable",
+    unavailable = True,
+)
+
+# Like the prebuilt alias of a released signer module.
+alias(
+    name = "signer",
+    actual = select({
+        ":is_plugin_unsupported": ":signer_unavailable",
+        "//conditions:default": ":signer_supported",
+    }),
+)
+
+signing_config(
+    name = "by_tool",
+    tool = ":signer",
+)
+
+image_push(
+    name = "push_tool_host",
+    image = ":image",
+    registry = "example.com",
+    repository = "test/app",
+    sign = "enabled",
+    sign_setting = ":by_tool",
+)
+
+image_push(
+    name = "push_tool_target",
+    image = ":image",
+    registry = "example.com",
+    repository = "test/app",
+    sign = "enabled",
+    sign_setting = ":by_tool",
+    tool_cfg = "target",
+)
+
+image_push_spec(
+    name = "spec_signed",
+    registry = "example.com",
+    repository = "test/app",
+    sign = "enabled",
+    sign_setting = ":by_tool",
+)
+
+image_manifest(
+    name = "image_other_platform",
+    layers = [":layer"],
+    platform = ":other_platform",
+    push_specs = [":spec_signed"],
+)
+
+multi_deploy(
+    name = "deploy_other_platform_target",
+    operations = [":image_other_platform"],
+    tags = ["manual"],
+    tool_cfg = "target",
+)
+
+plugin_cfg_test_suite(name = "plugin_cfg_test")

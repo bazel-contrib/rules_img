@@ -63,6 +63,21 @@ host_platform_transition = transition(
     outputs = [_platforms_setting],
 )
 
+def _signer_plugin_transition_impl(settings, _attr):
+    return {
+        "host": {_platforms_setting: str(settings[_host_platform_setting])},
+        "target": {_platforms_setting: [str(p) for p in settings[_platforms_setting]]},
+    }
+
+# Builds a signer plugin twice: for the host (where `bazel run` pushes) and for
+# the target platform (for a pusher built with tool_cfg = "target"). The push
+# rule decides which of the two it ships.
+signer_plugin_transition = transition(
+    implementation = _signer_plugin_transition_impl,
+    inputs = [_host_platform_setting, _platforms_setting],
+    outputs = [_platforms_setting],
+)
+
 _compact_layers_setting = str(Label("//img/settings:experimental_compact_layers"))
 _compact_layers_materialize_blob_setting = str(Label("//img/settings:experimental_compact_layers_materialize_blob"))
 _disk_image_extent_stream_setting = str(Label("//img/settings:disk_image_extent_stream"))

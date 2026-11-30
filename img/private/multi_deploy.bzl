@@ -237,7 +237,7 @@ def _multi_deploy_impl(ctx):
     for deploy_info in deploy_infos:
         if hasattr(deploy_info, "sign_settings"):
             sign_config_infos.extend(deploy_info.sign_settings)
-    plugin_runfiles = add_sign_setting_symlinks(root_symlinks, sign_config_infos)
+    plugin_runfiles = add_sign_setting_symlinks(ctx, root_symlinks, sign_config_infos)
 
     # Merge environment settings from push and load
     environment = {}
@@ -444,12 +444,14 @@ example, `["push"]` to push without loading, or `["load"]` to load without pushi
 Available options:
 - **`host`** (default): Deployer executable matches the host platform.
 - **`target`**: Deployer executable matches the target platform(s) specified via `--platforms`.
+
+The signer plugin of a `signing_config` is shipped for the same platform.
 """,
             default = "host",
             values = ["host", "target"],
         ),
         "deploy_tool": attr.label(
-            doc = """Optional label of a deploy tool target providing `DeployToolInfo` (created with `img_deploy_tool` from `@rules_img//img:deploy_tool.bzl`). When set, overrides `tool_cfg`.""",
+            doc = """Optional label of a deploy tool target providing `DeployToolInfo` (created with `img_deploy_tool` from `@rules_img//img:deploy_tool.bzl`). When set, overrides `tool_cfg` for the pusher; `tool_cfg` still selects the platform of the signer plugin.""",
             providers = [DeployToolInfo],
         ),
         "_deploy_tool": attr.label(

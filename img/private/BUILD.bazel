@@ -505,7 +505,11 @@ bzl_library(
     name = "signing_config",
     srcs = ["signing_config.bzl"],
     visibility = ["//img:__subpackages__"],
-    deps = ["//img/private/providers:signing_config_info"],
+    deps = [
+        "//img/private/common:transitions",
+        "//img/private/providers:signing_config_info",
+        "@sha256.bzl//:sha256",
+    ],
 )
 
 bzl_library(

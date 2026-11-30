@@ -71,12 +71,53 @@ alias(
 )
 """
 
+# The output group that marks a placeholder plugin (see unavailable_signer).
+# rules_img checks for it by name, so neither side has to load the other's
+# providers.
+UNAVAILABLE_OUTPUT_GROUP = "rules_img_signer_unavailable"
+
+def _unavailable_signer_impl(ctx):
+    exe = ctx.actions.declare_file(ctx.label.name)
+    ctx.actions.write(
+        output = exe,
+        content = "#!/bin/sh\necho '{}' >&2\nexit 1\n".format(ctx.attr.message.replace("'", "'\\''")),
+        is_executable = True,
+    )
+    return [
+        DefaultInfo(executable = exe),
+        OutputGroupInfo(**{UNAVAILABLE_OUTPUT_GROUP: depset([exe])}),
+    ]
+
+unavailable_signer = rule(
+    implementation = _unavailable_signer_impl,
+    doc = """Placeholder plugin for platforms without a prebuilt binary.
+
+A signing_config builds its plugin for both the host and the target platform,
+and only one of them is shipped (see tool_cfg of image_push). Resolving to this
+placeholder instead of failing the select() keeps the unused build analyzable;
+rules_img fails the push target if the placeholder is the one it would ship.
+""",
+    attrs = {"message": attr.string(mandatory = True)},
+    executable = True,
+)
+
 _NO_MATCH_ERROR = (
     "no prebuilt {basename} signer plugin binary for this platform. " +
     "Released versions of the plugin publish binaries for linux (x86_64, arm64, s390x), " +
     "macOS (x86_64, arm64) and Windows (x86_64, arm64) only. To use it elsewhere, build the " +
     "plugin from source with a git_override on github.com/bazel-contrib/rules_img."
 )
+
+_UNAVAILABLE_TEMPLATE = """\
+load("{bzl}", "unavailable_signer")
+
+# Resolved on platforms without a prebuilt binary; running it prints why.
+unavailable_signer(
+    name = "unavailable",
+    message = {message},
+)
+
+"""
 
 def _resolved_hub_impl(rctx):
     # select_map maps "os_arch" -> download repo name (JSON; empty when no prebuilt).
@@ -105,19 +146,21 @@ config_setting(
         ))
         arms[":is_{}".format(platform_key)] = "@{}//:binary".format(repo)
 
-    extra_select_args = ""
+    unavailable = ""
     if rctx.attr.source:
         arms["//conditions:default"] = rctx.attr.source
     else:
-        extra_select_args = '\n        no_match_error = "{}",'.format(
-            _NO_MATCH_ERROR.format(basename = rctx.attr.basename),
+        arms["//conditions:default"] = ":unavailable"
+        unavailable = _UNAVAILABLE_TEMPLATE.format(
+            bzl = str(Label("//prebuilt:prebuilt.bzl")),
+            message = json.encode(_NO_MATCH_ERROR.format(basename = rctx.attr.basename)),
         )
 
-    rctx.file("BUILD.bazel", "{config_settings}\n{alias}".format(
+    rctx.file("BUILD.bazel", "{unavailable}{config_settings}\n{alias}".format(
+        unavailable = unavailable,
         config_settings = "\n".join(config_settings),
-        alias = _ALIAS_TEMPLATE.format(actual = "select(\n        {arms},{extra}\n    )".format(
+        alias = _ALIAS_TEMPLATE.format(actual = "select(\n        {arms},\n    )".format(
             arms = json.encode_indent(arms, prefix = "        ", indent = "    "),
-            extra = extra_select_args,
         )),
     ))
 
