@@ -78,7 +78,7 @@ image_size_test(
 <pre>
 load("@rules_img//img:test.bzl", "image_structure_test")
 
-image_structure_test(<a href="#image_structure_test-name">name</a>, <a href="#image_structure_test-configs">configs</a>, <a href="#image_structure_test-deploy_tool">deploy_tool</a>, <a href="#image_structure_test-image">image</a>, <a href="#image_structure_test-tool_cfg">tool_cfg</a>)
+image_structure_test(<a href="#image_structure_test-name">name</a>, <a href="#image_structure_test-configs">configs</a>, <a href="#image_structure_test-deploy_tool">deploy_tool</a>, <a href="#image_structure_test-follow_symlinks">follow_symlinks</a>, <a href="#image_structure_test-image">image</a>, <a href="#image_structure_test-tool_cfg">tool_cfg</a>)
 </pre>
 
 Validates a container image's structure using its config JSON and mtree.
@@ -94,7 +94,12 @@ tells you exactly what won't port):
 - **Supported** (`metadataTest`): env / envVars, labels, entrypoint, cmd,
   exposedPorts, volumes, workdir, user -- validated against the image config JSON.
 - **Supported** (`fileExistenceTests`): path, shouldExist, permissions, uid, gid,
-  isExecutableBy -- validated against the image mtree.
+  isExecutableBy -- validated against the image mtree. As in
+  container-structure-test (which uses `lstat`), symlinks in intermediate path
+  components are resolved through the mtree (e.g. `/bin/app` on a merged-usr
+  image where `/bin -> usr/bin`), while a symlink in the final component is
+  checked as the link itself (mode `Lrwxrwxrwx`); a trailing slash resolves it.
+  Set `follow_symlinks = True` to check symlink targets instead.
 - **Rejected**: `commandTests` (require running the container), `fileContentTests`
   (require file bytes), `licenseTests` (require scanning a running container).
 
@@ -124,6 +129,7 @@ image_structure_test(
 | <a id="image_structure_test-name"></a>name |  A unique name for this target.   | <a href="https://bazel.build/concepts/labels#target-names">Name</a> | required |  |
 | <a id="image_structure_test-configs"></a>configs |  container-structure-test config files (YAML or JSON).   | <a href="https://bazel.build/concepts/labels">List of labels</a> | required |  |
 | <a id="image_structure_test-deploy_tool"></a>deploy_tool |  Optional label of a deploy tool target providing `DeployToolInfo` (created with `img_deploy_tool` from `@rules_img//img:deploy_tool.bzl`). When set, overrides `tool_cfg`.   | <a href="https://bazel.build/concepts/labels">Label</a> | optional |  `None`  |
+| <a id="image_structure_test-follow_symlinks"></a>follow_symlinks |  Whether `fileExistenceTests` follow a symlink in the final path component.<br><br>- **`False`** (default): like container-structure-test (`lstat`), a symlink is checked as the link itself: it exists even if dangling, its permissions are `Lrwxrwxrwx`, and it is executable by everyone. - **`True`**: like `stat`, the checks apply to the file the symlink points at, e.g. `isExecutableBy` verifies the target's mode and a dangling symlink does not exist.<br><br>Symlinks in intermediate path components (e.g. `/bin -> usr/bin`) are resolved in both modes. Config files are unaffected and stay compatible with upstream container-structure-test; use separate targets to check the same image both ways.   | Boolean | optional |  `False`  |
 | <a id="image_structure_test-image"></a>image |  Image to validate: a rules_img image_manifest/image_index, a target exposing `mtree` + `oci_image_config` output groups, or an OCI image layout directory (rules_oci).   | <a href="https://bazel.build/concepts/labels">Label</a> | required |  |
 | <a id="image_structure_test-tool_cfg"></a>tool_cfg |  Configuration of the launcher and `img` executable.<br><br>Available options: - **`exec`** (default): The executable matches the platform the test runs on, which can differ from the host platform, for example with remote execution from a macOS host to Linux workers. - **`host`**: The executable matches the host platform. - **`target`**: The executable matches the target platform(s) specified via `--platforms`.   | String | optional |  `"exec"`  |
 

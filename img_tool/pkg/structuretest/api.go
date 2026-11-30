@@ -12,6 +12,10 @@ type Request struct {
 	Spec string `json:"spec"`
 	// Configs are the rlocation paths of the CST config files (YAML or JSON).
 	Configs []string `json:"configs"`
+	// FollowSymlinks makes fileExistenceTests follow a symlink in the final
+	// path component (stat semantics) instead of checking the link itself
+	// (lstat semantics, the container-structure-test default).
+	FollowSymlinks bool `json:"follow_symlinks,omitempty"`
 }
 
 // Spec is the set of images to validate. Images known at analysis time

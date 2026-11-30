@@ -38,6 +38,7 @@ go_test(
         "iso9660_test.go",
         "mtree_test.go",
         "multi_test.go",
+        "parse_test.go",
         "walk_test.go",
     ],
     embed = [":mtree"],

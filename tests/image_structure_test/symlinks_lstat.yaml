@@ -1,0 +1,32 @@
+schemaVersion: "2.0.0"
+
+# Default (container-structure-test) semantics: intermediate symlinks resolve,
+# a final-component symlink is the link itself.
+fileExistenceTests:
+  - name: file reachable through a directory symlink
+    path: /bin/app
+    shouldExist: true
+    permissions: "-rwxr-xr-x"
+    isExecutableBy: any
+  - name: directory symlink is a link
+    path: /bin
+    shouldExist: true
+    permissions: "Lrwxrwxrwx"
+  - name: trailing slash resolves the directory symlink
+    path: /bin/
+    shouldExist: true
+  - name: trailing slash on a file does not exist
+    path: /bin/app/
+    shouldExist: false
+  - name: file symlink is a link (executable, like every symlink)
+    path: /bin/data-link
+    shouldExist: true
+    permissions: "Lrwxrwxrwx"
+    isExecutableBy: any
+  - name: dangling symlink still exists
+    path: /usr/bin/dangling
+    shouldExist: true
+    permissions: "Lrwxrwxrwx"
+  - name: missing file behind a directory symlink
+    path: /bin/nope
+    shouldExist: false

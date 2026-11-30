@@ -89,7 +89,16 @@ func checkMetadata(cf *v1.ConfigFile, mt MetadataTest) []result {
 // checkFileExistence validates fileExistenceTests against the parsed mtree.
 // entries is keyed by canonical path (no leading "./" or "/"). When the mtree is
 // unavailable (nil) every test fails with a clear message.
-func checkFileExistence(entries map[string]mtree.ParsedEntry, tests []FileExistenceTest) []result {
+//
+// By default paths are looked up with the same semantics as
+// container-structure-test's lstat-based StatFile: symlinks in intermediate
+// components are resolved through the mtree (e.g. /bin/app on a merged-usr image
+// where /bin -> usr/bin), while a symlink in the final component is reported as
+// the link itself -- unless the path has a trailing slash, which (as for lstat)
+// forces resolution and requires the result to be a directory. With
+// followSymlinks the final component is resolved too (stat semantics), so the
+// checks apply to the symlink's target and a dangling symlink does not exist.
+func checkFileExistence(entries map[string]mtree.ParsedEntry, tests []FileExistenceTest, followSymlinks bool) []result {
 	var results []result
 	for _, t := range tests {
 		name := t.Name
@@ -101,20 +110,7 @@ func checkFileExistence(entries map[string]mtree.ParsedEntry, tests []FileExiste
 			results = append(results, result{name, false, "no mtree is available for this image; file existence/metadata cannot be checked"})
 			continue
 		}
-		entry, present := entries[canonicalPath(t.Path)]
-		if !t.ShouldExist {
-			if present {
-				results = append(results, result{name, false, fmt.Sprintf("%q exists but shouldExist is false", t.Path)})
-			} else {
-				results = append(results, result{name, true, ""})
-			}
-			continue
-		}
-		if !present {
-			results = append(results, result{name, false, fmt.Sprintf("%q does not exist", t.Path)})
-			continue
-		}
-		if msg := checkFileMetadata(t, entry); msg != "" {
+		if msg := checkFileTest(entries, t, followSymlinks); msg != "" {
 			results = append(results, result{name, false, msg})
 		} else {
 			results = append(results, result{name, true, ""})
@@ -123,10 +119,117 @@ func checkFileExistence(entries map[string]mtree.ParsedEntry, tests []FileExiste
 	return results
 }
 
+// checkFileTest runs a single fileExistenceTest, returning a failure message
+// or "" on success.
+func checkFileTest(entries map[string]mtree.ParsedEntry, t FileExistenceTest, followSymlinks bool) string {
+	p := canonicalPath(t.Path)
+	trailingSlash := p != "." && strings.HasSuffix(t.Path, "/")
+	entry, present, err := resolvePath(entries, p, followSymlinks || trailingSlash)
+	notDir := err == nil && present && trailingSlash && entry.Keywords["type"] != "dir"
+	if notDir {
+		present = false // stat("file/") fails with ENOTDIR
+	}
+	if !t.ShouldExist {
+		// A path that cannot be resolved (e.g. a symlink loop) does not exist.
+		if err == nil && present {
+			return fmt.Sprintf("%q exists but shouldExist is false%s", t.Path, resolvedSuffix(p, entry))
+		}
+		return ""
+	}
+	if err != nil {
+		return fmt.Sprintf("resolving %q: %v", t.Path, err)
+	}
+	if notDir {
+		if entry.Path != p {
+			return fmt.Sprintf("%q does not exist: it resolves to /%s, which is not a directory", t.Path, entry.Path)
+		}
+		return fmt.Sprintf("%q does not exist: not a directory", t.Path)
+	}
+	if !present {
+		if followSymlinks {
+			// Explain a dangling final symlink, which lstat would have found.
+			if link, ok, _ := resolvePath(entries, p, false); ok && link.Keywords["type"] == "link" {
+				return fmt.Sprintf("%q is a symlink to %q, which does not exist", t.Path, link.Link)
+			}
+		}
+		return fmt.Sprintf("%q does not exist", t.Path)
+	}
+	if msg := checkFileMetadata(t, entry); msg != "" {
+		return msg + resolvedSuffix(p, entry)
+	}
+	return ""
+}
+
+// resolvedSuffix names the entry a path resolved to when symlink resolution
+// led somewhere else, to make failure messages about symlinked paths clear.
+func resolvedSuffix(p string, entry mtree.ParsedEntry) string {
+	if entry.Path == p {
+		return ""
+	}
+	return fmt.Sprintf(" (resolved to /%s)", entry.Path)
+}
+
+// maxSymlinkHops bounds symlink resolution (matching Linux's MAXSYMLINKS) so
+// that symlink cycles fail instead of looping forever.
+const maxSymlinkHops = 40
+
+// resolvePath resolves the canonical path p against the mtree entries,
+// following symlinks in every intermediate component and, if followFinal is
+// set, in the final component too. Absolute link targets are resolved from the
+// image root and relative ones from the directory containing the link; ".."
+// never escapes the root. It reports the entry the path resolves to, if any.
+// An error is returned only for symlink loops or links without a target.
+func resolvePath(entries map[string]mtree.ParsedEntry, p string, followFinal bool) (mtree.ParsedEntry, bool, error) {
+	pending := strings.Split(p, "/")
+	var resolved []string
+	hops := 0
+	for len(pending) > 0 {
+		c := pending[0]
+		pending = pending[1:]
+		switch c {
+		case "", ".":
+			continue
+		case "..":
+			if len(resolved) > 0 {
+				resolved = resolved[:len(resolved)-1]
+			}
+			continue
+		}
+		candidate := path.Join(append(resolved, c)...)
+		e, ok := entries[candidate]
+		if !ok || e.Keywords["type"] != "link" || (len(pending) == 0 && !followFinal) {
+			resolved = append(resolved, c)
+			continue
+		}
+		hops++
+		if hops > maxSymlinkHops {
+			return mtree.ParsedEntry{}, false, fmt.Errorf("too many levels of symbolic links (more than %d)", maxSymlinkHops)
+		}
+		if e.Link == "" {
+			return mtree.ParsedEntry{}, false, fmt.Errorf("symlink /%s has no link target in the mtree", candidate)
+		}
+		if strings.HasPrefix(e.Link, "/") {
+			resolved = resolved[:0]
+		}
+		pending = append(strings.Split(e.Link, "/"), pending...)
+	}
+	out := "."
+	if len(resolved) > 0 {
+		out = path.Join(resolved...)
+	}
+	e, ok := entries[out]
+	return e, ok, nil
+}
+
 // checkFileMetadata verifies permissions/uid/gid/isExecutableBy for a present
 // entry, returning a failure message or "" on success.
 func checkFileMetadata(t FileExistenceTest, entry mtree.ParsedEntry) string {
 	perm, hasMode, err := parseMode(entry.Keywords["mode"])
+	if entry.Keywords["type"] == "link" {
+		// Linux ignores symlink permissions: lstat always reports 0777, which is
+		// what container-structure-test sees regardless of the recorded mode.
+		perm, hasMode, err = 0o777, true, nil
+	}
 	if err != nil {
 		return fmt.Sprintf("cannot parse mode %q from mtree: %v", entry.Keywords["mode"], err)
 	}
