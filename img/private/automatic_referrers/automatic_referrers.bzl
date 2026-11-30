@@ -5,6 +5,7 @@ The image rules call into the toolchain of type
 artifacts it returns into OCI artifact manifests whose subject is the image.
 """
 
+load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
 load("//img/private:stamp.bzl", "should_stamp")
 load("//img/private/common:build.bzl", "TOOLCHAIN")
 load("//img/private/common:layer_helper.bzl", "calculate_layer_info")
@@ -16,6 +17,29 @@ load("//img/private/supply_chain_tools/gather_metadata:serialization.bzl", "meta
 load(":aspects.bzl", "automatic_referrers_toolchain", "layer_scans")
 
 _EMPTY_JSON_MEDIA_TYPE = "application/vnd.oci.empty.v1+json"
+
+# The private attribute behind sbom_output_group: on every rule that puts SBOMs
+# in an output group.
+SBOM_OUTPUT_GROUP_ATTRS = {
+    "_sbom_output_group": attr.label(
+        default = Label("//img/settings:sbom_output_group"),
+        providers = [BuildSettingInfo],
+    ),
+}
+
+def sbom_output_group(ctx):
+    """The name of the output group that holds the SBOMs.
+
+    Args:
+        ctx: Rule context with SBOM_OUTPUT_GROUP_ATTRS.
+
+    Returns:
+        The value of --@rules_img//img/settings:sbom_output_group ("sbom" by default).
+    """
+    name = ctx.attr._sbom_output_group[BuildSettingInfo].value
+    if not name or name.startswith("_"):
+        fail("--@rules_img//img/settings:sbom_output_group must be a non-empty name that does not start with \"_\" (those are internal to Bazel), got {}".format(repr(name)))
+    return name
 
 AUTOMATIC_REFERRERS_ATTRS = {
     "automatic_referrers": attr.string(
@@ -36,7 +60,7 @@ effect.
 
 See [supply chain security](/docs/supply-chain.md).""",
     ),
-}
+} | SBOM_OUTPUT_GROUP_ATTRS
 
 # Artifact types under which SBOMs are attached to images. CycloneDX and SPDX
 # register IANA media types; `sbom/...` is the convention of the Notary Project
@@ -427,7 +451,7 @@ def manifest_automatic_referrers(ctx, *, toolchain, manifest_info, digest, base)
         output_groups["layer_scans"] = depset(layer_scan_files)
     if sbom_info != None:
         providers.append(sbom_info)
-        output_groups["sbom"] = depset(_sbom_files(sbom_info))
+        output_groups[sbom_output_group(ctx)] = depset(_sbom_files(sbom_info))
     return struct(providers = providers, output_groups = output_groups, referrers = referrers, info = info)
 
 def index_automatic_referrers(ctx, *, toolchain, index_info, digest, manifests):
@@ -533,7 +557,7 @@ def index_automatic_referrers(ctx, *, toolchain, index_info, digest, manifests):
         providers.append(ImageSbomInfo(sboms = {}, manifests = child_sboms))
     sbom_files = _sbom_files(sbom_info) + child_sbom_files
     if sbom_files:
-        output_groups["sbom"] = depset(sbom_files)
+        output_groups[sbom_output_group(ctx)] = depset(sbom_files)
     child_layer_scans = [
         manifest[OutputGroupInfo].layer_scans
         for manifest in manifests

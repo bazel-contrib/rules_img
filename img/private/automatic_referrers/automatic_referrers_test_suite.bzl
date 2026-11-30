@@ -7,7 +7,7 @@ load("//img:layer.bzl", "image_layer")
 load("//img:multi_deploy.bzl", "multi_deploy")
 load("//img:push.bzl", "image_push")
 load("//img/private:import.bzl", "image_import")
-load(":automatic_referrers_test.bzl", "dropped_children_test", "forwarded_children_test", "index_test", "layer_scan_test", "manifest_test", "multi_deploy_test", "no_layer_scan_test", "none_with_toolchain_test", "none_without_toolchain_test", "pulled_base_test", "push_destination_test", "push_dropping_test", "push_test")
+load(":automatic_referrers_test.bzl", "dropped_children_test", "forwarded_children_test", "index_test", "layer_scan_test", "manifest_test", "multi_deploy_test", "no_layer_scan_test", "none_with_toolchain_test", "none_without_toolchain_test", "pulled_base_test", "push_destination_test", "push_dropping_test", "push_test", "renamed_sbom_output_group_test")
 
 # Bazel 8 added the package_metadata attribute to every rule (with symbolic
 # macros, which mark the release). Bazel 7 only has its predecessor,
@@ -246,6 +246,13 @@ def automatic_referrers_test_suite(name):
     # manifests. The image pushed on its own is one of them, so its SBOMs are
     # listed once.
     _test(multi_deploy_test, "multi_deploy_test", "multi_deploy", expected_sboms = 6)
+
+    # --@rules_img//img/settings:sbom_output_group renames the output group of
+    # every rule that has one.
+    _test(renamed_sbom_output_group_test, "sbom_og_manifest_test", "image", expected_sboms = 2)
+    _test(renamed_sbom_output_group_test, "sbom_og_index_test", "index", expected_sboms = 6)
+    _test(renamed_sbom_output_group_test, "sbom_og_push_test", "push", expected_sboms = 2)
+    _test(renamed_sbom_output_group_test, "sbom_og_multi_deploy_test", "multi_deploy", expected_sboms = 6)
 
     pkg = "img/private/automatic_referrers/"
     _test(
