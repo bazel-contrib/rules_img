@@ -4,8 +4,9 @@
 // retry HTTP/2 stream resets, which go-cr's own default predicate misses), a
 // transport routed through the oci-distribution-gateway (when one is
 // configured) that honors a registry's Retry-After header, accounts for how
-// many requests are in flight and sends a blob mount without go-cr's origin
-// parameter, and a default concurrency.
+// many requests are in flight, sends a blob mount without go-cr's origin
+// parameter and asks the registry for a fresh redirect when a pre-signed redirect
+// target rejects us, and a default concurrency.
 //
 // Callers assemble options through a small builder so the enforced defaults live
 // in one place while still allowing per-call additions and overrides:
@@ -197,7 +198,7 @@ func Default() *Options {
 		remote.WithJobs(DefaultJobs),
 	}
 	if Insecure() {
-		opts = append(opts, remote.WithTransport(WrapMountOrigin(BaseTransport())))
+		opts = append(opts, remote.WithTransport(wrapEntry(BaseTransport())))
 	}
 	return &Options{opts: opts}
 }
@@ -251,13 +252,22 @@ func (o *Options) WithJobs(jobs int) *Options {
 // [WrapRetryAfter] if it should also honor Retry-After.
 //
 // Whatever transport a caller brings is wrapped with [WrapMountOrigin], so a blob
-// mount never carries go-cr's origin parameter. This is the one place every
-// registry transport of the img tool enters go-cr, and it is above any gateway
-// routing the caller's transport does -- which is where that wrapper belongs for
-// as long as it has to exist at all (it works around a go-cr bug; see
-// [WrapMountOrigin]).
+// mount never carries go-cr's origin parameter, and with [WrapRedirectRefresh],
+// so a redirect target that rejects us asks the registry for a fresh redirect.
+// This is the one place every registry transport of the img tool enters go-cr,
+// and it is above any gateway routing the caller's transport does -- which is
+// where both wrappers belong: the mount-origin workaround for as long as it has
+// to exist at all (it works around a go-cr bug; see [WrapMountOrigin]), the
+// redirect refresh because it must see requests as go-cr addressed and
+// authenticated them.
 func (o *Options) WithTransport(rt http.RoundTripper) *Options {
-	return o.With(remote.WithTransport(WrapMountOrigin(rt)))
+	return o.With(remote.WithTransport(wrapEntry(rt)))
+}
+
+// wrapEntry wraps a transport the way it has to be wrapped where it enters
+// go-cr: see [Options.WithTransport].
+func wrapEntry(rt http.RoundTripper) http.RoundTripper {
+	return WrapMountOrigin(WrapRedirectRefresh(rt))
 }
 
 // Remote returns the assembled options to pass to go-cr (remote.Get, NewPusher,

@@ -167,6 +167,18 @@ func (p *slotPool) acquire(ctx context.Context) (inFlight int, waited time.Durat
 	}
 }
 
+// admit takes a slot without waiting, even when the pool is already full. It is
+// for a request that continues one the pool admitted a moment ago (a redirect
+// hop, see [isRedirectHop]) and so must not queue behind requests that arrived
+// later. The pool may briefly run above its limit by the hops in flight; at most
+// one per admitted request, since every hop follows one.
+func (p *slotPool) admit() (inFlight int, release func()) {
+	p.mu.Lock()
+	inFlight = p.admitLocked()
+	p.mu.Unlock()
+	return inFlight, p.releaser()
+}
+
 func (p *slotPool) hasCapacityLocked() bool {
 	return p.limit == 0 || p.held < p.limit
 }
@@ -404,6 +416,9 @@ func LogConcurrencySummary(w io.Writer) {
 // the reported concurrency reflects connections that stay busy while a body
 // streams. That pool is counted, not bounded.
 //
+// A redirect hop is the exception to waiting: it is admitted at once (see
+// [isRedirectHop]).
+//
 // Wrap the base transport, not go-cr's authenticated client: this must sit below
 // go-cr's auth and retry wrapping so that token fetches are counted too and each
 // retry attempt takes its own slot.
@@ -426,9 +441,19 @@ type concurrencyTransport struct {
 
 func (t *concurrencyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	pool := t.tracker.pools[t.role.pool(req.Method)]
-	inFlight, waited, release, err := pool.acquire(req.Context())
-	if err != nil {
-		return nil, err
+	var (
+		inFlight int
+		waited   time.Duration
+		release  func()
+	)
+	if isRedirectHop(req) {
+		inFlight, release = pool.admit()
+	} else {
+		var err error
+		inFlight, waited, release, err = pool.acquire(req.Context())
+		if err != nil {
+			return nil, err
+		}
 	}
 	t.tracker.logAdmitted(pool, req, inFlight, waited)
 
@@ -443,6 +468,21 @@ func (t *concurrencyTransport) RoundTrip(req *http.Request) (*http.Response, err
 	}
 	resp.Body = &releaseOnClose{ReadCloser: resp.Body, release: release}
 	return resp, nil
+}
+
+// isRedirectHop reports whether req is net/http following a redirect: the client
+// sets Response to the redirect that caused it. Such a hop continues a request the
+// pool already admitted, whose slot was released when the redirect came back.
+//
+// It must not queue for a slot again. The usual hop is to a pre-signed URL: a
+// registry backed by object storage (Harbor or distribution on S3, for example)
+// answers a blob HEAD or GET with a redirect to a URL signed for a short time, 20
+// minutes on Harbor. Behind a queue of long blob uploads that URL can expire
+// before the hop is sent, and the storage answers 403 Forbidden, which fails the
+// push. Retrying cannot fix that, because the retry sends the same expired URL
+// (bazel-contrib/rules_img#901).
+func isRedirectHop(req *http.Request) bool {
+	return req.Response != nil
 }
 
 // holdsSlotUntilBodyClose reports whether resp is a body the caller streams off
