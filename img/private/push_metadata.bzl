@@ -8,7 +8,7 @@ load("//img/private:layer_path_hints.bzl", "layer_hints_for_deploy_metadata")
 load("//img/private:root_symlinks.bzl", "runfiles_slot")
 load("//img/private:soci_deploy.bzl", "soci_deploy_children")
 load("//img/private:stamp.bzl", "expand_or_write")
-load("//img/private/automatic_referrers:automatic_referrers.bzl", "referrers_for_destination")
+load("//img/private/automatic_referrers:automatic_referrers.bzl", "referrers_for_destination", "sbom_output_group")
 load("//img/private/common:build.bzl", "TOOLCHAIN")
 load("//img/private/common:deploy_helpers.bzl", "add_build_time_push_outputs", "add_tool_settings_args", "content_tracking_json_vars", "cross_mount_blob_repository", "resolve_tool_settings")
 load("//img/private/providers:deploy_info.bzl", "DeployInfo")
@@ -952,9 +952,9 @@ def process_deploy_specs(
             )
             spec_referrers = spec_referrers + automatic.referrers
             if automatic.sbom_files:
-                # Takes the place of the image's own `sbom` output group: the
+                # Takes the place of the image's own SBOM output group: the
                 # SBOMs made for its destinations, naming the image there.
-                push_output_groups.setdefault("sbom", []).extend(automatic.sbom_files)
+                push_output_groups.setdefault(sbom_output_group(ctx), []).extend(automatic.sbom_files)
 
         manifest_tags_expanded = []
         if push_config.manifest_tags:

@@ -7,7 +7,7 @@ load("//img/private:push_metadata.bzl", "build_time_push_actions", "build_time_r
 load("//img/private:root_symlinks.bzl", "calculate_root_symlinks", "symlink_name_prefix")
 load("//img/private:sign_settings.bzl", "add_sign_setting_symlinks")
 load("//img/private:stamp.bzl", "expand_or_write")
-load("//img/private/automatic_referrers:automatic_referrers.bzl", "referrers_for_destination")
+load("//img/private/automatic_referrers:automatic_referrers.bzl", "SBOM_OUTPUT_GROUP_ATTRS", "referrers_for_destination", "sbom_output_group")
 load("//img/private/common:build.bzl", "TOOLCHAINS")
 load("//img/private/common:default_deploy_tool.bzl", "default_deploy_tool")
 load("//img/private/common:deploy_attrs.bzl", "COMMON_PUSH_ATTRS")
@@ -239,7 +239,7 @@ def _image_push_impl(ctx):
     # else the image's own.
     # Those this push publishes: none if it pushes no automatic referrers.
     if push_referrers.sbom_files:
-        output_groups["sbom"] = depset(push_referrers.sbom_files)
+        output_groups[sbom_output_group(ctx)] = depset(push_referrers.sbom_files)
     if pbt.mode in ("best_effort", "enabled"):
         push_output_groups = {}
         common = dict(
@@ -448,6 +448,7 @@ Available options:
             default = Label("//img/settings:docker_config_path"),
             providers = [BuildSettingInfo],
         ),
+        _sbom_output_group = SBOM_OUTPUT_GROUP_ATTRS["_sbom_output_group"],
     ),
     executable = True,
     toolchains = [

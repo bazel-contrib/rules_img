@@ -583,6 +583,16 @@ string_flag(
     visibility = ["//visibility:public"],
 )
 
+# Name of the output group that holds the SBOMs of an image (made by the
+# automatic referrers toolchain, see docs/supply-chain.md), of an image_push,
+# and of a multi_deploy. Change it when "sbom" clashes with an output group of
+# another rule set, for example one that an aspect of yours already uses.
+string_flag(
+    name = "sbom_output_group",
+    build_setting_default = "sbom",
+    visibility = ["//visibility:public"],
+)
+
 # Optional OCI distribution gateway endpoints. When set, registry requests made by
 # build actions (lazy layer downloads and build-time uploads) are routed through
 # the gateway instead of talking to the registry directly. `registry_gateway` is

@@ -28,6 +28,7 @@ bzl_library(
         "//img/private/providers:pulled_referrers_info",
         "//img/private/supply_chain_tools/gather_metadata",
         "@bazel_features//:features",
+        "@bazel_skylib//rules:common_settings",
         "@package_metadata//:srcs",
     ],
 )

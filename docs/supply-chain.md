@@ -276,6 +276,13 @@ pushed, so the `sbom` output group of an `image_push`, or of an image with `push
 SBOMs, one set per destination. Otherwise it has the image's own SBOMs. A `multi_deploy` has the
 `sbom` output group of each of its operations.
 
+If `sbom` is already the name of an output group of yours (one of an aspect, say), give the
+SBOMs another one:
+
+```
+common --@rules_img//img/settings:sbom_output_group=image_sboms
+```
+
 Any SBOM tool reads them, for example `grype sbom:<path>` to check them for vulnerabilities.
 
 ### Turn it off

@@ -355,3 +355,22 @@ def _no_layer_scan_test_impl(ctx):
     return analysistest.end(env)
 
 no_layer_scan_test = analysistest.make(_no_layer_scan_test_impl, config_settings = _WITH_TOOLCHAIN)
+
+_RENAMED_SBOM_OUTPUT_GROUP = "renamed_sbom"
+
+def _renamed_sbom_output_group_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    groups = analysistest.target_under_test(env)[OutputGroupInfo]
+    asserts.false(env, hasattr(groups, "sbom"), "the SBOMs moved to the renamed output group")
+    asserts.true(env, hasattr(groups, _RENAMED_SBOM_OUTPUT_GROUP), "no renamed SBOM output group")
+    if hasattr(groups, _RENAMED_SBOM_OUTPUT_GROUP):
+        asserts.equals(env, ctx.attr.expected_sboms, len(getattr(groups, _RENAMED_SBOM_OUTPUT_GROUP).to_list()))
+    return analysistest.end(env)
+
+renamed_sbom_output_group_test = analysistest.make(
+    _renamed_sbom_output_group_test_impl,
+    config_settings = _WITH_TOOLCHAIN | {
+        str(Label("//img/settings:sbom_output_group")): _RENAMED_SBOM_OUTPUT_GROUP,
+    },
+    attrs = {"expected_sboms": attr.int()},
+)
