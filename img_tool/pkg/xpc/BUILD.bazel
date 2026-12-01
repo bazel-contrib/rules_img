@@ -1,0 +1,19 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "xpc",
+    srcs = [
+        "xpc.go",
+        "xpc_darwin.go",
+        "xpc_darwin.s",
+        "xpc_other.go",
+    ],
+    importpath = "github.com/bazel-contrib/rules_img/img_tool/pkg/xpc",
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "xpc_test",
+    srcs = ["xpc_darwin_test.go"],
+    embed = [":xpc"],
+)

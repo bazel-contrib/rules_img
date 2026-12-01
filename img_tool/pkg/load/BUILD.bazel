@@ -3,6 +3,7 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "load",
     srcs = [
+        "containerization.go",
         "load.go",
         "loader.go",
     ],
@@ -11,6 +12,7 @@ go_library(
     deps = [
         "//pkg/api",
         "//pkg/containerd",
+        "//pkg/containerization",
         "//pkg/docker",
         "//pkg/ocilayout",
         "//pkg/progress",
@@ -18,12 +20,14 @@ go_library(
         "@com_github_google_go_containerregistry//pkg/v1:pkg",
         "@com_github_opencontainers_go_digest//:go-digest",
         "@com_github_opencontainers_image_spec//specs-go/v1:specs-go",
+        "@org_golang_x_sync//errgroup",
     ],
 )
 
 go_test(
     name = "load_test",
     srcs = [
+        "containerization_test.go",
         "loader_test.go",
         "progress_test.go",
         "streamdockertar_test.go",
@@ -32,6 +36,7 @@ go_test(
     deps = [
         "//pkg/api",
         "//pkg/containerd",
+        "//pkg/containerization",
         "//pkg/progress",
         "@com_github_google_go_containerregistry//pkg/v1:pkg",
         "@com_github_google_go_containerregistry//pkg/v1/empty",
@@ -39,5 +44,6 @@ go_test(
         "@com_github_google_go_containerregistry//pkg/v1/static",
         "@com_github_google_go_containerregistry//pkg/v1/types",
         "@com_github_opencontainers_go_digest//:go-digest",
+        "@com_github_opencontainers_image_spec//specs-go/v1:specs-go",
     ],
 )

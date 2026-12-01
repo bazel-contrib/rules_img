@@ -384,7 +384,8 @@ Performance notes:
   is used, since that daemon does not read this machine's containerd content store
 - The `--platform` flag filters which platforms are loaded from multi-platform images
 - The `tar` daemon streams a unified OCI+Docker tar to stdout without loading into any daemon
-- The `containerization` daemon uses Apple's Containerization framework via `container image load`
+- The `containerization` daemon loads incrementally into Apple's container daemon over XPC,
+  falling back to `container image load` when the daemon cannot be reached directly
 """,
     attrs = dict(
         COMMON_LOAD_ATTRS,

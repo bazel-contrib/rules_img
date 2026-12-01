@@ -791,6 +791,7 @@ attribute) and wrap the image in an `image_index`. See the [SOCI guide](docs/soc
 rules_img loads images incrementally and efficiently by directly interfacing with the containerd API. This provides significant performance advantages over traditional approaches:
 
 - **Direct containerd integration** - When Docker is configured with containerd storage, rules_img bypasses `docker load` entirely
+- **Direct [Apple container](https://github.com/apple/container) integration** - With `daemon = "containerization"`, rules_img talks to the container daemon ([Containerization framework](https://github.com/apple/containerization)) directly instead of using `container image load`
 - **Incremental blob loading** - Only new or changed layers are loaded, existing blobs are skipped
 - **Streaming architecture** - No temporary tar files or buffering entire images in memory
 - **Platform selection** - Load only the platforms you need from multi-platform images
