@@ -193,6 +193,7 @@ def _image_structure_test_impl(ctx):
     ctx.actions.write(request, json.encode(struct(
         spec = launcher.to_rlocation_path(input.spec),
         configs = [launcher.to_rlocation_path(config) for config in ctx.files.configs],
+        follow_symlinks = ctx.attr.follow_symlinks,
     )))
 
     stub = ctx.actions.declare_file(ctx.label.name + ".exe")
@@ -232,7 +233,12 @@ tells you exactly what won't port):
 - **Supported** (`metadataTest`): env / envVars, labels, entrypoint, cmd,
   exposedPorts, volumes, workdir, user -- validated against the image config JSON.
 - **Supported** (`fileExistenceTests`): path, shouldExist, permissions, uid, gid,
-  isExecutableBy -- validated against the image mtree.
+  isExecutableBy -- validated against the image mtree. As in
+  container-structure-test (which uses `lstat`), symlinks in intermediate path
+  components are resolved through the mtree (e.g. `/bin/app` on a merged-usr
+  image where `/bin -> usr/bin`), while a symlink in the final component is
+  checked as the link itself (mode `Lrwxrwxrwx`); a trailing slash resolves it.
+  Set `follow_symlinks = True` to check symlink targets instead.
 - **Rejected**: `commandTests` (require running the container), `fileContentTests`
   (require file bytes), `licenseTests` (require scanning a running container).
 
@@ -264,6 +270,16 @@ image_structure_test(
             doc = "container-structure-test config files (YAML or JSON).",
             mandatory = True,
             allow_files = [".yaml", ".yml", ".json"],
+        ),
+        "follow_symlinks": attr.bool(
+            doc = """Whether `fileExistenceTests` follow a symlink in the final path component.
+
+- **`False`** (default): like container-structure-test (`lstat`), a symlink is checked as the link itself: it exists even if dangling, its permissions are `Lrwxrwxrwx`, and it is executable by everyone.
+- **`True`**: like `stat`, the checks apply to the file the symlink points at, e.g. `isExecutableBy` verifies the target's mode and a dangling symlink does not exist.
+
+Symlinks in intermediate path components (e.g. `/bin -> usr/bin`) are resolved in both modes. Config files are unaffected and stay compatible with upstream container-structure-test; use separate targets to check the same image both ways.
+""",
+            default = False,
         ),
         "tool_cfg": attr.string(
             doc = """Configuration of the launcher and `img` executable.

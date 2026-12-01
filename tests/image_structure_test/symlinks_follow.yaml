@@ -1,0 +1,19 @@
+schemaVersion: "2.0.0"
+
+# follow_symlinks = True: final-component symlinks are followed (stat).
+fileExistenceTests:
+  - name: directory symlink resolves to the directory
+    path: /bin
+    shouldExist: true
+  - name: file symlink resolves to an executable
+    path: /bin/app-link
+    shouldExist: true
+    permissions: "-rwxr-xr-x"
+    isExecutableBy: owner
+  - name: absolute file symlink resolves to a non-executable file
+    path: /usr/bin/data-link
+    shouldExist: true
+    permissions: "-rw-r--r--"
+  - name: dangling symlink does not exist
+    path: /usr/bin/dangling
+    shouldExist: false

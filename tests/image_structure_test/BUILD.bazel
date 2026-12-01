@@ -415,6 +415,50 @@ filegroup(
     ]
 ]
 
+# Symlink resolution (#906): a merged-usr layout (/bin -> usr/bin) with file and
+# dangling symlinks. The default checks a final-component symlink as the link
+# itself (lstat, like container-structure-test); follow_symlinks checks its target.
+image_layer(
+    name = "symlink_layer",
+    srcs = {
+        "/usr/bin/app": ":tool_sh",
+        "/usr/bin/data": ":hello_txt",
+    },
+    default_metadata = file_metadata(
+        mtime = "2023-01-01T00:00:00Z",
+    ),
+    file_metadata = {
+        "/usr/bin/app": file_metadata(mode = "0755"),
+        "/usr/bin/data": file_metadata(mode = "0644"),
+    },
+    symlinks = {
+        "/bin": "usr/bin",
+        "/usr/bin/app-link": "app",
+        "/usr/bin/dangling": "missing",
+        "/usr/bin/data-link": "/usr/bin/data",
+    },
+)
+
+image_manifest(
+    name = "symlinks",
+    layers = [":symlink_layer"],
+)
+
+image_structure_test(
+    name = "symlinks_lstat_test",
+    size = "small",
+    configs = ["symlinks_lstat.yaml"],
+    image = ":symlinks",
+)
+
+image_structure_test(
+    name = "symlinks_follow_test",
+    size = "small",
+    configs = ["symlinks_follow.yaml"],
+    follow_symlinks = True,
+    image = ":symlinks",
+)
+
 # Negative cases (run manually to confirm the driver fails loudly):
 #   bazel test //tests/image_structure_test:hello_unsupported_test  # -> fails: commandTests unsupported
 #   bazel test //tests/image_structure_test:hello_failing_test      # -> fails: assertion mismatch

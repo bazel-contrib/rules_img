@@ -106,7 +106,7 @@ func run(requestPath string) (bool, error) {
 		for _, c := range configs {
 			var results []result
 			results = append(results, checkMetadata(cf, c.st.MetadataTest)...)
-			results = append(results, checkFileExistence(entries, c.st.FileExistenceTests)...)
+			results = append(results, checkFileExistence(entries, c.st.FileExistenceTests, req.FollowSymlinks)...)
 			for _, r := range results {
 				total++
 				if r.pass {

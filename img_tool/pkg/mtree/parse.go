@@ -5,6 +5,7 @@ import (
 	"io"
 
 	gomtree "github.com/vbatts/go-mtree"
+	"github.com/vbatts/go-mtree/pkg/govis"
 )
 
 // ParsedEntry is a single filesystem entry read back from an mtree spec: its path
@@ -19,6 +20,9 @@ type ParsedEntry struct {
 	// value. Common keys: type, size, mode, uid, uname, gid, gname, sha256digest,
 	// time, link, nlink, and xattr.<name>.
 	Keywords map[string]string
+	// Link is the decoded (vis-unescaped) symlink target from the "link"
+	// keyword, or "" when the entry carries no link keyword.
+	Link string
 }
 
 // ParseEntries parses an mtree(8) specification (as produced by this package)
@@ -48,7 +52,14 @@ func ParseEntries(r io.Reader) ([]ParsedEntry, error) {
 		for _, keyval := range e.AllKeys() {
 			keywords[string(keyval.Keyword())] = keyval.Value()
 		}
-		out = append(out, ParsedEntry{Path: p, Keywords: keywords})
+		var link string
+		if encoded, ok := keywords["link"]; ok {
+			link, err = govis.Unvis(encoded, gomtree.DefaultVisFlags)
+			if err != nil {
+				return nil, fmt.Errorf("decoding link target of mtree entry %q: %w", p, err)
+			}
+		}
+		out = append(out, ParsedEntry{Path: p, Keywords: keywords, Link: link})
 	}
 	return out, nil
 }
