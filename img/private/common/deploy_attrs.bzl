@@ -466,8 +466,10 @@ Available options:
   is slower and limited to single-platform images.
 - **`podman`**: Loads via Podman daemon using `podman image load` command. Similar to Docker
   fallback mode, this is slower than containerd and limited to single-platform images.
-- **`containerization`**: Loads via Apple's Containerization framework using `container image load`.
-  Reads a unified OCI+Docker tar from stdin.
+- **`containerization`**: Loads into Apple's container daemon.
+  Only blobs missing from its content store are written, then the image is registered in its image store.
+  Supports multi-platform images and incremental loading. Falls back to `container image load` (which copies
+  every blob) when the daemon cannot be reached directly or `LOADER_BINARY` is set.
 - **`tar`**: Does not load into any daemon. Instead, streams the unified OCI+Docker tar to stdout.
   Useful for piping to other tools or saving to a file.
 - **`generic`**: Loads via a custom container runtime. The loader will invoke the command
@@ -478,6 +480,7 @@ Available options:
 The best performance is achieved with:
 - Direct containerd access (daemon = "containerd")
 - Docker 23.0+ with containerd storage enabled and accessible containerd socket
+- Apple's container daemon (daemon = "containerization")
 """,
         default = "auto",
         values = ["auto", "docker", "containerd", "podman", "containerization", "tar", "generic"],

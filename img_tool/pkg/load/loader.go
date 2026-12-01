@@ -79,6 +79,9 @@ type loader struct {
 	clientConn         *containerd.Client
 	triedContainerd    bool
 	haveContainerd     bool
+	// connectContainerization overrides how the container daemon is reached
+	// (for tests); nil means over XPC.
+	connectContainerization func(context.Context) (containerizationStore, error)
 }
 
 // imageNames reconstructs the operation's image names, applying the deploy-time
@@ -128,13 +131,27 @@ func (l *loader) LoadAll(ctx context.Context, ops []api.IndexedLoadDeployOperati
 	// Check what daemons we're targeting
 	hasContainerd := false
 	hasDocker := false
+	hasContainerization := false
 	for _, op := range ops {
-		if op.Daemon == "containerd" {
+		switch op.Daemon {
+		case "containerd":
 			hasContainerd = true
-		} else if op.Daemon == "docker" {
+		case "docker":
 			hasDocker = true
+		case "containerization":
+			hasContainerization = true
 		}
 		// Note: podman and generic operations don't need containerd, so we don't track them
+	}
+
+	// Load into Apple's container daemon directly when it is reachable, so
+	// only the blobs it lacks are transferred.
+	var containerizationClient containerizationStore
+	if hasContainerization {
+		containerizationClient = l.containerizationClient(ctx)
+		if containerizationClient != nil {
+			defer containerizationClient.Close()
+		}
 	}
 
 	// Upgrading a docker load to a direct containerd write is only correct when
@@ -205,17 +222,10 @@ func (l *loader) LoadAll(ctx context.Context, ops []api.IndexedLoadDeployOperati
 				defer stopProgress()
 
 				// Pre-declare all trackers in deterministic order
-				blobNames := make([]string, len(blobs))
-				blobSizes := make([]int64, len(blobs))
-				for i, blob := range blobs {
-					digest, _ := blob.layer.Digest()
-					blobNames[i] = digest.String()
-					blobSizes[i], err = blob.layer.Size()
-					if err != nil {
-						return nil, fmt.Errorf("getting size of blob %s: %w", digest.String(), err)
-					}
+				ctx, err := declareBlobTrackers(ctx, blobs)
+				if err != nil {
+					return nil, err
 				}
-				ctx = progress.DeclareTrackers(ctx, blobNames, blobSizes)
 
 				// Load all blobs in parallel...
 				contentStore := client.ContentStore()
@@ -232,8 +242,25 @@ func (l *loader) LoadAll(ctx context.Context, ops []api.IndexedLoadDeployOperati
 				}
 				pushedTags = append(pushedTags, loadedTags...)
 			}
-		case "docker", "podman", "generic", "containerization":
-			// Load all images via docker/podman/generic/containerization load
+		case "containerization":
+			if containerizationClient != nil {
+				loadedTags, err := l.loadContainerization(ctx, containerizationClient, ops, blobs)
+				if err != nil {
+					return nil, fmt.Errorf("loading images into the container daemon: %w", err)
+				}
+				pushedTags = append(pushedTags, loadedTags...)
+				continue
+			}
+			// Fall back to `container image load`
+			for _, op := range ops {
+				loadedTags, err := l.loadViaDockerOrPodman(ctx, op)
+				if err != nil {
+					return nil, fmt.Errorf("loading image via %s: %w", daemon, err)
+				}
+				pushedTags = append(pushedTags, loadedTags...)
+			}
+		case "docker", "podman", "generic":
+			// Load all images via docker/podman/generic load
 			for _, op := range ops {
 				loadedTags, err := l.loadViaDockerOrPodman(ctx, op)
 				if err != nil {
@@ -599,7 +626,11 @@ func (ts *taskSet) collectBlobs(op api.IndexedLoadDeployOperation) ([]blobWorkIt
 	}
 
 	if op.RootKind == "index" {
-		return ts.collectBlobsForIndex(digest)
+		// `container image load` loads every platform of an index unless
+		// told otherwise, and the container daemon can run other platforms
+		// (amd64 under Rosetta); keep that default for direct loads into it.
+		allByDefault := op.Daemon == "containerization" && len(ts.platforms) == 0
+		return ts.collectBlobsForIndex(digest, allByDefault)
 	} else if op.RootKind == "manifest" {
 		// Validate that the single manifest matches requested platform if explicit
 		if err := ts.validateManifestPlatform(digest); err != nil {
@@ -610,7 +641,10 @@ func (ts *taskSet) collectBlobs(op api.IndexedLoadDeployOperation) ([]blobWorkIt
 	return nil, fmt.Errorf("unsupported root kind: %s", op.RootKind)
 }
 
-func (ts *taskSet) collectBlobsForIndex(indexDigest registryv1.Hash) ([]blobWorkItem, error) {
+// collectBlobsForIndex collects the blobs of the index's selected platforms.
+// Without a platform filter it selects the current platform, or every
+// platform if allByDefault is set.
+func (ts *taskSet) collectBlobsForIndex(indexDigest registryv1.Hash, allByDefault bool) ([]blobWorkItem, error) {
 	index, err := ts.vfs.ImageIndex(indexDigest)
 	if err != nil {
 		return nil, fmt.Errorf("getting image for root %s: %w", indexDigest, err)
@@ -622,7 +656,7 @@ func (ts *taskSet) collectBlobsForIndex(indexDigest registryv1.Hash) ([]blobWork
 
 	// Determine which platforms to load
 	platforms := ts.platforms
-	loadAllPlatforms := ts.shouldLoadAllPlatforms()
+	loadAllPlatforms := allByDefault || ts.shouldLoadAllPlatforms()
 
 	// If not loading all platforms and no platforms specified, select default
 	if !loadAllPlatforms && len(platforms) == 0 {
