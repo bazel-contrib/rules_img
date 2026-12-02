@@ -2,6 +2,7 @@ package layer
 
 import (
 	"archive/tar"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -39,17 +40,17 @@ func ParseLayerMetadata(defaultJSON string, fileMetadata map[string]string) (*La
 
 	// Parse default metadata if provided
 	if defaultJSON != "" {
-		var defaults FileMetadata
-		if err := json.Unmarshal([]byte(defaultJSON), &defaults); err != nil {
+		defaults, err := parseFileMetadata(defaultJSON)
+		if err != nil {
 			return nil, fmt.Errorf("invalid default metadata JSON: %w", err)
 		}
-		result.Defaults = &defaults
+		result.Defaults = defaults
 	}
 
 	// Parse file-specific metadata
 	for path, jsonStr := range fileMetadata {
-		var metadata FileMetadata
-		if err := json.Unmarshal([]byte(jsonStr), &metadata); err != nil {
+		metadata, err := parseFileMetadata(jsonStr)
+		if err != nil {
 			return nil, fmt.Errorf("invalid metadata JSON for path %s: %w", path, err)
 		}
 		if strings.HasPrefix(path, "/") {
@@ -60,11 +61,40 @@ func ParseLayerMetadata(defaultJSON string, fileMetadata map[string]string) (*La
 		if _, exists := result.FileOverrides[path]; exists {
 			return nil, fmt.Errorf("file metadata for %s conflicts with another entry for the same path", original)
 		}
-		result.FileOverrides[path] = &metadata
+		result.FileOverrides[path] = metadata
 		result.usageCounts[path] = 0 // initialize usage counter
 	}
 
 	return result, nil
+}
+
+func parseFileMetadata(metadataJSON string) (*FileMetadata, error) {
+	var metadata struct {
+		FileMetadata
+		PAXRecordsBase64 map[string]*string `json:"pax_records_base64"`
+	}
+	if err := json.Unmarshal([]byte(metadataJSON), &metadata); err != nil {
+		return nil, err
+	}
+
+	if len(metadata.PAXRecordsBase64) > 0 && metadata.PAXRecords == nil {
+		metadata.PAXRecords = make(map[string]string, len(metadata.PAXRecordsBase64))
+	}
+	for key, encoded := range metadata.PAXRecordsBase64 {
+		if _, exists := metadata.PAXRecords[key]; exists {
+			return nil, fmt.Errorf("PAX record %q is specified in both pax_records and pax_records_base64", key)
+		}
+		if encoded == nil {
+			return nil, fmt.Errorf("PAX record %q in pax_records_base64 must be a base64 string", key)
+		}
+		value, err := base64.StdEncoding.Strict().DecodeString(*encoded)
+		if err != nil {
+			return nil, fmt.Errorf("invalid base64 for PAX record %q: %w", key, err)
+		}
+		metadata.PAXRecords[key] = string(value)
+	}
+
+	return &metadata.FileMetadata, nil
 }
 
 // ApplyToHeader applies the metadata to a tar header, with file-specific overrides taking precedence

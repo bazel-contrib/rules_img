@@ -3,6 +3,8 @@ package layer
 import (
 	"archive/tar"
 	"bytes"
+	"encoding/base64"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -96,6 +98,95 @@ func TestTreeMetadata(t *testing.T) {
 			}
 			if h := headers["links/alias"]; h.Typeflag != tar.TypeSymlink || h.Linkname != "../app/first/a" {
 				t.Errorf("symlink changed: %+v", h)
+			}
+		})
+	}
+}
+
+func TestLayerPAXRecordsBase64(t *testing.T) {
+	const name = "bin/payload"
+	const capability = "SCHILY.xattr.security.capability"
+	const note = "SCHILY.xattr.user.note"
+	const want = "\x01\x00\x00\x02\x80\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+	encoded := base64.StdEncoding.EncodeToString([]byte(want))
+
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{
+			name: "default metadata",
+			args: []string{"--default-metadata", fmt.Sprintf(
+				`{"pax_records":{%q:"kept"},"pax_records_base64":{%q:%q}}`, note, capability, encoded)},
+		},
+		{
+			name: "file metadata overrides default",
+			args: []string{
+				"--default-metadata", fmt.Sprintf(`{"pax_records":{%q:"kept",%q:"overridden"}}`, note, capability),
+				"--file-metadata", fmt.Sprintf(`%s={"pax_records_base64":{%q:%q}}`, name, capability, encoded),
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			payload := filepath.Join(dir, "payload")
+			if err := os.WriteFile(payload, []byte("payload"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			output := filepath.Join(dir, "layer.tar")
+			args := append([]string{"--format", "none", "--add", name + "=" + payload}, tc.args...)
+			LayerProcess(t.Context(), append(args, output))
+
+			data, err := os.ReadFile(output)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reader := tar.NewReader(bytes.NewReader(data))
+			for {
+				header, err := reader.Next()
+				if err != nil {
+					t.Fatalf("reading layer for %s: %v", name, err)
+				}
+				if header.Name != name {
+					continue
+				}
+				if got := header.PAXRecords[capability]; got != want {
+					t.Errorf("binary PAX record = % x, want % x", got, want)
+				}
+				if got := header.PAXRecords[note]; got != "kept" {
+					t.Errorf("text PAX record = %q, want %q", got, "kept")
+				}
+				break
+			}
+		})
+	}
+}
+
+func TestParseLayerPAXRecordsBase64Errors(t *testing.T) {
+	const key = "SCHILY.xattr.user.example"
+	for _, tc := range []struct {
+		name string
+		json string
+		want string
+	}{
+		{"malformed", fmt.Sprintf(`{"pax_records_base64":{%q:"!!!"}}`, key), "invalid base64"},
+		{"null", fmt.Sprintf(`{"pax_records_base64":{%q:null}}`, key), "must be a base64 string"},
+		{"duplicate key", fmt.Sprintf(`{"pax_records":{%q:"text"},"pax_records_base64":{%q:"AA=="}}`, key, key), "specified in both"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, input := range []struct {
+				defaults  string
+				overrides map[string]string
+				location  string
+			}{
+				{tc.json, nil, "default metadata"},
+				{"", map[string]string{"bin/payload": tc.json}, "bin/payload"},
+			} {
+				_, err := ParseLayerMetadata(input.defaults, input.overrides)
+				if err == nil || !strings.Contains(err.Error(), input.location) ||
+					!strings.Contains(err.Error(), key) || !strings.Contains(err.Error(), tc.want) {
+					t.Errorf("ParseLayerMetadata for %s = %v, want an error for %s containing %q", input.location, err, key, tc.want)
+				}
 			}
 		})
 	}

@@ -723,7 +723,7 @@ Possible settings:
         "default_metadata": attr.string(
             default = "",
             doc = """JSON-encoded default metadata to apply to all files in the layers.
-Can include fields like mode, uid, gid, uname, gname, mtime, and pax_records.
+Can include fields like mode, uid, gid, uname, gname, mtime, pax_records, and pax_records_base64.
 Applies to regular files (including tree contents) and symlinks. Generated
 directories inherit only mtime, retaining their default mode and ownership.
 
