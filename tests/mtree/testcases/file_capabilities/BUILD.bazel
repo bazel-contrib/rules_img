@@ -1,0 +1,41 @@
+load("@bazel_skylib//rules:write_file.bzl", "write_file")
+load("@rules_img//img:layer.bzl", "file_metadata", "image_layer")
+load("@rules_img//img/util:linux_capabilities.bzl", "CAP_NET_BIND_SERVICE", "CAP_SETUID", "file_capabilities")
+load("//tests/mtree:defs.bzl", "ALL_OPTIONS", "mtree_golden_test")
+
+# gazelle:exclude_from_release
+
+write_file(
+    name = "server_sh",
+    out = "server.sh",
+    content = ["#!/bin/sh\n"],
+)
+
+# A binary xattr value: CAP_SETUID puts the byte 0x80 into security.capability,
+# which a JSON string in pax_records cannot carry. The mtree prints xattr values as
+# base64, so the golden shows the exact bytes in both the tar blob and the compact
+# stream. The default user.* xattr is skipped on the symlink, which Linux does not
+# allow it on.
+image_layer(
+    name = "layer",
+    srcs = {"/usr/bin/server": ":server_sh"},
+    default_metadata = file_metadata(
+        mtime = "2023-01-01T00:00:00Z",
+        pax_records = {"SCHILY.xattr.user.default": "yes"},
+    ),
+    file_metadata = {
+        "/usr/bin/server": file_metadata(
+            mode = "0755",
+            pax_records = {"SCHILY.xattr.user.team": "infra"},
+            pax_records_base64 = file_capabilities(permitted = CAP_SETUID | CAP_NET_BIND_SERVICE),
+        ),
+    },
+    symlinks = {"/usr/bin/server-link": "/usr/bin/server"},
+)
+
+mtree_golden_test(
+    name = "test",
+    golden = "expected.mtree",
+    layer = ":layer",
+    options = ALL_OPTIONS,
+)

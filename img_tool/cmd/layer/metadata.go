@@ -2,6 +2,7 @@ package layer
 
 import (
 	"archive/tar"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -21,13 +22,47 @@ type FileMetadata struct {
 	Gname      *string           `json:"gname,omitempty"`
 	Mtime      *string           `json:"mtime,omitempty"`
 	PAXRecords map[string]string `json:"pax_records,omitempty"`
+	// PAXRecordsBase64 holds PAX records whose values are standard base64
+	// (with padding). JSON strings decode to UTF-8, so binary values such as
+	// SCHILY.xattr.security.capability can only arrive this way.
+	PAXRecordsBase64 map[string]string `json:"pax_records_base64,omitempty"`
+}
+
+// parseFileMetadata decodes one JSON metadata object and folds the base64
+// PAX records into PAXRecords.
+func parseFileMetadata(jsonStr string) (*FileMetadata, error) {
+	var metadata FileMetadata
+	if err := json.Unmarshal([]byte(jsonStr), &metadata); err != nil {
+		return nil, err
+	}
+	if len(metadata.PAXRecordsBase64) == 0 {
+		return &metadata, nil
+	}
+	if metadata.PAXRecords == nil {
+		metadata.PAXRecords = make(map[string]string, len(metadata.PAXRecordsBase64))
+	}
+	for k, encoded := range metadata.PAXRecordsBase64 {
+		if _, exists := metadata.PAXRecords[k]; exists {
+			return nil, fmt.Errorf("PAX record %q is set in both pax_records and pax_records_base64", k)
+		}
+		value, err := base64.StdEncoding.DecodeString(encoded)
+		if err != nil {
+			return nil, fmt.Errorf("pax_records_base64[%q]: %w", k, err)
+		}
+		metadata.PAXRecords[k] = string(value)
+	}
+	metadata.PAXRecordsBase64 = nil
+	return &metadata, nil
 }
 
 // LayerMetadata holds all metadata configuration for a layer
 type LayerMetadata struct {
-	Defaults      *FileMetadata
-	FileOverrides map[string]*FileMetadata
-	usageCounts   map[string]int // tracks how many times each FileOverride entry is used
+	Defaults *FileMetadata
+	// defaultsWithoutUserXattrs is Defaults minus its user.* xattrs, applied to
+	// entries that cannot carry them (see userXattrsAllowed).
+	defaultsWithoutUserXattrs *FileMetadata
+	FileOverrides             map[string]*FileMetadata
+	usageCounts               map[string]int // tracks how many times each FileOverride entry is used
 }
 
 // ParseLayerMetadata parses the default metadata and file-specific metadata
@@ -39,17 +74,18 @@ func ParseLayerMetadata(defaultJSON string, fileMetadata map[string]string) (*La
 
 	// Parse default metadata if provided
 	if defaultJSON != "" {
-		var defaults FileMetadata
-		if err := json.Unmarshal([]byte(defaultJSON), &defaults); err != nil {
+		defaults, err := parseFileMetadata(defaultJSON)
+		if err != nil {
 			return nil, fmt.Errorf("invalid default metadata JSON: %w", err)
 		}
-		result.Defaults = &defaults
+		result.Defaults = defaults
+		result.defaultsWithoutUserXattrs = withoutUserXattrs(defaults)
 	}
 
 	// Parse file-specific metadata
 	for path, jsonStr := range fileMetadata {
-		var metadata FileMetadata
-		if err := json.Unmarshal([]byte(jsonStr), &metadata); err != nil {
+		metadata, err := parseFileMetadata(jsonStr)
+		if err != nil {
 			return nil, fmt.Errorf("invalid metadata JSON for path %s: %w", path, err)
 		}
 		if strings.HasPrefix(path, "/") {
@@ -60,7 +96,7 @@ func ParseLayerMetadata(defaultJSON string, fileMetadata map[string]string) (*La
 		if _, exists := result.FileOverrides[path]; exists {
 			return nil, fmt.Errorf("file metadata for %s conflicts with another entry for the same path", original)
 		}
-		result.FileOverrides[path] = &metadata
+		result.FileOverrides[path] = metadata
 		result.usageCounts[path] = 0 // initialize usage counter
 	}
 
@@ -72,7 +108,11 @@ func ParseLayerMetadata(defaultJSON string, fileMetadata map[string]string) (*La
 func (lm *LayerMetadata) ApplyToHeader(hdr *tar.Header, pathInImage string) error {
 	// First apply defaults
 	if lm.Defaults != nil {
-		if err := applyFileMetadata(hdr, lm.Defaults); err != nil {
+		defaults := lm.Defaults
+		if !userXattrsAllowed(hdr.Typeflag) {
+			defaults = lm.defaultsWithoutUserXattrs
+		}
+		if err := applyFileMetadata(hdr, defaults); err != nil {
 			return fmt.Errorf("applying default metadata: %w", err)
 		}
 	}
@@ -86,6 +126,41 @@ func (lm *LayerMetadata) ApplyToHeader(hdr *tar.Header, pathInImage string) erro
 	}
 
 	return nil
+}
+
+const userXattrPrefix = "SCHILY.xattr.user."
+
+// userXattrsAllowed reports whether Linux lets an entry of this type carry
+// user.* xattrs. xattr(7) restricts them to regular files and directories; on a
+// symlink, device or FIFO, lsetxattr fails with EPERM. Defaults, which apply to
+// every entry, skip them there. A per-file override is applied as written.
+func userXattrsAllowed(typeflag byte) bool {
+	switch typeflag {
+	case tar.TypeSymlink, tar.TypeChar, tar.TypeBlock, tar.TypeFifo:
+		return false
+	}
+	return true
+}
+
+// withoutUserXattrs returns metadata itself if it sets no user.* xattr, and
+// otherwise a copy without them.
+func withoutUserXattrs(metadata *FileMetadata) *FileMetadata {
+	var kept map[string]string
+	for k, v := range metadata.PAXRecords {
+		if strings.HasPrefix(k, userXattrPrefix) {
+			continue
+		}
+		if kept == nil {
+			kept = make(map[string]string, len(metadata.PAXRecords))
+		}
+		kept[k] = v
+	}
+	if len(kept) == len(metadata.PAXRecords) {
+		return metadata
+	}
+	stripped := *metadata
+	stripped.PAXRecords = kept
+	return &stripped
 }
 
 func (lm *LayerMetadata) applyToGeneratedHeader(hdr *tar.Header) error {

@@ -87,13 +87,14 @@ _extract_mtree = rule(
     },
 )
 
-def mtree_golden_test(name, layer, golden):
+def mtree_golden_test(name, layer, golden, options = DEFAULT_OPTIONS):
     """Asserts a layer's tar-layout mtree matches a golden in both compact and non-compact modes.
 
     Args:
       name: Base name for the generated targets.
       layer: A single-layer target providing an `mtree` output group.
       golden: The golden file to diff against.
+      options: Value to pin mtree_options to.
     """
     for compact in ("disabled", "enabled"):
         extract = "{}_{}_mtree".format(name, compact)
@@ -102,7 +103,7 @@ def mtree_golden_test(name, layer, golden):
             layer = layer,
             compact = compact,
             layout = "tar",
-            options = DEFAULT_OPTIONS,
+            options = options,
             testonly = True,
             tags = ["manual"],
         )

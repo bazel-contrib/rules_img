@@ -1,0 +1,5 @@
+load(":linux_capabilities_test.bzl", "linux_capabilities_test_suite")
+
+# gazelle:exclude_from_release
+
+linux_capabilities_test_suite(name = "linux_capabilities_test")

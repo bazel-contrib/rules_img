@@ -68,6 +68,11 @@ stardoc_with_diff_test(
 )
 
 stardoc_with_diff_test(
+    name = "linux_capabilities",
+    bzl_library_target = "//img/util:linux_capabilities",
+)
+
+stardoc_with_diff_test(
     name = "test",
     bzl_library_target = "//img:test",
 )
