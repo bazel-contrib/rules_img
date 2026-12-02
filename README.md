@@ -665,17 +665,43 @@ linux/arm64).
     - [`layer_from_binary`](docs/layer.md#layer_from_binary) - Create a layer from a `*_binary` target
     - [`layer_from_tar`](docs/layer.md#layer_from_tar) - Create layers from tar archives
     - [`file_metadata`](docs/layer.md#file_metadata) - Helper for specifying file attributes of `image_layer` rule.
+    - [`file_capabilities`](docs/linux_capabilities.md#file_capabilities) - Helper that gives a file Linux capabilities, like `setcap`, with `CAP_*` constants to combine
+  - **Layer Format Options**
+    - [`erofs_config`](docs/layer.md#erofs_config) - Options for layers written as an EROFS filesystem image
+    - [`ext4_config`](docs/layer.md#ext4_config) - Options for layers written as an ext4 filesystem image
+    - [`fat32_config`](docs/layer.md#fat32_config) - Options for layers written as a FAT32 filesystem image
+    - [`iso9660_config`](docs/layer.md#iso9660_config) - Options for layers written as an ISO 9660 filesystem image
+    - [`iso9660_boot_entry`](docs/layer.md#iso9660_boot_entry) - One El Torito boot entry of an ISO 9660 image
+    - [`cpio_config`](docs/layer.md#cpio_config) - Options for layers written as a cpio archive
   - **Image Rules**
     - [`image_from_binary`](docs/image.md#image_from_binary) - Package a `*_binary` target into a container image
     - [`image_manifest`](docs/image.md#image_manifest) - Build single-platform images
     - [`image_index`](docs/image.md#image_index) - Build multi-platform image indexes
     - [`image_manifest_from_oci_layout`](docs/convert.md#image_manifest_from_oci_layout) - Convert oci_image to image_manifest
     - [`image_index_from_oci_layout`](docs/convert.md#image_index_from_oci_layout) - Convert oci_image_index to image_index
+    - [`image_manifest_from_archive`](docs/convert.md#image_manifest_from_archive) - Convert a Docker save or OCI layout tar archive to a single-platform image manifest
+    - [`image_index_from_archive`](docs/convert.md#image_index_from_archive) - Convert a multi-platform OCI layout or Docker save tar archive to an image index
+    - [`image_flatten`](docs/convert.md#image_flatten) - Squash all layers of an image or index into a single layer per platform
+    - [`image_optimize`](docs/image.md#image_optimize) - Rewrite every available layer in an image manifest or image index
+  - **Base Image Rules**
+    - [`base_image_layer`](docs/base_images.md#base_image_layer) - Build a single flat layer from base image content descriptions
+    - [`linux_skeleton`](docs/base_images.md#linux_skeleton) - The empty directory skeleton of a Linux base image
+    - [`etc_passwd`](docs/base_images.md#etc_passwd) - `/etc/passwd`, `/etc/group`, `/etc/shadow` and home directories, from [`passwd_entry`](docs/base_images.md#passwd_entry) and [`group_entry`](docs/base_images.md#group_entry)
+    - [`etc_environment`](docs/base_images.md#etc_environment) - `/etc/environment`, the system-wide environment file read by PAM
+    - [`etc_hosts`](docs/base_images.md#etc_hosts) - `/etc/hosts`, the static hostname table
+    - [`etc_release`](docs/base_images.md#etc_release) - `/etc/os-release` (and optionally `/etc/lsb-release`)
+    - [`system_libraries`](docs/base_images.md#system_libraries) - The shared libraries of a Linux base image
+    - [`trust_store`](docs/base_images.md#trust_store) - A CA certificate trust store
   - **Push, Pull and Load Rules**
     - [`pull`](docs/pull.md#pull) - Repository rule for pulling base images
-    - [`images.pull`](docs/extensions.md#images) - Module extension for pulling base images (EXPERIMENTAL)
+    - [`images`](docs/extensions.md#images) - Module extension for pulling base images (EXPERIMENTAL)
+      - [`images.pull`](docs/extensions.md#images.pull) - Pull a base image
+      - [`images.referrers`](docs/extensions.md#images.referrers) - Attach referrers (signatures, SBOMs) to a manifest pulled by any module
+      - [`images.settings`](docs/extensions.md#images.settings) - Registry authentication, downloader and hub repository settings
     - [`image_push`](docs/push.md#image_push) - Push images to registries
+    - [`image_push_spec`](docs/push.md#image_push_spec) - Push configuration without a specific image, for use with `push_specs`
     - [`image_load`](docs/load.md#image_load) - Load images into container daemons
+    - [`image_load_spec`](docs/load.md#image_load_spec) - Load configuration without a specific image, for use with `load_specs`
     - [`multi_deploy`](docs/multi_deploy.md#multi_deploy) - Deploy multiple operations as unified command
     - [`signing_config`](docs/signing.md#signing_config) - Configure how `img deploy` signs pushed images
   - **Test Rules**
