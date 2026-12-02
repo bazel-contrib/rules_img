@@ -427,7 +427,7 @@
     "@@rules_bazel_integration_test+//:extensions.bzl%bazel_binaries": {
       "general": {
         "bzlTransitiveDigest": "XC9nqZ31LIbq8N7cEK+rYa2iXNQLcJ3cyGWw+zPZlc0=",
-        "usagesDigest": "OvJ/38PD/lcDPzoKP/SsjlL+4a0ykm2fLcBAl3Xkbow=",
+        "usagesDigest": "7jHfzfLAjUwBbnhLteiZ9Q+Zv/LKlDi8/M+U0OCm7lA=",
         "recordedInputs": [
           "REPO_MAPPING:rules_bazel_integration_test+,bazel_skylib bazel_skylib+",
           "REPO_MAPPING:rules_bazel_integration_test+,cgrindel_bazel_starlib cgrindel_bazel_starlib+"
