@@ -1,4 +1,5 @@
 load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
+load("//img/private:base64_test.bzl", "base64_test_suite")
 load("//img/private:blob_validation_test.bzl", "blob_validation_test_suite")
 load("//img/private:compression_tuning_test.bzl", "compression_tuning_test_suite")
 load("//img/private:download_blobs_test.bzl", "download_blobs_test_suite")
@@ -9,6 +10,8 @@ load("//img/private:push_at_build_time_test.bzl", "push_at_build_time_test_suite
 load("//img/private:tar_layer_materialize_blob_test.bzl", "tar_layer_materialize_blob_test_suite")
 
 compression_tuning_test_suite(name = "compression_tuning_test")
+
+base64_test_suite(name = "base64_test")
 
 blob_validation_test_suite(name = "blob_validation_test")
 
@@ -522,6 +525,19 @@ bzl_library(
     name = "file_metadata",
     srcs = ["file_metadata.bzl"],
     visibility = ["//img:__subpackages__"],
+)
+
+bzl_library(
+    name = "base64",
+    srcs = ["base64.bzl"],
+    visibility = ["//img:__subpackages__"],
+)
+
+bzl_library(
+    name = "linux_capabilities",
+    srcs = ["linux_capabilities.bzl"],
+    visibility = ["//img:__subpackages__"],
+    deps = [":base64"],
 )
 
 bzl_library(

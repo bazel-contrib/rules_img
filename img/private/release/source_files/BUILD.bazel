@@ -29,6 +29,7 @@ release_files = [
     "//img/private/supply_chain_tools/gather_metadata:all_files",
     "//img/pull:all_files",
     "//img/settings:all_files",
+    "//img/util:all_files",
 ]
 
 filegroup(

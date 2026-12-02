@@ -54,6 +54,7 @@ go_test(
         "fat32_test.go",
         "iso9660_test.go",
         "layer_test.go",
+        "metadata_test.go",
         "paramfile_test.go",
         "placement_test.go",
     ],

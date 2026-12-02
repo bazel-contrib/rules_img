@@ -1,0 +1,3 @@
+#mtree v2.0
+./usr/bin/server type=file size=10 mode=0755 uid=0 gid=0 sha256digest=a8076d3d28d21e02012b20eaf7dbf75409a6277134439025f282e368e3305abf time=1672531200 nlink=1 xattr.security.capability=AQAAAoAEAAAAAAAAAAAAAAAAAAA= xattr.user.default=eWVz xattr.user.team=aW5mcmE=
+./usr/bin/server-link type=link size=15 mode=0 uid=0 gid=0 time=1672531200 link=/usr/bin/server nlink=1
