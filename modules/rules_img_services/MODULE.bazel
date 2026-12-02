@@ -17,9 +17,9 @@ go_sdk.download(version = "1.27.4")  # Keep in sync with the root MODULE.bazel.
 
 register_toolchains("@rules_img_tool//toolchain:all")
 
-# Every published image gets a CycloneDX and an SPDX SBOM, pushed (and signed)
+# Every published image gets a CycloneDX SBOM, pushed (and signed)
 # along with it as OCI referrers.
-register_toolchains("@rules_img_sbom//toolchains:cyclonedx_and_spdx")
+register_toolchains("@rules_img_sbom//toolchains:cyclonedx")
 
 # rules_img_sbom and the signer plugins are overridden to their source here (see
 # .bazelrc), so they build their binaries from source; some of their Go
