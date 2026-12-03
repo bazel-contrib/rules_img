@@ -1,6 +1,7 @@
 load("@rules_img//img:signing.bzl", "signing_config")
 
-# Cosign signer: keyless by default; supply SIGSTORE_ID_TOKEN at deploy time.
+# Cosign signer: keyless by default; the OIDC token comes from the CI environment
+# (e.g. GitHub Actions) or $SIGSTORE_ID_TOKEN at deploy time.
 # Besides signing the image and its SBOMs, it attests each SBOM (an in-toto
 # attestation about the image, with the SBOM as its predicate).
 # You can also specify a signing key via $RULES_IMG_COSIGN_KEY.

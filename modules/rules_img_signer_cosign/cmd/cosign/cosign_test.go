@@ -485,27 +485,6 @@ func TestParseSigningAlgorithm(t *testing.T) {
 	}
 }
 
-func TestResolveIdentityToken(t *testing.T) {
-	t.Setenv("SIGSTORE_ID_TOKEN", "")
-	got, err := resolveIdentityToken("literal-token")
-	if err != nil || got != "literal-token" {
-		t.Fatalf("literal token = %q, %v; want literal-token", got, err)
-	}
-	tokenFile := filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(tokenFile, []byte("token-from-file\n"), 0o600); err != nil {
-		t.Fatalf("writing token file: %v", err)
-	}
-	got, err = resolveIdentityToken(tokenFile)
-	if err != nil || got != "token-from-file" {
-		t.Fatalf("token from file = %q, %v; want token-from-file", got, err)
-	}
-	t.Setenv("SIGSTORE_ID_TOKEN", "env-token")
-	got, err = resolveIdentityToken("")
-	if err != nil || got != "env-token" {
-		t.Fatalf("token from env = %q, %v; want env-token", got, err)
-	}
-}
-
 // makeCert creates a certificate signed by parent (or self-signed if parent is nil).
 func makeCert(t *testing.T, cn string, serial int64, isCA bool, parent *x509.Certificate, parentKey crypto.Signer) (*x509.Certificate, *ecdsa.PrivateKey) {
 	t.Helper()

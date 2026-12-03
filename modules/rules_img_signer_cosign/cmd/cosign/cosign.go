@@ -105,7 +105,9 @@ func (s *stringSliceFlag) Set(v string) error {
 func newSigner(args []string) (signerapi.OCIArtifactSigner, error) {
 	fs := flag.NewFlagSet(plugin.Subcommand, flag.ContinueOnError)
 	keyPath := fs.String("key", "", "Path to a PEM-encoded private key file (ECDSA, RSA, or ED25519), or a KMS URI (awskms://, gcpkms://, azurekms://, hashivault://) (or $RULES_IMG_COSIGN_KEY). Encrypted cosign/sigstore private keys are decrypted with $COSIGN_PASSWORD. If unset, sign keyless via Fulcio/OIDC.")
-	idToken := fs.String("identity-token", "", "identity token to use for certificate from fulcio. the token or a path to a file containing the token is accepted (or $SIGSTORE_ID_TOKEN).")
+	idToken := fs.String("identity-token", "", "identity token to use for certificate from fulcio. the token or a path to a file containing the token is accepted (or $SIGSTORE_ID_TOKEN). If unset, an ambient OIDC provider is used when one is available.")
+	oidcProviderName := fs.String("oidc-provider", "", "Specify the provider to get the OIDC token from (Optional). If unset, all options will be tried. Options include: ["+strings.Join(oidcProviderNames(), ", ")+"] (or $RULES_IMG_COSIGN_OIDC_PROVIDER).")
+	oidcDisableAmbient := fs.Bool("oidc-disable-ambient-providers", false, "Disable ambient OIDC providers. When true, ambient credentials will not be read (or $RULES_IMG_COSIGN_OIDC_DISABLE_AMBIENT_PROVIDERS).")
 	fulcioURL := fs.String("fulcio-url", defaultFulcioURL, "address of sigstore PKI server (or $SIGSTORE_FULCIO_URL). Used for keyless signing.")
 	rekorURL := fs.String("rekor-url", defaultRekorURL, "address of rekor transparency log server (or $SIGSTORE_REKOR_URL).")
 	tlogUpload := fs.Bool("tlog-upload", true, "whether to upload the signature to the Rekor transparency log (default true).")
@@ -163,12 +165,16 @@ func newSigner(args []string) (signerapi.OCIArtifactSigner, error) {
 		if err != nil {
 			return nil, fmt.Errorf("generating ephemeral key: %w", err)
 		}
-		token, err := resolveIdentityToken(*idToken)
+		oidcOpts, err := resolveOIDCOptions(*idToken, *oidcProviderName, *oidcDisableAmbient, setFlags)
+		if err != nil {
+			return nil, err
+		}
+		token, err := obtainIdentityToken(context.Background(), oidcOpts)
 		if err != nil {
 			return nil, err
 		}
 		if token == "" {
-			return nil, fmt.Errorf("keyless signing requires an OIDC token via --identity-token or $SIGSTORE_ID_TOKEN (or pass --key for key-based signing)")
+			return nil, fmt.Errorf("keyless signing requires an OIDC token via --identity-token, $SIGSTORE_ID_TOKEN, or an ambient OIDC provider (%s) (or pass --key for key-based signing)", strings.Join(oidcProviderNames(), ", "))
 		}
 		fulcio := *fulcioURL
 		if !setFlags["fulcio-url"] {
@@ -339,23 +345,6 @@ func creationTimestamp() (string, error) {
 		return time.Unix(secs, 0).UTC().Format(time.RFC3339), nil
 	}
 	return time.Now().UTC().Format(time.RFC3339), nil
-}
-
-// resolveIdentityToken returns the OIDC token from the flag or $SIGSTORE_ID_TOKEN.
-// Like cosign, the value may be the token itself or a path to a file holding it.
-func resolveIdentityToken(flagValue string) (string, error) {
-	tok := envOr(flagValue, "SIGSTORE_ID_TOKEN")
-	if tok == "" {
-		return "", nil
-	}
-	if info, err := os.Stat(tok); err == nil && !info.IsDir() {
-		data, err := os.ReadFile(tok)
-		if err != nil {
-			return "", fmt.Errorf("reading identity token file %q: %w", tok, err)
-		}
-		return strings.TrimSpace(string(data)), nil
-	}
-	return strings.TrimSpace(tok), nil
 }
 
 func envOr(flagValue, envName string) string {

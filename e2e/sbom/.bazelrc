@@ -6,8 +6,9 @@ try-import %workspace%/.bazelrc.user
 # integration test runner generates a short-lived key and signs offline against
 # a local registry (the //signer:cosign_key config sets --tlog-upload=false so
 # cosign never contacts Fulcio/Rekor). For keyless Sigstore signing against a
-# real registry, point sign_setting at //signer:cosign_keyless and supply
-# SIGSTORE_ID_TOKEN instead.
+# real registry, point sign_setting at //signer:cosign_keyless instead; the
+# OIDC token comes from the CI environment (e.g. GitHub Actions with
+# `id-token: write`) or $SIGSTORE_ID_TOKEN.
 # Usage: bazel run //:push --config=cosign
 build:cosign --@rules_img//img/settings:sign=enabled
 build:cosign --@rules_img//img/settings:sign_setting=//signer:cosign_key
