@@ -39,19 +39,21 @@ source-built `go_binary` when the module comes from a checkout of the rules_img
 repository. The `args` list holds the plugin flags documented below; `img deploy`
 invokes the plugin as `<tool> sign-oci-artifact <args...>` and passes the ambient
 process environment through to it (so `$COSIGN_PASSWORD`, `$SIGSTORE_ID_TOKEN`,
-`$SIGSTORE_*`, etc. reach the plugin).
+`$SIGSTORE_*`, the CI's ambient OIDC credentials, etc. reach the plugin).
 
 ### Common configurations
 
-Keyless (ephemeral key certified by Fulcio, logged in Rekor) — the default. The
-OIDC token is supplied at deploy time via `$SIGSTORE_ID_TOKEN` (e.g. minted by
-CI) rather than an interactive browser flow:
+Keyless (ephemeral key certified by Fulcio, logged in Rekor) — the default. Like
+`cosign sign`, the plugin fetches the OIDC token at deploy time from the CI
+environment ([ambient credentials](#ambient-oidc-credentials): GitHub Actions,
+Google Cloud, or a token file), or takes one from `$SIGSTORE_ID_TOKEN`. It never
+runs an interactive browser flow:
 
 ```python
 signing_config(
     name = "keyless",
     tool = "@rules_img_signer_cosign",
-    # $SIGSTORE_ID_TOKEN is read from the environment at deploy time.
+    # The OIDC token is obtained from the environment at deploy time.
 )
 ```
 
@@ -86,19 +88,27 @@ signing_config(
 ### Signing a release
 
 With a `signing_config` referencing this plugin, enable signing on the push at
-deploy time. For the keyless flow, supply an OIDC identity token first — in CI
-you fetch one from the platform's OIDC provider, and the plugin reads it from
-`--identity-token` or `$SIGSTORE_ID_TOKEN`:
+deploy time. In GitHub Actions, the keyless flow only needs the job to be allowed
+to request an OIDC token. The plugin fetches it itself, so no token has to be
+exported:
 
-```bash
-# e.g. in GitHub Actions with `id-token: write` permission
-export SIGSTORE_ID_TOKEN="$(curl -sSL -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-  "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sigstore" | jq -r .value)"
-
-bazel run //path/to:push \
-  --@rules_img//img/settings:sign=enabled \
-  --@rules_img//img/settings:sign_setting=//path/to:keyless
+```yaml
+jobs:
+  release:
+    permissions:
+      id-token: write   # lets the plugin request a Sigstore OIDC token
+      contents: read
+    steps:
+      # ...
+      - run: |
+          bazel run //path/to:push \
+            --@rules_img//img/settings:sign=enabled \
+            --@rules_img//img/settings:sign_setting=//path/to:keyless
 ```
+
+Elsewhere, pass a token explicitly via `$SIGSTORE_ID_TOKEN` (or
+`--identity-token`), or rely on another [ambient
+provider](#ambient-oidc-credentials).
 
 ### Verifying
 
@@ -134,7 +144,9 @@ subject descriptor.
 
 ```
 cosign sign-oci-artifact [keyless]
-    [--identity-token TOKEN|FILE] [--fulcio-url URL] [--signing-algorithm ALG]
+    [--identity-token TOKEN|FILE]
+    [--oidc-provider NAME | --oidc-disable-ambient-providers]
+    [--fulcio-url URL] [--signing-algorithm ALG]
     [--rekor-url URL] [--tlog-upload[=true|false]]
     [--timestamp-server-url URL]
     [-a KEY=VALUE ...]
@@ -157,9 +169,10 @@ Two signing modes are selected by the presence of `--key`:
 
 - **Keyless (default).** An ephemeral key is generated, certified by Fulcio using
   an OIDC identity token, and the signature is (by default) uploaded to the Rekor
-  transparency log. The bundle embeds the Fulcio certificate. Requires an OIDC
-  token via `--identity-token` or `$SIGSTORE_ID_TOKEN`; the plugin does **not**
-  run an interactive OAuth/device flow.
+  transparency log. The bundle embeds the Fulcio certificate. The OIDC token
+  comes from `--identity-token`, `$SIGSTORE_ID_TOKEN`, or an ambient provider
+  (see [Ambient OIDC credentials](#ambient-oidc-credentials)); the plugin does
+  **not** run an interactive OAuth/device flow.
 - **Key-based (`--key`).** Signs with a local private key or a cloud KMS key.
   Encrypted cosign keys (`ENCRYPTED SIGSTORE PRIVATE KEY`, as produced by
   `cosign generate-key-pair`) are decrypted with `$COSIGN_PASSWORD`. A KMS URI
@@ -206,6 +219,17 @@ cosign verify-attestation --new-bundle-format --type https://cyclonedx.org/bom \
 --identity-token string
         identity token to use for certificate from fulcio. the token or a
         path to a file containing the token is accepted (or $SIGSTORE_ID_TOKEN).
+        If unset, an ambient OIDC provider is used when one is available.
+
+--oidc-provider string
+        Specify the provider to get the OIDC token from (Optional). If unset,
+        all options will be tried. Options include: [github-actions, envvar,
+        filesystem, google-workload-identity, google-impersonate] (or
+        $RULES_IMG_COSIGN_OIDC_PROVIDER).
+
+--oidc-disable-ambient-providers
+        Disable ambient OIDC providers. When true, ambient credentials will
+        not be read (or $RULES_IMG_COSIGN_OIDC_DISABLE_AMBIENT_PROVIDERS).
 
 --fulcio-url string
         address of sigstore PKI server (or $SIGSTORE_FULCIO_URL). Used for
@@ -255,8 +279,22 @@ cosign verify-attestation --new-bundle-format --type https://cyclonedx.org/bom \
 
 ```
 SIGSTORE_ID_TOKEN
-        OIDC token used to authenticate to Fulcio. Fallback for
-        --identity-token.
+        OIDC token (or a path to a file containing one) used to authenticate
+        to Fulcio. Fallback for --identity-token.
+
+ACTIONS_ID_TOKEN_REQUEST_URL, ACTIONS_ID_TOKEN_REQUEST_TOKEN
+        Set by GitHub Actions for jobs with `permissions: id-token: write`;
+        used by the github-actions ambient provider.
+
+GOOGLE_SERVICE_ACCOUNT_NAME
+        Service account to impersonate with the google-impersonate ambient
+        provider.
+
+RULES_IMG_COSIGN_OIDC_PROVIDER
+        Fallback for --oidc-provider.
+
+RULES_IMG_COSIGN_OIDC_DISABLE_AMBIENT_PROVIDERS
+        Fallback for --oidc-disable-ambient-providers (true/false).
 
 RULES_IMG_COSIGN_KEY
         Signing key reference (PEM file path or KMS URI). Fallback for --key.
@@ -293,11 +331,17 @@ parsing, key loading, or signing fails.
 
 ### EXAMPLES
 
-Keyless with a CI-minted token:
+Keyless in GitHub Actions (job has `permissions: id-token: write`):
+
+```
+img deploy ... # signing_config passes no extra args; the token is fetched
+```
+
+Keyless with a token minted some other way:
 
 ```
 SIGSTORE_ID_TOKEN=$(mint-oidc-token) \
-  img deploy ... # signing_config passes no extra args
+  img deploy ...
 ```
 
 Offline key-based signing, reproducible:
@@ -324,6 +368,36 @@ Cloud KMS key (credentials come from the provider's standard environment):
 args = ["--key=awskms:///alias/my-signing-key"]
 # or gcpkms://projects/P/locations/L/keyRings/R/cryptoKeys/K/cryptoKeyVersions/V
 ```
+
+### AMBIENT OIDC CREDENTIALS
+
+For keyless signing, the identity token is resolved in this order:
+
+1. `--identity-token` (a token, or a path to a file containing one).
+2. The provider named by `--oidc-provider`, if set, and nothing else.
+3. `$SIGSTORE_ID_TOKEN` (a token, or a path to a file containing one).
+4. Unless `--oidc-disable-ambient-providers` is set, each available ambient
+   provider in the order below. If a provider fails, the next is tried.
+
+| provider | used when | token source |
+|---|---|---|
+| `github-actions` | `$ACTIONS_ID_TOKEN_REQUEST_URL` and `$ACTIONS_ID_TOKEN_REQUEST_TOKEN` are set (GitHub Actions job with `permissions: id-token: write`) | The Actions OIDC token endpoint, `audience=sigstore`. Retries transient failures. |
+| `envvar` | `$SIGSTORE_ID_TOKEN` is set | The variable. Only useful with `--oidc-provider=envvar`; step 3 covers it otherwise. |
+| `filesystem` | `/var/run/sigstore/cosign/oidc-token` exists (e.g. a projected Kubernetes service account token) | The file. |
+| `google-workload-identity` | Running on Google Cloud (GCE, GKE, Cloud Run; detected via the metadata server) | An ID token for the attached service account, from Application Default Credentials. |
+| `google-impersonate` | `$GOOGLE_SERVICE_ACCOUNT_NAME` is set | An ID token for that service account, obtained by impersonating it with Application Default Credentials (requires `roles/iam.serviceAccountOpenIdTokenCreator`). |
+
+The provider names and the order (GitHub first, so a self-hosted GitHub runner on
+Google Cloud uses its GitHub identity) are those of `cosign sign`. Unlike cosign,
+an explicit `$SIGSTORE_ID_TOKEN` takes precedence over automatically detected
+ambient providers. As in cosign, it doesn't take precedence over a provider named
+with `--oidc-provider` (or `$RULES_IMG_COSIGN_OIDC_PROVIDER`). The
+token is fetched when the plugin runs, so it can't expire during a long build the
+way a token exported before `bazel run` can.
+
+Off Google Cloud, detecting `google-workload-identity` probes the metadata
+server, which can add up to ~2s when no other provider is available. Pass
+`--oidc-provider` or `--oidc-disable-ambient-providers` to skip detection.
 
 ### NOTES
 
@@ -374,7 +448,8 @@ Deliberately **not** supported, with the reason:
 |---|---|
 | `--upload`, `--output-*`, `--bundle`, `--registry-*`, `--allow-*-registry`, `--k8s-keychain`, `--registry-referrers-mode` | The plugin never contacts a registry. `img deploy` owns all registry I/O, auth, and referrers writing — the bundle is simply this plugin's stdout. |
 | `--recursive` / `-r` | Multi-arch fan-out is decided by `img deploy`, which invokes the signer once per subject descriptor. |
-| `--oidc-issuer`, `--oidc-client-id`, `--oidc-client-secret-file`, `--oidc-redirect-url`, `--oidc-provider`, `--fulcio-auth-flow` | The plugin runs headless; it cannot open a browser or run a device flow. Supply a pre-minted token via `--identity-token`/`$SIGSTORE_ID_TOKEN` (equivalent to cosign's `token` flow). Ambient token minting would pull in the entire GitHub/GitLab/SPIFFE dependency surface. |
+| `--oidc-issuer`, `--oidc-client-id`, `--oidc-client-secret-file`, `--oidc-redirect-url`, `--fulcio-auth-flow` | The plugin runs headless; it cannot open a browser or run a device flow. Use an [ambient provider](#ambient-oidc-credentials) or supply a token via `--identity-token`/`$SIGSTORE_ID_TOKEN` (equivalent to cosign's `token` flow). |
+| `spiffe` and `buildkite-agent` ambient OIDC providers | Each needs a large client library (go-spiffe, the Buildkite agent API). Mint the token yourself and pass it via `$SIGSTORE_ID_TOKEN`. |
 | `--sk`, `--slot` (hardware/PIV/PKCS#11) | sigstore-go has no PIV/PKCS#11 support; it needs cgo (hostile to hermetic Go builds) and a physically-present token + PIN, which a non-interactive `img deploy` subprocess cannot provide. |
 | `k8s://` references in `--key` | Reading a key from a Kubernetes secret needs a Kubernetes client and cluster credentials; use a KMS URI or a file instead. |
 | `--signing-config`, `--use-signing-config`, `--trusted-root`, `TUF_*` | Service URLs and trust roots are configured explicitly via `--fulcio-url`/`--rekor-url` instead of a TUF client, avoiding that dependency/network surface. |

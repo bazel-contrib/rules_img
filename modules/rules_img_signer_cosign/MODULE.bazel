@@ -52,6 +52,8 @@ use_repo(
     "com_github_sigstore_sigstore_pkg_signature_kms_azure",
     "com_github_sigstore_sigstore_pkg_signature_kms_gcp",
     "com_github_sigstore_sigstore_pkg_signature_kms_hashivault",
+    "com_google_cloud_go_compute_metadata",
+    "org_golang_google_api",
     "org_golang_google_protobuf",
 )
 

@@ -2,7 +2,10 @@ load("@rules_go//go:def.bzl", "go_binary", "go_library", "go_test")
 
 go_library(
     name = "cosign_lib",
-    srcs = ["cosign.go"],
+    srcs = [
+        "cosign.go",
+        "oidc.go",
+    ],
     importpath = "github.com/bazel-contrib/rules_img_signer_cosign/cmd/cosign",
     visibility = ["//visibility:private"],
     deps = [
@@ -18,6 +21,9 @@ go_library(
         "@com_github_sigstore_sigstore_pkg_signature_kms_azure//:azure",
         "@com_github_sigstore_sigstore_pkg_signature_kms_gcp//:gcp",
         "@com_github_sigstore_sigstore_pkg_signature_kms_hashivault//:hashivault",
+        "@com_google_cloud_go_compute_metadata//:metadata",
+        "@org_golang_google_api//idtoken",
+        "@org_golang_google_api//impersonate",
         "@org_golang_google_protobuf//encoding/protojson",
     ],
 )
@@ -31,7 +37,10 @@ go_binary(
 
 go_test(
     name = "cosign_test",
-    srcs = ["cosign_test.go"],
+    srcs = [
+        "cosign_test.go",
+        "oidc_test.go",
+    ],
     embed = [":cosign_lib"],
     deps = [
         "@com_github_google_go_containerregistry//pkg/v1:pkg",

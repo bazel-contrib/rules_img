@@ -73,11 +73,8 @@ jobs:
       env:
         TAGS: ${{ steps.version.outputs.tags }}
       run: |
-        OIDC_TOKEN_JSON="$(curl -sSf \
-          -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
-          "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sigstore")"
-        SIGSTORE_ID_TOKEN="$(jq -er .value <<<"${OIDC_TOKEN_JSON}")"
-        export SIGSTORE_ID_TOKEN
+        # The cosign signer fetches its Sigstore OIDC token from GitHub Actions
+        # itself (this job has `id-token: write`).
         # shellcheck disable=SC2086
         bazelisk run --config=cosign --stamp //:push -- ${TAGS}
 
