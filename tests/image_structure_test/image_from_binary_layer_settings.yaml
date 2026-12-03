@@ -1,0 +1,18 @@
+schemaVersion: "2.0.0"
+
+metadataTest:
+  entrypoint: ["/opt/launcher"]
+  workdir: /opt/launcher.runfiles/_main
+
+fileExistenceTests:
+  - name: binary owned by the forwarded default_metadata
+    path: /opt/launcher
+    shouldExist: true
+    uid: 2000
+    gid: 2000
+  # runfiles_sharing_mode = "private" keeps the runfiles next to the binary.
+  - name: private runfiles next to the binary
+    path: /opt/launcher.runfiles/_main/tests/image_structure_test/hello.txt
+    shouldExist: true
+    uid: 2000
+    gid: 2000

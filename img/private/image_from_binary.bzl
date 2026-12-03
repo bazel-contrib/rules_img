@@ -2,14 +2,77 @@
 
 load("@bazel_features//:features.bzl", "bazel_features")
 load("//img/private:index.bzl", "image_index")
-load("//img/private:layer_from_binary.bzl", "layer_from_binary")
+load("//img/private:layer_from_binary.bzl", "layer_from_binary", "layer_from_binary_layout_attrs")
 load("//img/private:manifest.bzl", "image_manifest")
+load("//img/private/common:layer_attrs.bzl", "layer_attrs")
+
+# Layer settings forwarded to the layer_from_binary target under the same name.
+_FORWARDED_LAYER_ATTR_NAMES = [
+    "compress",
+    "format",
+    "format_config",
+    "estargz",
+    "zstd_chunked",
+    "create_parent_directories",
+    "tree_artifact_handling",
+    "extra_default_outputs",
+]
+
+# Layer settings whose name clashes with an image_manifest attribute. They are
+# exposed with a "layer_" prefix and forwarded without it.
+_RENAMED_LAYER_ATTRS = {
+    "layer_annotations": "annotations",
+    "layer_annotations_file": "annotations_file",
+    "layer_media_type": "media_type",
+}
+
+def _forwarded_layer_attrs():
+    attrs = {name: layer_attrs.common[name] for name in _FORWARDED_LAYER_ATTR_NAMES}
+    attrs.update(layer_from_binary_layout_attrs)
+    attrs.update({
+        "layer_annotations": attr.string_dict(
+            doc = """\
+Annotations to add to the binary layer's descriptor, as key-value pairs.
+Forwarded to the `annotations` attribute of the `<name>.layer` target.
+The `annotations` attribute of this macro sets manifest annotations instead.
+""",
+        ),
+        "layer_annotations_file": attr.label(
+            allow_single_file = True,
+            doc = """\
+File containing annotations for the binary layer's descriptor.
+Forwarded to the `annotations_file` attribute of the `<name>.layer` target; see
+layer_from_binary for the accepted formats.
+The `annotations_file` attribute of this macro sets manifest annotations instead.
+""",
+        ),
+        "layer_media_type": attr.string(
+            doc = """\
+Override the media type of the binary layer(s). By default, the media type is derived from
+the layer format and compression. Forwarded to the `media_type` attribute of the
+`<name>.layer` target.
+""",
+        ),
+    })
+    return attrs
+
+def _pop_layer_kwargs(kwargs):
+    """Removes the layer settings from kwargs and returns them keyed by their layer_from_binary name."""
+    layer_kwargs = {}
+    for name in _FORWARDED_LAYER_ATTR_NAMES + layer_from_binary_layout_attrs.keys():
+        if name in kwargs:
+            layer_kwargs[name] = kwargs.pop(name)
+    for macro_name, layer_name in _RENAMED_LAYER_ATTRS.items():
+        if macro_name in kwargs:
+            layer_kwargs[layer_name] = kwargs.pop(macro_name)
+    return layer_kwargs
 
 def _image_from_binary_impl(name, binary, path, include_runfiles, infer_working_dir, layer_budget, layers, kind, platforms, visibility, tags, **kwargs):
     tags = (tags or [])
     intermediate_tags = [] + tags
     if "manual" not in intermediate_tags:
         intermediate_tags.append("manual")
+    layer_kwargs = _pop_layer_kwargs(kwargs)
     layer_from_binary(
         name = name + ".layer",
         binary = binary,
@@ -19,6 +82,7 @@ def _image_from_binary_impl(name, binary, path, include_runfiles, infer_working_
         layer_budget = layer_budget,
         visibility = visibility,
         tags = intermediate_tags,
+        **layer_kwargs
     )
     layers = layers + [name + ".layer"]
     root_kind = "manifest" if kind == "manifest" or (kind == "auto" and len(platforms) < 2) else "index"
@@ -97,6 +161,11 @@ binaries produce a single layer.
 All image_manifest attributes (base, env, labels, annotations, etc.) are inherited and
 forwarded to the underlying image_manifest. The binary layer is always appended as the
 last layer, after any layers specified in the `layers` attribute.
+
+Layer settings such as `compress`, `format`, `estargz`, `zstd_chunked`, `default_metadata`
+and the runfiles layout attributes are forwarded to the underlying layer_from_binary.
+Layer settings whose name clashes with an image_manifest attribute are prefixed with
+`layer_` (`layer_annotations`, `layer_annotations_file`, `layer_media_type`).
 
 Example:
 
@@ -223,5 +292,5 @@ If more than one platform is provided, an image_index is automatically created.
             configurable = False,
         ),
         "platform": None,
-    },
+    } | _forwarded_layer_attrs(),
 ) if bazel_features.globals.macro != None else _image_from_binary_legacy

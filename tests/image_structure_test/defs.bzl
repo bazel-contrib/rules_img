@@ -1,5 +1,6 @@
 """Test helpers for image_structure_test."""
 
+load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
 load("@rules_img//img:providers.bzl", "ImageManifestInfo")
 
 def _mtree_config_output_groups_impl(ctx):
@@ -43,4 +44,25 @@ simple_binary = rule(
 
 Used to exercise the ImageLayerConfigInfo the layer contributes to an image's
 config; the executable is never run.""",
+)
+
+def _layer_media_types_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    image = analysistest.target_under_test(env)
+    asserts.equals(
+        env,
+        ctx.attr.expected,
+        [layer.media_type for layer in image[ImageManifestInfo].layers],
+        "layer media types",
+    )
+    return analysistest.end(env)
+
+layer_media_types_test = analysistest.make(
+    _layer_media_types_test_impl,
+    attrs = {
+        "expected": attr.string_list(mandatory = True),
+    },
+    doc = """Checks the media types of an image's layers, in order.
+
+The image under test is passed as `target_under_test`.""",
 )
