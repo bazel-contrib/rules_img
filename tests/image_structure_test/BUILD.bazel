@@ -2,12 +2,12 @@ load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@rules_img//img:convert.bzl", "image_flatten", "image_index_from_archive", "image_index_from_oci_layout", "image_manifest_from_archive", "image_manifest_from_oci_layout")
-load("@rules_img//img:image.bzl", "image_index", "image_manifest", "image_optimize")
+load("@rules_img//img:image.bzl", "image_from_binary", "image_index", "image_manifest", "image_optimize")
 load("@rules_img//img:layer.bzl", "file_metadata", "image_layer", "layer_from_binary")
 load("@rules_img//img:load.bzl", "image_load")
 load("@rules_img//img:media_types.bzl", "GZIP_LAYER", "ZSTD_LAYER")
 load("@rules_img//img:test.bzl", "image_structure_test")
-load(":defs.bzl", "mtree_config_output_groups", "simple_binary")
+load(":defs.bzl", "layer_media_types_test", "mtree_config_output_groups", "simple_binary")
 
 # gazelle:exclude_from_release
 
@@ -545,9 +545,45 @@ image_structure_test(
     image = ":launcher_explicit_workdir",
 )
 
+# image_from_binary forwards layer settings to its layer_from_binary target.
+image_from_binary(
+    name = "launcher_image_layer_settings",
+    base = ":hello",
+    binary = ":launcher",
+    compress = "zstd",
+    default_metadata = file_metadata(
+        gid = 2000,
+        uid = 2000,
+    ),
+    layer_annotations = {"org.example.layer": "launcher"},
+    path = "/opt/launcher",
+    runfiles_sharing_mode = "private",
+)
+
+image_structure_test(
+    name = "launcher_image_layer_settings_test",
+    size = "small",
+    configs = ["image_from_binary_layer_settings.yaml"],
+    image = ":launcher_image_layer_settings",
+)
+
+layer_media_types_test(
+    name = "launcher_image_layer_settings_media_types_test",
+    size = "small",
+    expected = [
+        GZIP_LAYER,
+        GZIP_LAYER,
+        ZSTD_LAYER,
+    ],
+    target_under_test = ":launcher_image_layer_settings",
+)
+
 bzl_library(
     name = "defs",
     srcs = ["defs.bzl"],
     visibility = ["//visibility:public"],
-    deps = ["@rules_img//img:providers"],
+    deps = [
+        "@bazel_skylib//lib:unittest",
+        "@rules_img//img:providers",
+    ],
 )

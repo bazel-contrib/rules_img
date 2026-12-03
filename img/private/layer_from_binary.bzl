@@ -591,6 +591,55 @@ def _layer_from_binary_impl(ctx):
         ),
     ]
 
+# Attributes that control the layout of the binary layer. They are reused by
+# image_from_binary, which forwards them to its layer_from_binary target.
+layer_from_binary_layout_attrs = {
+    "runfiles_path": attr.string(
+        mandatory = False,
+        doc = """\
+Optional path of the runfiles directory of the binary inside the image.
+If unset, this defaults to the path of the binary with a .runfiles suffix (e.g., "_main/cmd/server/server_/server.runfiles").
+Note: depending on the runfiles_sharing_mode, this may be a symlink to a shared runfiles directory.
+""",
+    ),
+    "runfiles_shared_path": attr.string(
+        mandatory = False,
+        doc = """\
+Optional path of the shared runfiles directory inside the image.
+This is only used when runfiles sharing is enabled and has a global default.
+""",
+    ),
+    "runfiles_sharing_mode": attr.string(
+        mandatory = False,
+        doc = """\
+How to process runfiles.
+Runfiles can either be placed next to the executable (in a directory with a .runfiles suffix, the runfiles_path attribute),
+or placed in a shared runfiles path. When sharing runfiles, there will be symlink added: {runfiles_path} -> {runfiles_shared_path}.
+
+Possible settings:
+
+* `"auto"`: Share runfiles based on the global default and based on the presence of `RunfilesGroupInfo`.
+    Globally, runfiles sharing can be set to `"shared"`, `"private"`, or `"auto"`, where auto shares runfiles if `RunfilesGroupInfo` is provided.
+* `"shared"`: Always share runfiles.
+* `"private"`: Never share runfiles
+""",
+        default = "auto",
+        values = ["auto", "shared", "private"],
+    ),
+    "default_metadata": attr.string(
+        default = "",
+        doc = """JSON-encoded default metadata to apply to all files in the layers.
+Can include fields like mode, uid, gid, uname, gname, mtime, pax_records, and pax_records_base64.
+Applies to regular files (including tree contents) and symlinks. Generated
+directories inherit only mtime, retaining their default mode and ownership.
+Symlinks skip its `SCHILY.xattr.user.*` PAX records, because Linux only allows
+`user.*` xattrs on regular files and directories; per-file metadata is applied as written.
+
+Accepts the same value as image_layer's attribute of the same name, so
+img/layer.bzl's file_metadata() builds it.""",
+    ),
+}
+
 layer_from_binary = rule(
     implementation = _layer_from_binary_impl,
     doc = """Creates a container image layer from a *_binary target.
@@ -688,50 +737,6 @@ If the path ends with a slash ("/"), the basename of the binary will be automati
 If unset, this defaults to the rlocationpath of the binary (e.g., "_main/cmd/server/server_/server").
 """,
         ),
-        "runfiles_path": attr.string(
-            mandatory = False,
-            doc = """\
-Optional path of the runfiles directory of the binary inside the image.
-If unset, this defaults to the path of the binary with a .runfiles suffix (e.g., "_main/cmd/server/server_/server.runfiles").
-Note: depending on the runfiles_sharing_mode, this may be a symlink to a shared runfiles directory.
-""",
-        ),
-        "runfiles_shared_path": attr.string(
-            mandatory = False,
-            doc = """\
-Optional path of the shared runfiles directory inside the image.
-This is only used when runfiles sharing is enabled and has a global default.
-""",
-        ),
-        "runfiles_sharing_mode": attr.string(
-            mandatory = False,
-            doc = """\
-How to process runfiles.
-Runfiles can either be placed next to the executable (in a directory with a .runfiles suffix, the runfiles_path attribute),
-or placed in a shared runfiles path. When sharing runfiles, there will be symlink added: {runfiles_path} -> {runfiles_shared_path}.
-
-Possible settings:
-
-* `"auto"`: Share runfiles based on the global default and based on the presence of `RunfilesGroupInfo`.
-    Globally, runfiles sharing can be set to `"shared"`, `"private"`, or `"auto"`, where auto shares runfiles if `RunfilesGroupInfo` is provided.
-* `"shared"`: Always share runfiles.
-* `"private"`: Never share runfiles
-""",
-            default = "auto",
-            values = ["auto", "shared", "private"],
-        ),
-        "default_metadata": attr.string(
-            default = "",
-            doc = """JSON-encoded default metadata to apply to all files in the layers.
-Can include fields like mode, uid, gid, uname, gname, mtime, pax_records, and pax_records_base64.
-Applies to regular files (including tree contents) and symlinks. Generated
-directories inherit only mtime, retaining their default mode and ownership.
-Symlinks skip its `SCHILY.xattr.user.*` PAX records, because Linux only allows
-`user.*` xattrs on regular files and directories; per-file metadata is applied as written.
-
-Accepts the same value as image_layer's attribute of the same name, so
-img/layer.bzl's file_metadata() builds it.""",
-        ),
         "infer_working_dir": attr.bool(
             default = True,
             doc = """\
@@ -771,7 +776,7 @@ be reduced far enough still produces more layers than the budget.
 an executable_group absorbs it).
 """,
         ),
-    } | layer_attrs.common,
+    } | layer_from_binary_layout_attrs | layer_attrs.common,
     toolchains = TOOLCHAINS,
     provides = [LayersInfo],
 )
