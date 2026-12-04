@@ -124,7 +124,7 @@ SIGNER_REQUIRED_FILES = [
 version(
     name = "signer_cosign_version",
     tags = ["manual"],
-    version = "0.0.2",
+    version = "0.0.3",
 )
 
 version(

@@ -1,6 +1,6 @@
 module(
     name = "rules_img_signer_cosign",
-    version = "0.0.2",
+    version = "0.0.3",
 )
 
 bazel_dep(name = "bazel_skylib", version = "1.9.2")
