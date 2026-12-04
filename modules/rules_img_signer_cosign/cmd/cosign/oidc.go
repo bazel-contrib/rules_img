@@ -12,6 +12,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -401,4 +402,54 @@ func googleImpersonateToken(ctx context.Context, audience string) (string, error
 		return "", errors.New("$GOOGLE_SERVICE_ACCOUNT_NAME is not set")
 	}
 	return googleImpersonatedIDToken(ctx, target, audience)
+}
+
+// checkTokenExpiry fails if token is a JWT whose "exp" claim is not after now.
+// Fulcio rejects an expired token with only a generic "There was an error
+// processing the identity token", so this names the actual problem first. A
+// typical cause is a short-lived CI token (e.g. GitHub Actions') minted into
+// $SIGSTORE_ID_TOKEN before a build that ran longer than the token's lifetime.
+//
+// The claims are decoded without verifying the signature: this is only a
+// diagnostic, Fulcio still verifies the token. Tokens that aren't JWTs or carry
+// no "exp" are left for Fulcio to judge.
+func checkTokenExpiry(token string, now time.Time) error {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return nil
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(parts[1], "="))
+	if err != nil {
+		return nil
+	}
+	var claims struct {
+		Issuer   string      `json:"iss"`
+		IssuedAt json.Number `json:"iat"`
+		Expiry   json.Number `json:"exp"`
+	}
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		return nil
+	}
+	exp, err := claims.Expiry.Float64()
+	if err != nil {
+		return nil
+	}
+	expiry := time.Unix(int64(exp), 0)
+	if now.Before(expiry) {
+		return nil
+	}
+	var b strings.Builder
+	b.WriteString("the OIDC identity token")
+	if claims.Issuer != "" {
+		fmt.Fprintf(&b, " from %s", claims.Issuer)
+	}
+	fmt.Fprintf(&b, " expired at %s (%s ago)", expiry.UTC().Format(time.RFC3339), now.Sub(expiry).Truncate(time.Second))
+	if iat, err := claims.IssuedAt.Float64(); err == nil && iat > 0 && iat < exp {
+		fmt.Fprintf(&b, "; it was only valid for %s after being issued", expiry.Sub(time.Unix(int64(iat), 0)))
+	}
+	b.WriteString(". Obtain the token right before signing rather than before the build")
+	if githubActionsEnabled(context.Background()) {
+		b.WriteString(", or leave --identity-token and $SIGSTORE_ID_TOKEN unset so the github-actions provider fetches a fresh one at signing time")
+	}
+	return errors.New(b.String())
 }

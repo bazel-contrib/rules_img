@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"io"
 	"net/http"
@@ -361,5 +362,68 @@ func TestHTTP1Client(t *testing.T) {
 	custom := &http.Client{Transport: roundTripFunc(nil)}
 	if http1Client(custom) != custom {
 		t.Fatal("custom RoundTripper should be left alone")
+	}
+}
+
+// testJWT returns an unsigned JWT-shaped token carrying claims.
+func testJWT(claims string) string {
+	enc := base64.RawURLEncoding.EncodeToString
+	return enc([]byte(`{"alg":"RS256"}`)) + "." + enc([]byte(claims)) + ".c2ln"
+}
+
+func TestCheckTokenExpiry(t *testing.T) {
+	hermeticOIDC(t)
+	now := time.Unix(1700000400, 0)
+	for _, tc := range []struct {
+		name, token, wantErr string
+	}{
+		{name: "valid", token: testJWT(`{"iat":1700000300,"exp":1700000600}`)},
+		{
+			name:    "expired",
+			token:   testJWT(`{"iss":"https://token.actions.githubusercontent.com","iat":1700000000,"exp":1700000300}`),
+			wantErr: "the OIDC identity token from https://token.actions.githubusercontent.com expired at 2023-11-14T22:18:20Z (1m40s ago); it was only valid for 5m0s after being issued",
+		},
+		{name: "expires exactly now", token: testJWT(`{"exp":1700000400}`), wantErr: "expired at"},
+		{name: "no exp", token: testJWT(`{"iss":"x"}`)},
+		{name: "not a JWT", token: "opaque-token"},
+		{name: "bad payload", token: "a.!!!.c"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := checkTokenExpiry(tc.token, now)
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("err = %v, want it to contain %q", err, tc.wantErr)
+			}
+			if strings.Contains(err.Error(), "github-actions provider") {
+				t.Errorf("err = %v: suggests the github-actions provider outside GitHub Actions", err)
+			}
+		})
+	}
+}
+
+func TestCheckTokenExpirySuggestsGitHubActionsProvider(t *testing.T) {
+	hermeticOIDC(t)
+	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_URL", "https://example.invalid/token")
+	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "request-token")
+	err := checkTokenExpiry(testJWT(`{"exp":1}`), time.Unix(2, 0))
+	if err == nil || !strings.Contains(err.Error(), "github-actions provider fetches a fresh one") {
+		t.Fatalf("err = %v, want the github-actions hint", err)
+	}
+}
+
+// TestKeylessExpiredTokenFails checks that both the sign and attest entry
+// points (which share newSigner) refuse an expired token before contacting
+// Fulcio.
+func TestKeylessExpiredTokenFails(t *testing.T) {
+	hermeticOIDC(t)
+	t.Setenv("SIGSTORE_ID_TOKEN", testJWT(`{"iat":1,"exp":301}`))
+	_, err := newSigner(nil)
+	if err == nil || !strings.Contains(err.Error(), "the OIDC identity token expired at 1970-01-01T00:05:01Z") {
+		t.Fatalf("err = %v, want the expired-token error", err)
 	}
 }

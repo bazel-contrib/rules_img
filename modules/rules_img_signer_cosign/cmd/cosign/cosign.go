@@ -176,6 +176,9 @@ func newSigner(args []string) (signerapi.OCIArtifactSigner, error) {
 		if token == "" {
 			return nil, fmt.Errorf("keyless signing requires an OIDC token via --identity-token, $SIGSTORE_ID_TOKEN, or an ambient OIDC provider (%s) (or pass --key for key-based signing)", strings.Join(oidcProviderNames(), ", "))
 		}
+		if err := checkTokenExpiry(token, time.Now()); err != nil {
+			return nil, err
+		}
 		fulcio := *fulcioURL
 		if !setFlags["fulcio-url"] {
 			if e := os.Getenv("SIGSTORE_FULCIO_URL"); e != "" {
