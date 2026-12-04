@@ -168,9 +168,9 @@ func DeployMetadataProcess(ctx context.Context, args []string) {
 	flagSet.Var(layerCompactStreams, "layer-compact-stream", `(Optional) compact-stream (.cstream) file for a layer. Format: manifest_idx,layer_idx=path. The file's CAS digest is recorded so the layer can be reconstructed from it (used by the bes strategy). Can be specified multiple times.`)
 	flagSet.StringVar(&signSettingFile, "sign-setting-file", "", `(Optional) path to the sign_setting config file for this push operation. Its content descriptor is recorded so the deploy tool can match it against the sign_settings shipped in runfiles.`)
 	flagSet.BoolVar(&signBestEffort, "sign-best-effort", false, `(Optional) when set, signing failures for this operation are warnings instead of hard errors.`)
-	flagSet.Func("sign-target", `(Optional) a descriptor selection to sign for this operation: "roots" (default), "child_manifests", "referrers", "sbom_attestations", or "all" (the first three). Can be specified multiple times.`, func(value string) error {
+	flagSet.Func("sign-target", `(Optional) a descriptor selection to sign for this operation: "roots" (default), "child_manifests", "referrers", "sbom_attestations", "provenance", or "all" (the first three). Can be specified multiple times.`, func(value string) error {
 		switch value {
-		case api.SignTargetRoots, api.SignTargetChildManifests, api.SignTargetReferrers, api.SignTargetSBOMAttestations, "all":
+		case api.SignTargetRoots, api.SignTargetChildManifests, api.SignTargetReferrers, api.SignTargetSBOMAttestations, api.SignTargetProvenance, "all":
 			signTargets = append(signTargets, value)
 			return nil
 		default:

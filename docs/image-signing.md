@@ -162,9 +162,11 @@ The `targets` attribute of `signing_config` selects **what** gets signed:
 | `child_manifests` | Each platform manifest of a pushed index. |
 | `referrers` | The referrers pushed with the image, such as its SBOMs. |
 | `sbom_attestations` | Not a signature: a signed in-toto attestation of each SBOM about the image. cosign only. |
+| `provenance` | Not a signature: signed [SLSA build provenance](https://slsa.dev/provenance/v1) about each signed image, generated from the CI platform's OIDC token. cosign keyless on GitHub Actions only. |
 
-`all` stands for the first three. For SBOMs, their signatures and attestations,
-and how to verify them, see [supply chain security](supply-chain.md).
+`all` stands for the first three. For SBOMs, provenance, their signatures and
+attestations, SLSA levels, and how to verify them, see
+[supply chain security](supply-chain.md).
 
 ### Deploy-time overrides
 
@@ -173,7 +175,7 @@ Because signing runs inside `img deploy`, a few things can be overridden at
 
 | Flag | Effect |
 | --- | --- |
-| `--sign_targets=roots,child_manifests,referrers,sbom_attestations` (or `all`) | Override which descriptors are signed (and which SBOMs attested). Referrers are only signed if the list includes `referrers`. |
+| `--sign_targets=roots,child_manifests,referrers,sbom_attestations,provenance` (or `all`) | Override which descriptors are signed (and which SBOMs and provenance attested). Referrers are only signed if the list includes `referrers`. |
 | `--sign_force` | Sign every pushed image with the default signer, even targets not configured to sign at build time. |
 | `--default_sign_setting=<path\|sha256:...>` | Provide the default signer at deploy time. |
 | `--sign_setting_file=<path>` | Ingest an extra signer config file. |
@@ -182,6 +184,13 @@ Because signing runs inside `img deploy`, a few things can be overridden at
 # Sign the index root and every per-platform child manifest:
 bazel run //path/to:push -- --sign_targets=roots,child_manifests
 ```
+
+### Signing an image that is already pushed
+
+Not currently supported: `rules_img` signs and attests only while `img deploy`
+pushes. It can't sign an image that is already in a registry, given only its
+digest. For what that means for SLSA Build L3, and how to get L3 provenance
+anyway, see [supply chain security](supply-chain.md#reaching-slsa-build-l3).
 
 ## Choosing a plugin: Notation vs. cosign
 
@@ -303,6 +312,28 @@ and writes an OCI image layout tar with the attestation artifact, whose manifest
 sets `subject` to the request's subject (the image, not the SBOM referrer). A
 plugin that can't attest should fail with a clear message.
 
+A plugin that can make SLSA provenance (for the `provenance` target) also
+accepts the subcommand `provenance-oci-artifact`. Its request has no predicate:
+the plugin generates it, from what its signing identity says about the build
+platform (for cosign, the claims of the OIDC token Fulcio certifies). It reads:
+
+```json
+{
+  "subject": {"mediaType": "...", "digest": "sha256:...", "size": 1234},
+  "build_dependencies": [
+    {"uri": "pkg:docker/library/debian@sha256:...?repository_url=index.docker.io",
+     "digest": {"sha256": "..."}, "name": "base-image"}
+  ]
+}
+```
+
+`build_dependencies` (optional) are what only the build knows, which the plugin
+appends to the provenance's `resolvedDependencies`, marked as asserted by the
+build. It writes an attestation artifact with predicate type
+`https://slsa.dev/provenance/v1`, whose `subject` is the request's subject. A
+plugin that has no trustworthy source for the platform facts (no OIDC token, a
+key, an unknown issuer) must fail rather than make weaker provenance.
+
 In Go, the bundled plugins share a small helper package that implements the
 stdin/stdout framing and the OCI-layout writing for you; you only implement the
 signing itself:
@@ -319,6 +350,13 @@ type OCIArtifactAttester interface {
     // Attest returns a v1.Image (the attestation artifact) whose subject is
     // `subject`, attesting `predicate` of `predicateType` about it.
     Attest(ctx context.Context, subject v1.Descriptor, predicateType string, predicate json.RawMessage) (v1.Image, error)
+}
+
+// OCIProvenanceAttester is optional: implement it to support provenance-oci-artifact.
+type OCIProvenanceAttester interface {
+    // AttestProvenance returns a v1.Image (the attestation artifact) whose
+    // subject is `subject`, attesting SLSA provenance the signer generates.
+    AttestProvenance(ctx context.Context, subject v1.Descriptor, buildDependencies []ResourceDescriptor) (v1.Image, error)
 }
 ```
 

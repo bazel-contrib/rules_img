@@ -46,6 +46,11 @@ type attester interface {
 	AttestArtifacts(ctx context.Context, subject registryv1.Descriptor, predicateType string, predicate json.RawMessage) ([]registryv1.Image, error)
 }
 
+// provenanceMaker makes SLSA provenance, as signer.Subprocess does.
+type provenanceMaker interface {
+	ProvenanceArtifacts(ctx context.Context, request signer.ProvenanceRequest) ([]registryv1.Image, error)
+}
+
 // artifactSource serves the images of a deploy, as deployvfs.VFS does.
 type artifactSource interface {
 	Image(digest registryv1.Hash) (registryv1.Image, error)
@@ -57,8 +62,8 @@ type signDecision struct {
 	sign       bool
 	bestEffort bool
 	setting    *api.Descriptor // explicit op setting, or nil to use the default
-	// targets are the effective targets: roots/child_manifests of an image, or
-	// referrers/sbom_attestations of a referrer.
+	// targets are the effective targets: roots/child_manifests/provenance of an
+	// image, or referrers/sbom_attestations of a referrer.
 	targets map[string]bool
 }
 
@@ -298,9 +303,59 @@ func signOneEmit(ctx context.Context, op api.IndexedPushDeployOperation, decisio
 		if err := emit(ctx, op, subjectDesc, imgs); err != nil {
 			return err
 		}
+		if !op.Referrer && decision.targets[api.SignTargetProvenance] {
+			if err := attestProvenance(ctx, op, subjectDesc, sub, emit); err != nil {
+				return err
+			}
+		}
 	}
 	if op.Referrer && decision.targets[api.SignTargetSBOMAttestations] {
 		return attestSBOMs(ctx, op, sub, artifacts, emit)
+	}
+	return nil
+}
+
+// attestProvenance has the plugin generate and sign SLSA provenance about
+// subject, a signed subject of op. The plugin makes the predicate from its
+// signing identity; all img adds is what only the build knows: the base image
+// the root was built on, as recorded by its pull. It runs at deploy time, so
+// nothing about the CI run reaches a build action.
+func attestProvenance(ctx context.Context, op api.IndexedPushDeployOperation, subject api.Descriptor, sub provenanceMaker, emit signEmitter) error {
+	vDesc, err := signer.SubjectDescriptor(subject)
+	if err != nil {
+		return err
+	}
+	request := signer.ProvenanceRequest{Subject: vDesc}
+	if subject.Digest == op.Root.Digest {
+		base, ok, err := signer.BaseImageDependency(op.OriginalBaseImageRegistries, op.OriginalBaseImageRepository, op.OriginalBaseImageDigest)
+		if err != nil {
+			return err
+		}
+		if ok {
+			request.BuildDependencies = append(request.BuildDependencies, base)
+		}
+	}
+	imgs, err := sub.ProvenanceArtifacts(ctx, request)
+	if err != nil {
+		return fmt.Errorf("attesting the SLSA provenance of %s: %w", subject.Digest, err)
+	}
+	if err := checkRefersTo(imgs, vDesc.Digest, "provenance"); err != nil {
+		return err
+	}
+	return emit(ctx, op, subject, imgs)
+}
+
+// checkRefersTo makes sure that every artifact the plugin made is a referrer of
+// subject.
+func checkRefersTo(imgs []registryv1.Image, subject registryv1.Hash, what string) error {
+	for _, img := range imgs {
+		manifest, err := img.Manifest()
+		if err != nil {
+			return fmt.Errorf("reading the signer plugin's %s: %w", what, err)
+		}
+		if manifest.Subject == nil || manifest.Subject.Digest != subject {
+			return fmt.Errorf("the signer plugin's %s doesn't refer to %s", what, subject)
+		}
 	}
 	return nil
 }
@@ -358,14 +413,8 @@ func attestSBOMs(ctx context.Context, op api.IndexedPushDeployOperation, sub att
 		if err != nil {
 			return fmt.Errorf("attesting the SBOM %s about %s: %w", descriptor.Digest, subject.Digest, err)
 		}
-		for _, img := range imgs {
-			attestation, err := img.Manifest()
-			if err != nil {
-				return fmt.Errorf("reading the attestation of the SBOM %s: %w", descriptor.Digest, err)
-			}
-			if attestation.Subject == nil || attestation.Subject.Digest != subject.Digest {
-				return fmt.Errorf("the signer plugin's attestation of the SBOM %s doesn't refer to %s", descriptor.Digest, subject.Digest)
-			}
+		if err := checkRefersTo(imgs, subject.Digest, "attestation of the SBOM "+descriptor.Digest.String()); err != nil {
+			return err
 		}
 		if err := emit(ctx, op, api.Descriptor{MediaType: string(subject.MediaType), Digest: subject.Digest.String(), Size: subject.Size}, imgs); err != nil {
 			return err
@@ -465,7 +514,8 @@ func signatureSinkImage(img registryv1.Image, registry, repository string) (sink
 }
 
 // decideSigning determines whether op should be signed and with which effective
-// targets. Precedence: an operation with an explicit Sign config is always
+// targets (which select SLSA provenance, too: it is made for signed subjects
+// only). Precedence: an operation with an explicit Sign config is always
 // signed; --sign_force signs any op using the default; and a --sign_targets
 // override that includes "referrers" (or "sbom_attestations") signs referrer
 // ops using the default.
@@ -502,7 +552,7 @@ func decideSigning(op api.IndexedPushDeployOperation, store *signer.SettingStore
 // collectSubjects returns the descriptors of op to sign, honoring the effective
 // target selection. Roots are always included (a referrer's only with the
 // referrers target); index children are added when the child_manifests target
-// is selected.
+// is selected. They are also the subjects of the provenance target.
 func collectSubjects(op api.IndexedPushDeployOperation, targets map[string]bool) []api.Descriptor {
 	if op.Referrer && !targets[api.SignTargetReferrers] {
 		return nil

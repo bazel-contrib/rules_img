@@ -53,6 +53,21 @@ func helperPlugin(args []string) int {
 			&request.Subject,
 			map[string]string{"predicateType": request.PredicateType},
 		)
+	case ProvenanceSubcommand:
+		var request ProvenanceRequest
+		if err := json.NewDecoder(os.Stdin).Decode(&request); err != nil {
+			return 2
+		}
+		deps, err := json.Marshal(request.BuildDependencies)
+		if err != nil {
+			return 2
+		}
+		img, err = buildTestArtifact(
+			"application/vnd.test.provenance",
+			[]testArtifactLayer{{MediaType: "application/json", Data: deps}},
+			&request.Subject,
+			map[string]string{"predicateType": SLSAProvenancePredicateType},
+		)
 	default:
 		return 1
 	}
@@ -138,5 +153,47 @@ func TestSubprocessAttestArtifacts(t *testing.T) {
 	}
 	if string(got) != string(predicate) {
 		t.Errorf("the plugin got the predicate %s, want %s", got, predicate)
+	}
+}
+
+// TestSubprocessProvenanceArtifacts runs the provenance-oci-artifact subcommand
+// of a plugin: the request carries the subject and the build's dependencies,
+// but no predicate.
+func TestSubprocessProvenanceArtifacts(t *testing.T) {
+	subject := v1.Descriptor{
+		MediaType: "application/vnd.oci.image.manifest.v1+json",
+		Digest:    v1.Hash{Algorithm: "sha256", Hex: "5555555555555555555555555555555555555555555555555555555555555555"},
+		Size:      42,
+	}
+	deps := []ResourceDescriptor{{URI: "pkg:docker/library/debian@sha256:1", Digest: map[string]string{"sha256": "1"}, Name: "base-image"}}
+	imgs, err := helperSubprocess().ProvenanceArtifacts(context.Background(), ProvenanceRequest{Subject: subject, BuildDependencies: deps})
+	if err != nil {
+		t.Fatalf("ProvenanceArtifacts: %v", err)
+	}
+	if len(imgs) != 1 {
+		t.Fatalf("got %d artifacts, want 1", len(imgs))
+	}
+	manifest, err := imgs[0].Manifest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if manifest.Subject == nil || manifest.Subject.Digest != subject.Digest {
+		t.Errorf("the provenance refers to %+v, want %s", manifest.Subject, subject.Digest)
+	}
+	layers, err := imgs[0].Layers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc, err := layers[0].Compressed()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rc.Close()
+	got, err := io.ReadAll(rc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want, _ := json.Marshal(deps); string(got) != string(want) {
+		t.Errorf("the plugin got the build dependencies %s, want %s", got, want)
 	}
 }

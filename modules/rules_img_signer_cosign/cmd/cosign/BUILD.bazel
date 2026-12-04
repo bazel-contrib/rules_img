@@ -5,6 +5,7 @@ go_library(
     srcs = [
         "cosign.go",
         "oidc.go",
+        "provenance.go",
     ],
     importpath = "github.com/bazel-contrib/rules_img_signer_cosign/cmd/cosign",
     visibility = ["//visibility:private"],
@@ -40,6 +41,7 @@ go_test(
     srcs = [
         "cosign_test.go",
         "oidc_test.go",
+        "provenance_test.go",
     ],
     embed = [":cosign_lib"],
     deps = [

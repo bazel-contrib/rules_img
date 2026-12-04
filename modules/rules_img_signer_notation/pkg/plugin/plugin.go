@@ -22,6 +22,11 @@ const Subcommand = "sign-oci-artifact"
 // an attestation (of an SBOM, say) about an image.
 const AttestSubcommand = "attest-oci-artifact"
 
+// ProvenanceSubcommand is the verb `img deploy` invokes signer plugins with to
+// generate SLSA build provenance (the provenance target of a signing_config).
+// Notation has no attestation format, so this plugin refuses it.
+const ProvenanceSubcommand = "provenance-oci-artifact"
+
 // AttestRequest is what the attest-oci-artifact subcommand reads from stdin.
 type AttestRequest struct {
 	// Subject is the descriptor of the manifest the attestation is about.
@@ -89,6 +94,9 @@ func RunAttest(ctx context.Context, attester signerapi.OCIArtifactAttester, stdi
 // sign-oci-artifact (or attest-oci-artifact) subcommand, builds a signer from
 // the remaining args, and runs the protocol over stdin/stdout.
 func Dispatch(ctx context.Context, args []string, newSigner func(args []string) (signerapi.OCIArtifactSigner, error)) error {
+	if len(args) > 0 && args[0] == ProvenanceSubcommand {
+		return fmt.Errorf("this plugin can't make SLSA provenance (%s): Notation signs, but has no attestation format. Use @rules_img_signer_cosign for the provenance target", ProvenanceSubcommand)
+	}
 	if len(args) == 0 || args[0] != Subcommand && args[0] != AttestSubcommand {
 		return fmt.Errorf("expected %q or %q subcommand", Subcommand, AttestSubcommand)
 	}

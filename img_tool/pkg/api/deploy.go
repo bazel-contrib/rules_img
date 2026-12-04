@@ -196,6 +196,12 @@ const (
 	// image the SBOM describes and whose predicate is the SBOM. It's not part of
 	// "all", since not every plugin can attest.
 	SignTargetSBOMAttestations = "sbom_attestations"
+	// SignTargetProvenance attests SLSA build provenance about each signed
+	// subject (roots, and child manifests if selected). The signer plugin
+	// generates it from its signing identity (the CI platform's OIDC token), so
+	// it is made at deploy time and never by a build action. It's not part of
+	// "all", since not every plugin can make it.
+	SignTargetProvenance = "provenance"
 )
 
 // SignConfig captures, per push operation, whether and how the pushed artifact

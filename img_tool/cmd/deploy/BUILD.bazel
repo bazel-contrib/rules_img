@@ -60,6 +60,7 @@ go_test(
         "referrer_policy_test.go",
         "registry_override_test.go",
         "sign_attest_test.go",
+        "sign_provenance_test.go",
         "sign_sink_test.go",
         "sink_media_type_test.go",
         "sink_test.go",

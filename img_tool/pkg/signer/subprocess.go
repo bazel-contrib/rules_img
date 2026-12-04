@@ -18,7 +18,9 @@ import (
 // `img deploy`. It delegates signing to an external plugin invoked as
 // `<tool> sign-oci-artifact [args...]`, feeding the subject descriptor JSON on
 // stdin and reading an OCI image layout tar on stdout. Attestations work the
-// same way, with `<tool> attest-oci-artifact [args...]` and an AttestRequest.
+// same way, with `<tool> attest-oci-artifact [args...]` and an AttestRequest,
+// and so does SLSA provenance, with `<tool> provenance-oci-artifact [args...]`
+// and a ProvenanceRequest.
 type Subprocess struct {
 	toolPath string
 	args     []string // the plugin args, without the subcommand
@@ -29,7 +31,24 @@ type Subprocess struct {
 const (
 	SignSubcommand   = "sign-oci-artifact"
 	AttestSubcommand = "attest-oci-artifact"
+	// ProvenanceSubcommand has the plugin generate and sign SLSA build
+	// provenance. It is a subcommand of its own, rather than an AttestRequest
+	// with a provenance predicate type, because the plugin makes the predicate:
+	// what it says about the build platform comes from the plugin's signing
+	// identity (the claims of the OIDC token it signs with), never from `img`.
+	ProvenanceSubcommand = "provenance-oci-artifact"
 )
+
+// ProvenanceRequest is what `<tool> provenance-oci-artifact` reads from stdin:
+// the plugin generates SLSA provenance about Subject and writes the attestation
+// (a referrer of Subject) as an OCI image layout tar.
+type ProvenanceRequest struct {
+	Subject v1.Descriptor `json:"subject"`
+	// BuildDependencies are resolved dependencies only the build knows about,
+	// such as the base image. The plugin records them after the dependencies
+	// it derives itself, marked as asserted by the build.
+	BuildDependencies []ResourceDescriptor `json:"build_dependencies,omitempty"`
+}
 
 // AttestRequest is what `<tool> attest-oci-artifact` reads from stdin: the
 // plugin makes an in-toto attestation about Subject with the given predicate,
@@ -108,6 +127,16 @@ func (s *Subprocess) AttestArtifacts(ctx context.Context, subject v1.Descriptor,
 		return nil, fmt.Errorf("marshalling the attestation request: %w", err)
 	}
 	return s.run(ctx, AttestSubcommand, request)
+}
+
+// ProvenanceArtifacts runs the plugin to generate and sign SLSA provenance about
+// request.Subject, and returns every artifact image in its OCI-layout output.
+func (s *Subprocess) ProvenanceArtifacts(ctx context.Context, request ProvenanceRequest) ([]v1.Image, error) {
+	stdin, err := json.Marshal(request)
+	if err != nil {
+		return nil, fmt.Errorf("marshalling the provenance request: %w", err)
+	}
+	return s.run(ctx, ProvenanceSubcommand, stdin)
 }
 
 // run runs the plugin's subcommand with stdin, and reads the artifacts it

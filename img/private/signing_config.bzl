@@ -4,7 +4,7 @@ load("@sha256.bzl", "sha256")
 load("//img/private/common:transitions.bzl", "signer_plugin_transition")
 load("//img/private/providers:signing_config_info.bzl", "SigningConfigInfo")
 
-_SIGN_TARGETS = ["roots", "child_manifests", "referrers", "sbom_attestations"]
+_SIGN_TARGETS = ["roots", "child_manifests", "referrers", "sbom_attestations", "provenance"]
 
 # Where push rules put the plugin they ship (as a root symlink), see plugin_path
 # of SigningConfigInfo.
@@ -126,6 +126,11 @@ The plugin runs next to the pusher, so it is built for the host platform and for
 * **`referrers`**: the referrers pushed with the image, such as its SBOMs.
 * **`sbom_attestations`**: not a signature, but a signed in-toto attestation of each SBOM about
   the image it describes. Needs a plugin that can attest (cosign's, not Notation's).
+* **`provenance`**: a signed [SLSA build provenance](https://slsa.dev/provenance/v1) attestation
+  about each signed image (the roots, and with `child_manifests` each platform manifest), in the
+  format of `actions/attest-build-provenance`. The plugin generates it at deploy time from the
+  claims of the OIDC token it signs with, so it needs keyless signing on GitHub Actions with
+  `@rules_img_signer_cosign`. It never affects the build.
 
 Overridable at deploy time with `--sign_targets`.""",
             default = ["roots"],

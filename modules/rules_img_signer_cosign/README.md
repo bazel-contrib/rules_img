@@ -161,7 +161,9 @@ cosign sign-oci-artifact --key FILE|KMS-URI
 ```
 
 The subject descriptor JSON is read from stdin; the signature bundle OCI layout
-tar is written to stdout. Diagnostics go to stderr.
+tar is written to stdout. Diagnostics go to stderr. `attest-oci-artifact` and
+`provenance-oci-artifact` take the same options (see
+[attestations](#attestations) and [SLSA provenance](#slsa-provenance)).
 
 ### DESCRIPTION
 
@@ -205,6 +207,55 @@ the referrers about the image it describes (predicate type
 cosign verify-attestation --new-bundle-format --type https://cyclonedx.org/bom \
   --key cosign.pub ghcr.io/you/image@sha256:<image-digest>
 ```
+
+### SLSA PROVENANCE
+
+`cosign provenance-oci-artifact` takes the same options, and makes signed
+[SLSA build provenance](https://slsa.dev/provenance/v1) about the subject, as
+`actions/attest-build-provenance` does. `img deploy` runs it for the
+`provenance` target of a `signing_config`. It reads a JSON request on stdin,
+`{"subject": <descriptor>, "build_dependencies": [<resource descriptor>, ...]}`.
+There is no predicate in it: the plugin generates the predicate from the
+**claims of the OIDC token it signs with**, the token that Fulcio certifies. So
+the provenance agrees with the certificate's extensions by construction, and no
+environment variable (`GITHUB_*`) can change it.
+
+The predicate is the one `actions/attest-build-provenance` makes: `buildType`
+`https://actions.github.io/buildtypes/workflow/v1`, with
+`externalParameters.workflow {ref, repository, path}`,
+`internalParameters.github {event_name, repository_id, repository_owner_id, runner_environment}`,
+`resolvedDependencies[0] = {uri: "git+<server>/<repository>@<ref>", digest: {gitCommit: <sha>}}`,
+`runDetails.builder.id = <server>/<job_workflow_ref>` and
+`runDetails.metadata.invocationId = <server>/<repository>/actions/runs/<run_id>/attempts/<run_attempt>`.
+The server URL comes from the token's issuer
+(`https://token.actions.githubusercontent.com` is `https://github.com`,
+`https://token.actions.<name>.ghe.com` is `https://<name>.ghe.com`), not from
+`$GITHUB_SERVER_URL`. In a reusable workflow, `builder.id` names the reusable
+workflow (`job_workflow_ref`), while the workflow parameters and the source are
+the caller's.
+
+`build_dependencies` are what only the build knows, such as the base image. They
+are appended to `resolvedDependencies`, each annotated with
+`com.github.bazel-contrib.rules-img.provenance.source: build`. A build
+dependency that looks like a source (a `git+` URI, or a `git*` digest) is
+refused.
+
+It fails, rather than making weaker provenance, unless it signs keyless with a
+GitHub Actions token: with `--key`, without a token, with a token of another
+issuer (GitLab, Google, GitHub Enterprise Server, ...), or with a token that
+lacks one of the claims above. Check what it made with:
+
+```
+cosign verify-attestation --new-bundle-format --type https://slsa.dev/provenance/v1 \
+  --certificate-identity https://github.com/<owner>/<repo>/.github/workflows/<workflow>.yml@<ref> \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  ghcr.io/you/image@sha256:<image-digest>
+gh attestation verify oci://ghcr.io/you/image@sha256:<image-digest> \
+  --repo <owner>/<repo> --bundle-from-oci
+```
+
+See [supply chain security](/docs/supply-chain.md#build-provenance-and-slsa)
+for the SLSA levels this reaches, and their threat models.
 
 ### OPTIONS
 

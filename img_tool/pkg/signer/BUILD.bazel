@@ -4,6 +4,7 @@ go_library(
     name = "signer",
     srcs = [
         "layout.go",
+        "provenance.go",
         "push.go",
         "sbom.go",
         "settings.go",
@@ -27,6 +28,7 @@ go_test(
     srcs = [
         "artifact_test.go",
         "layout_test.go",
+        "provenance_test.go",
         "sbom_test.go",
         "settings_test.go",
         "subprocess_test.go",

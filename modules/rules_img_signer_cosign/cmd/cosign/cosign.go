@@ -3,7 +3,10 @@
 // the subject descriptor from stdin and writes an OCI image layout tar (a
 // Sigstore-bundle signature artifact) to stdout. It also implements
 // `attest-oci-artifact`, which makes an attestation (such as of an SBOM) about
-// the subject, like `cosign attest --new-bundle-format` does. It never contacts a container
+// the subject, like `cosign attest --new-bundle-format` does, and
+// `provenance-oci-artifact`, which generates SLSA build provenance from the
+// claims of the GitHub Actions OIDC token it signs with, like
+// actions/attest-build-provenance does. It never contacts a container
 // registry (it may contact Fulcio/Rekor and an RFC3161 timestamp authority,
 // which are signing infrastructure).
 //
@@ -87,8 +90,12 @@ func main() {
 }
 
 type cosignSigner struct {
-	keypair                 sign.Keypair
-	bundleOpts              sign.BundleOptions
+	keypair    sign.Keypair
+	bundleOpts sign.BundleOptions
+	// identityToken is the OIDC token Fulcio certifies the keypair with
+	// (keyless signing), and empty with --key. SLSA provenance is generated
+	// from its claims, so that it agrees with the certificate.
+	identityToken           string
 	annotations             map[string]string
 	recordCreationTimestamp bool
 }
@@ -133,8 +140,9 @@ func newSigner(args []string) (signerapi.OCIArtifactSigner, error) {
 	keyRef := envOr(*keyPath, "RULES_IMG_COSIGN_KEY")
 
 	var (
-		keypair sign.Keypair
-		opts    sign.BundleOptions
+		keypair       sign.Keypair
+		opts          sign.BundleOptions
+		identityToken string
 	)
 	if keyRef != "" {
 		keypair, err = loadKeypair(keyRef)
@@ -187,6 +195,7 @@ func newSigner(args []string) (signerapi.OCIArtifactSigner, error) {
 		}
 		opts.CertificateProvider = sign.NewFulcio(&sign.FulcioOptions{BaseURL: fulcio})
 		opts.CertificateProviderOptions = &sign.CertificateProviderOptions{IDToken: token}
+		identityToken = token
 	}
 
 	if *tsaURL != "" {
@@ -208,6 +217,7 @@ func newSigner(args []string) (signerapi.OCIArtifactSigner, error) {
 	return &cosignSigner{
 		keypair:                 keypair,
 		bundleOpts:              opts,
+		identityToken:           identityToken,
 		annotations:             annotationMap,
 		recordCreationTimestamp: *recordCreationTimestamp,
 	}, nil
