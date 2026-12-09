@@ -451,7 +451,11 @@ type Builder struct {
 	// manifest push mounts them from the given repository. Used for the blob-staging
 	// repository feature (blobs pushed to a staging repo, mounted into the real one).
 	extraCrossMountHints map[string]api.CrossMountSource
-	stats                *Stats
+	// casPresence records, per digest, whether the remote CAS holds the blob. It
+	// is filled by one batched FindMissingBlobs lookup per ingest, so resolving
+	// thousands of blobs does not cost one round trip each.
+	casPresence map[string]bool
+	stats       *Stats
 	// layerSpecErr holds the first error encountered while classifying a --layer
 	// spec in WithLayer (detecting a compact stream, reading its embedded digest,
 	// or hashing a raw layer file). It is deferred until Build() so the fluent
@@ -694,6 +698,7 @@ func (b *Builder) ingest() (map[string]blobEntry, map[string]blobEntry, map[stri
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("getting base operations: %w", err)
 	}
+	b.prefetchCASPresence(baseOps)
 	for i, op := range baseOps {
 		var strategy string
 		switch op.Command {
@@ -1001,6 +1006,76 @@ func (b *Builder) layerFromHints(desc api.Descriptor) (blobEntry, error) {
 	}, nil
 }
 
+// casLookupBatchSize bounds the digests one FindMissingBlobs request names,
+// keeping the request well under gRPC's default 4 MiB message limit.
+const casLookupBatchSize = 1000
+
+// prefetchCASPresence looks up every blob the operations may read from the
+// remote CAS with batched FindMissingBlobs calls and records the answers in
+// casPresence. A failed lookup leaves the digests unrecorded, so casHas falls
+// back to asking about each blob on its own.
+func (b *Builder) prefetchCASPresence(baseOps []api.BaseCommandOperation) {
+	if b.casReader == nil {
+		return
+	}
+	var digests []cas.Digest
+	var keys []string
+	seen := make(map[string]struct{})
+	add := func(desc api.Descriptor) {
+		if _, ok := seen[desc.Digest]; ok {
+			return
+		}
+		seen[desc.Digest] = struct{}{}
+		digest, err := digestFromDescriptor(desc)
+		if err != nil {
+			return
+		}
+		digests = append(digests, digest)
+		keys = append(keys, desc.Digest)
+	}
+	for _, op := range baseOps {
+		if op.RootKind == "index" {
+			add(op.Root)
+		}
+		for _, manifest := range op.Manifests {
+			add(manifest.Descriptor)
+			add(manifest.Config)
+			for _, layer := range manifest.LayerBlobs {
+				add(layer.Descriptor)
+			}
+		}
+	}
+	if b.casPresence == nil {
+		b.casPresence = make(map[string]bool, len(digests))
+	}
+	for start := 0; start < len(digests); start += casLookupBatchSize {
+		end := min(start+casLookupBatchSize, len(digests))
+		missing, err := b.casReader.FindMissingBlobs(b.context(), digests[start:end])
+		if err != nil {
+			continue
+		}
+		missingSet := make(map[string]struct{}, len(missing))
+		for _, m := range missing {
+			missingSet[hex.EncodeToString(m.Hash)] = struct{}{}
+		}
+		for i := start; i < end; i++ {
+			_, isMissing := missingSet[hex.EncodeToString(digests[i].Hash)]
+			b.casPresence[keys[i]] = !isMissing
+		}
+	}
+}
+
+// casHas reports whether the remote CAS holds the blob, from the batched lookup
+// when it covered the digest. Otherwise it asks, and like the batched lookup
+// treats a failed request as present, leaving the read to report the error.
+func (b *Builder) casHas(key string, digest cas.Digest) bool {
+	if present, ok := b.casPresence[key]; ok {
+		return present
+	}
+	missing, err := b.casReader.FindMissingBlobs(b.context(), []cas.Digest{digest})
+	return err != nil || len(missing) == 0
+}
+
 // layerFromCAS tries to find the layer in the bazel remote cache.
 func (b *Builder) layerFromCAS(desc api.Descriptor) (blobEntry, error) {
 	if b.casReader == nil {
@@ -1010,7 +1085,7 @@ func (b *Builder) layerFromCAS(desc api.Descriptor) (blobEntry, error) {
 	if err != nil {
 		return blobEntry{}, &BlobSourceError{Source: "remote CAS", Digest: desc.Digest, Kind: BlobSourceBlobMissing, Err: err}
 	}
-	if missing, err := b.casReader.FindMissingBlobs(b.context(), []cas.Digest{digest}); err == nil && len(missing) > 0 {
+	if !b.casHas(desc.Digest, digest) {
 		return blobEntry{}, &BlobSourceError{Source: "remote CAS", Digest: desc.Digest, Kind: BlobSourceBlobMissing, Message: "blob not found in remote CAS"}
 	}
 	stats := b.stats
@@ -1097,7 +1172,7 @@ func (b *Builder) blobFromCAS(desc api.Descriptor) (blobEntry, error) {
 	if err != nil {
 		return blobEntry{}, &BlobSourceError{Source: "remote CAS", Digest: desc.Digest, Kind: BlobSourceBlobMissing, Err: err}
 	}
-	if missing, err := b.casReader.FindMissingBlobs(b.context(), []cas.Digest{digest}); err == nil && len(missing) > 0 {
+	if !b.casHas(desc.Digest, digest) {
 		return blobEntry{}, &BlobSourceError{Source: "remote CAS", Digest: desc.Digest, Kind: BlobSourceBlobMissing, Message: "blob not found in remote CAS"}
 	}
 	stats := b.stats
