@@ -128,11 +128,12 @@ type uploader struct {
 	jobs               int
 }
 
-// PushedReference is one reference PushAll wrote to a registry. Callers use it
-// to tell the references apart when reporting what a deploy produced: a tag
-// from a digest, and an image pushed in its own right from an attachment.
+// PushedReference is one reference PushAll made a manifest available under.
+// Callers use it to tell the references apart when reporting what a deploy
+// produced: a tag from a digest, and an image pushed in its own right from an
+// attachment.
 type PushedReference struct {
-	// Ref is the reference as written, fully qualified.
+	// Ref is the reference, fully qualified.
 	Ref string
 	// Tag reports whether Ref names a tag rather than a digest.
 	Tag bool
@@ -171,10 +172,16 @@ func (u *uploader) PushAll(ctx context.Context, ops []api.IndexedPushDeployOpera
 		if err != nil {
 			return nil, err
 		}
+		// A manifest put by tag is also stored under its digest, so with tags the
+		// put by digest is redundant: one more manifest write per operation.
+		tagged := len(refs) > 1
 		for _, ref := range refs {
-			items = append(items, pushItem{ref: ref, taggable: taggable, referrer: op.Referrer})
 			_, isTag := ref.(name.Tag)
 			allRefs = append(allRefs, PushedReference{Ref: ref.String(), Tag: isTag, Referrer: op.Referrer})
+			if tagged && !isTag {
+				continue
+			}
+			items = append(items, pushItem{ref: ref, taggable: taggable, referrer: op.Referrer})
 		}
 	}
 
@@ -289,7 +296,8 @@ func (u *uploader) vfsFor(op api.IndexedPushDeployOperation) VFS {
 	return u.vfs
 }
 
-// tags returns the list of tags to push for the given operation, applying any overrides and extra tags.
+// tags returns the references of the given operation: its digest, then its tags,
+// applying any overrides and extra tags.
 func (u *uploader) tags(op api.IndexedPushDeployOperation) ([]name.Reference, error) {
 	registry := op.Registry
 	if u.overrideRegistry != "" {
@@ -301,7 +309,7 @@ func (u *uploader) tags(op api.IndexedPushDeployOperation) ([]name.Reference, er
 	}
 	baseRef := registry + "/" + repository
 
-	// we always push the digest, along with any tags from the operation and any extra tags
+	// the digest comes first, followed by any tags from the operation and any extra tags
 	var refs []name.Reference
 	h, err := registryv1.NewHash(op.Root.Digest)
 	if err != nil {
