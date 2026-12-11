@@ -31,6 +31,11 @@ type ScanRequest struct {
 	MediaType string `json:"media_type"`
 }
 
+// scanParallelism is the number of catalogers syft runs at once. Not one per
+// CPU (syft's default): a remote execution worker reports its host's CPUs,
+// not the share of them (and of the memory) an action gets.
+const scanParallelism = 2
+
 func scanLayerMain(args []string) {
 	flags := flag.NewFlagSet("scan-layer", flag.ExitOnError)
 	requestPath := flags.String("request", "", "Path to the JSON request written by the toolchain")
@@ -81,7 +86,7 @@ func scanLayer(ctx context.Context, requestPath, outPath string) error {
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("reading the layer: %w", err)
 	}
-	result, scanErr := scan.Scan(ctx, stdout, scan.Options{Layer: layer})
+	result, scanErr := scan.Scan(ctx, stdout, scan.Options{Layer: layer, Parallelism: scanParallelism})
 	if scanErr != nil {
 		// Unblock the tool if the scan stopped reading early.
 		_ = cmd.Process.Kill()
