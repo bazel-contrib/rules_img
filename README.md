@@ -860,6 +860,7 @@ This is particularly powerful in development workflows where you're iterating on
 - [Nebius](https://nebius.com)
 - [Netflix](https://www.netflix.com)
 - [OpenAI](https://openai.com)
+- [Perplexity](https://www.perplexity.ai)
 - [Physical Intelligence](https://github.com/Physical-Intelligence/rules_layer_optimizer)
 - [Pinely](https://pinely.com)
 - [Pulumi](https://www.pulumi.com)
