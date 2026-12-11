@@ -21,3 +21,12 @@
  local_starlark_repository = use_repo_rule("//producer/repository_rules:local_starlark_repository.bzl", "local_starlark_repository")
  
  local_starlark_repository(
+@@ -61,7 +56,7 @@
+ http_file(
+     name = "irs_f1040",
+     integrity = "sha256-PTHCJt8NGJztgOA50Bzw+IIMEBloGg8MpiZN4ne36YI=",
+-    urls = ["https://www.irs.gov/pub/irs-pdf/f1040.pdf"],
++    urls = ["https://www.irs.gov/pub/irs-prior/f1040--2025.pdf"],
+ )
+ 
+ go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk")
