@@ -179,7 +179,7 @@ func storeBlob(ctx context.Context, store containerd.Store, desc ocispec.Descrip
 	}
 	defer reader.Close()
 
-	pw, err := progress.Writer(ctx, desc.Size, desc.Digest.String())
+	pw, err := progress.PendingWriter(ctx, desc.Size, desc.Digest.String())
 	if err != nil {
 		return fmt.Errorf("creating progress bar: %w", err)
 	}
