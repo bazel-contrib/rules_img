@@ -142,7 +142,7 @@ func indexTar(r io.Reader, tempDir string) (_ *layerIndex, err error) {
 		if e.ok {
 			offset, size := e.offset, e.hdr.Size
 			openers[ref.ID()] = func() (io.ReadCloser, error) {
-				return io.NopCloser(io.NewSectionReader(spool, offset, size)), nil
+				return spooledFile{io.NewSectionReader(spool, offset, size)}, nil
 			}
 		}
 		if e.hdr.Typeflag == tar.TypeDir {
@@ -168,3 +168,15 @@ func indexTar(r io.Reader, tempDir string) (_ *layerIndex, err error) {
 	}
 	return l, nil
 }
+
+// spooledFile is a file's content in the spool. It is an io.ReaderAt and an
+// io.Seeker, as syft's binary catalogers (Go, Rust, ELF notes, classifiers,
+// ...) need: a reader that hides them would make each one read the whole file
+// into memory (unionreader.GetUnionReader), for every executable of the layer,
+// as many at once as syft's parallelism (one per CPU by default).
+type spooledFile struct {
+	*io.SectionReader
+}
+
+// Close does nothing: the spool is closed with the layerIndex.
+func (spooledFile) Close() error { return nil }
