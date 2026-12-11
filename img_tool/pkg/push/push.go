@@ -154,9 +154,19 @@ func (u *uploader) PushAll(ctx context.Context, ops []api.IndexedPushDeployOpera
 		ref      name.Reference
 		taggable remote.Taggable
 		referrer bool
+		digest   string
+		task     *progress.Task
+		// blobs and sizes are the blobs of the manifest (of every manifest of an
+		// index), which pace the item's progress bar.
+		blobs []string
+		sizes []int64
 	}
 	var items []pushItem
 	var allRefs []PushedReference
+
+	// blobs tracks the progress of every blob upload by repository, so that each
+	// item gets a byte bar of its own (it is nil unless progress bars are shown).
+	blobs := progress.NewBlobs()
 
 	// collect all operations
 	for _, op := range ops {
@@ -168,7 +178,11 @@ func (u *uploader) PushAll(ctx context.Context, ops []api.IndexedPushDeployOpera
 		if err != nil {
 			return nil, err
 		}
-		taggable, err := u.vfsFor(op).Taggable(digest)
+		var repository string
+		if len(refs) > 0 {
+			repository = refs[0].Context().RepositoryStr()
+		}
+		taggable, blobDigests, blobSizes, err := u.observedTaggable(op, digest, blobs, repository)
 		if err != nil {
 			return nil, err
 		}
@@ -181,16 +195,27 @@ func (u *uploader) PushAll(ctx context.Context, ops []api.IndexedPushDeployOpera
 			if tagged && !isTag {
 				continue
 			}
-			items = append(items, pushItem{ref: ref, taggable: taggable, referrer: op.Referrer})
+			items = append(items, pushItem{ref: ref, taggable: taggable, referrer: op.Referrer, digest: digest.String(), blobs: blobDigests, sizes: blobSizes})
 		}
 	}
 
 	pusher := u.pusher
 	if pusher == nil {
-		// The progress context is only needed by TrackTransfers itself; progress is
-		// fed by the update channel below, not through the context, so the push's
-		// own context is left alone.
-		_, progCh, finishProgress := progress.TrackTransfers(ctx, "pushed", "pushing")
+		// The progress context carries the live region the items are shown in;
+		// their bytes are fed by the update channel below. The push's own context
+		// is left alone.
+		progressCtx, progCh, finishProgress := progress.TrackTransfers(ctx, "pushed", "pushing")
+		// Every item is declared upfront, so that the count of the live region is
+		// complete from the start and items waiting for a job show as queued.
+		for i := range items {
+			noun := "image"
+			if items[i].referrer {
+				noun = "referrer"
+			}
+			items[i].task = progress.NewTask(progressCtx, progressLabel(items[i].ref), noun)
+			items[i].task.SetArtifact(progress.ShortDigest(items[i].digest))
+			items[i].task.TrackBlobs(blobs, items[i].ref.Context().RepositoryStr(), items[i].blobs, items[i].sizes)
+		}
 		var err error
 		pusher, err = remote.NewPusher(append(u.remoteOptions, remote.WithJobs(u.jobs), remote.WithProgress(progCh))...)
 		if err != nil {
@@ -236,11 +261,20 @@ func (u *uploader) PushAll(ctx context.Context, ops []api.IndexedPushDeployOpera
 		referrerGroups[i] = append(referrerGroups[i], item)
 	}
 
+	// The registry transport reports the blobs found in the registry, which need
+	// no upload, through the context of the requests made for the push.
+	if blobs != nil {
+		ctx = registryopts.WithBlobObserver(ctx, blobs)
+	}
+
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(u.jobs)
 	for _, item := range images {
 		g.Go(func() error {
-			return pusher.Push(gctx, item.ref, item.taggable)
+			item.task.Start("pushing")
+			err := pusher.Push(gctx, item.ref, item.taggable)
+			item.task.Done(err)
+			return err
 		})
 	}
 	if err := g.Wait(); err != nil {
@@ -252,7 +286,10 @@ func (u *uploader) PushAll(ctx context.Context, ops []api.IndexedPushDeployOpera
 	for _, group := range referrerGroups {
 		g.Go(func() error {
 			for _, item := range group {
-				if err := pushReferrer(gctx, item.ref, item.taggable); err != nil {
+				item.task.Start("pushing referrer")
+				err := pushReferrer(gctx, item.ref, item.taggable)
+				item.task.Done(err)
+				if err != nil {
 					return err
 				}
 			}
@@ -264,6 +301,56 @@ func (u *uploader) PushAll(ctx context.Context, ops []api.IndexedPushDeployOpera
 	}
 
 	return allRefs, nil
+}
+
+// observedVFS is implemented by a VFS (deployvfs.VFS) whose layers can report
+// the bytes read from them, and that lists the blobs of a manifest.
+type observedVFS interface {
+	ObservedTaggable(digest registryv1.Hash, observe func(digest string) func(n int64)) (remote.Taggable, error)
+	DigestsFromRoot(root registryv1.Hash) ([]registryv1.Hash, error)
+}
+
+// observedTaggable returns the taggable of the operation's manifest. When blobs
+// tracks uploads and the operation's VFS supports it, the taggable's layers
+// report their reads to blobs for repository, and the blobs of the manifest are
+// returned with their sizes, to pace the operation's progress bar.
+func (u *uploader) observedTaggable(op api.IndexedPushDeployOperation, digest registryv1.Hash, blobs *progress.Blobs, repository string) (remote.Taggable, []string, []int64, error) {
+	vfs := u.vfsFor(op)
+	observed, ok := vfs.(observedVFS)
+	if blobs == nil || !ok {
+		taggable, err := vfs.Taggable(digest)
+		return taggable, nil, nil, err
+	}
+	taggable, err := observed.ObservedTaggable(digest, blobs.ReadObserver(repository))
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	// Progress only: a manifest whose blobs can't be listed just gets no bar.
+	hashes, err := observed.DigestsFromRoot(digest)
+	if err != nil {
+		return taggable, nil, nil, nil
+	}
+	digests := make([]string, 0, len(hashes))
+	sizes := make([]int64, 0, len(hashes))
+	for _, h := range hashes {
+		size, err := vfs.SizeOf(h)
+		if err != nil {
+			return taggable, nil, nil, nil
+		}
+		digests = append(digests, h.String())
+		sizes = append(sizes, size)
+	}
+	return taggable, digests, sizes, nil
+}
+
+// progressLabel names a pushed reference in the live region: a tag as it is, a
+// digest shortened like the live region shortens blob digests, as the full one
+// would take up the whole row.
+func progressLabel(ref name.Reference) string {
+	if digest, ok := ref.(name.Digest); ok {
+		return digest.Context().String() + "@" + progress.ShortDigest(digest.DigestStr())
+	}
+	return ref.String()
 }
 
 // subjectOf returns the digest of a manifest's subject, or "" if it has none

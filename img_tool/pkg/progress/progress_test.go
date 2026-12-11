@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/google/go-containerregistry/pkg/logs"
+	v1 "github.com/google/go-containerregistry/pkg/v1"
 )
 
 func TestParseMode(t *testing.T) {
@@ -276,27 +277,27 @@ func TestModeNoneIsSilent(t *testing.T) {
 	if err := CompletedWriter(ctx, 2, "sha256:beef"); err != nil {
 		t.Fatalf("CompletedWriter() returned error: %v", err)
 	}
-	if tracker := NewIndeterminate(ctx, "pushing"); tracker.tracker != nil {
-		t.Error("NewIndeterminate() returned a live tracker, want a no-op one")
+	if task := NewTask(ctx, "ghcr.io/acme/api:latest", "image"); task != nil {
+		t.Error("NewTask() returned a live task, want a no-op one")
 	}
 	if got := out.String(); got != "" {
 		t.Errorf("reported progress in ModeNone:\n%s", got)
 	}
 }
 
-func TestLogModeIndeterminateIsNoOp(t *testing.T) {
+func TestLogModeTransfersAndTasksAreNoOps(t *testing.T) {
 	out := setModeForTest(t, ModeLog)
 
-	ctx, stop := InitProgress(context.Background(), "pushed")
-	defer stop()
-
-	// An aggregate byte counter has no crane-style equivalent.
-	tracker := NewIndeterminate(ctx, "pushing")
-	tracker.SetTotal(1024)
-	tracker.SetComplete(512)
-	tracker.Done(nil)
+	// An aggregate byte counter has no crane-style equivalent, and neither has
+	// a task: go-containerregistry logs the lines for registry traffic itself.
+	ctx, updates, finish := TrackTransfers(context.Background(), "pushed", "pushing")
+	updates <- v1.Update{Total: 1024, Complete: 512}
+	task := NewTask(ctx, "ghcr.io/acme/api:latest", "image")
+	task.Start("pushing")
+	task.Done(nil)
+	finish(nil)
 	if got := out.String(); got != "" {
-		t.Errorf("indeterminate tracker logged in ModeLog:\n%s", got)
+		t.Errorf("transfers logged in ModeLog:\n%s", got)
 	}
 }
 

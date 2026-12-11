@@ -97,6 +97,71 @@ type VFS struct {
 	// Settings.ForbidLayerPush (which applies to every layer), this is scoped to
 	// the blobs the deploy itself uploaded to their cross-mount source.
 	mountOnly map[string]struct{}
+	// readObserver, if set, is told about the bytes read from the layers this
+	// view serves (see WithReadObserver).
+	readObserver ReadObserver
+}
+
+// ReadObserver is told about the bytes read from a blob: it is called each
+// time the bytes of the blob with digest are opened, and returns the function
+// called with the number of bytes of every read from that opening. A blob is
+// opened again when its upload is retried, which starts its count over.
+type ReadObserver func(digest string) (read func(n int64))
+
+// WithReadObserver returns a shallow view of vfs whose layers (Layer, RawLayer,
+// and the layers of its images and indexes) report the bytes read from them to
+// observe. The bytes are counted as the consumer reads them, after any
+// prefetching, so for an upload they are the bytes handed to the network.
+func (vfs *VFS) WithReadObserver(observe ReadObserver) *VFS {
+	view := *vfs
+	view.readObserver = observe
+	return &view
+}
+
+// ObservedTaggable is Taggable on a view whose layers report their reads to
+// observe (see WithReadObserver).
+func (vfs *VFS) ObservedTaggable(digest registryv1.Hash, observe func(digest string) func(n int64)) (remote.Taggable, error) {
+	return vfs.WithReadObserver(observe).Taggable(digest)
+}
+
+// observed wraps layer so that its reads are reported to the view's observer.
+func (vfs *VFS) observed(digest string, layer registryv1.Layer) registryv1.Layer {
+	if vfs.readObserver == nil {
+		return layer
+	}
+	return &observedLayer{Layer: layer, digest: digest, observe: vfs.readObserver}
+}
+
+// observedLayer reports the reads of its compressed bytes to a ReadObserver.
+type observedLayer struct {
+	registryv1.Layer
+	digest  string
+	observe ReadObserver
+}
+
+func (l *observedLayer) Compressed() (io.ReadCloser, error) {
+	rc, err := l.Layer.Compressed()
+	if err != nil {
+		return nil, err
+	}
+	read := l.observe(l.digest)
+	if read == nil {
+		return rc, nil
+	}
+	return &observedReader{ReadCloser: rc, read: read}, nil
+}
+
+type observedReader struct {
+	io.ReadCloser
+	read func(n int64)
+}
+
+func (r *observedReader) Read(p []byte) (int, error) {
+	n, err := r.ReadCloser.Read(p)
+	if n > 0 {
+		r.read(int64(n))
+	}
+	return n, err
 }
 
 // CrossMountPlan overrides the cross-mount sources of a VFS view.
@@ -186,7 +251,7 @@ func (vfs *VFS) Layer(digest registryv1.Hash) (registryv1.Layer, error) {
 	if vfs.dm.Settings.ForbidLayerPush || mountOnly {
 		layer = noUploadLayer{blobEntry: entry, reason: uploadForbiddenReason(mountOnly, hint)}
 	} else {
-		layer = prefetch.NewLayer(entry)
+		layer = vfs.observed(digest.String(), prefetch.NewLayer(entry))
 	}
 
 	if hasHint {
@@ -231,7 +296,7 @@ func (vfs *VFS) RawLayer(digest registryv1.Hash) (registryv1.Layer, error) {
 	if !found {
 		return nil, fmt.Errorf("layer with digest %s not found in VFS", digest.String())
 	}
-	return prefetch.NewLayer(entry), nil
+	return vfs.observed(digest.String(), prefetch.NewLayer(entry)), nil
 }
 
 // NewLayer builds a registryv1.Layer from a known descriptor and an opener that

@@ -63,10 +63,10 @@ func (l *loader) containerizationClient(ctx context.Context) containerizationSto
 	}
 	client, err := connect(ctx)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "\n\033[33mWARNING: Could not reach the container daemon directly.\033[0m\n%v\n", err)
-		fmt.Fprintln(os.Stderr, "Falling back to 'container image load', which copies every blob instead of only the missing ones.")
-		fmt.Fprintln(os.Stderr, "Is the container system running? Start it with 'container system start'.")
-		fmt.Fprintln(os.Stderr, "")
+		progress.Fprintf(os.Stderr, "\n\033[33mWARNING: Could not reach the container daemon directly.\033[0m\n%v\n", err)
+		progress.Fprintln(os.Stderr, "Falling back to 'container image load', which copies every blob instead of only the missing ones.")
+		progress.Fprintln(os.Stderr, "Is the container system running? Start it with 'container system start'.")
+		progress.Fprintln(os.Stderr, "")
 		return nil
 	}
 	return client
@@ -126,9 +126,9 @@ func (l *loader) loadContainerization(ctx context.Context, store containerizatio
 
 	var loadedTags []string
 	for _, op := range loaded {
-		fmt.Printf("%s\n", op.digest)
+		progress.Fprintf(os.Stdout, "%s\n", op.digest)
 		for _, tag := range op.tags {
-			fmt.Printf("%s\n", tag)
+			progress.Fprintf(os.Stdout, "%s\n", tag)
 		}
 		loadedTags = append(loadedTags, op.tags...)
 	}

@@ -3,6 +3,7 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "registryopts",
     srcs = [
+        "blobobserver.go",
         "concurrency.go",
         "mountorigin.go",
         "redirectrefresh.go",
@@ -24,6 +25,7 @@ go_test(
     name = "registryopts_test",
     size = "small",
     srcs = [
+        "blobobserver_test.go",
         "concurrency_test.go",
         "mountorigin_test.go",
         "redirectrefresh_test.go",

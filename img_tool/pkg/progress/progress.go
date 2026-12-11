@@ -4,86 +4,90 @@ import (
 	"context"
 	"errors"
 	"io"
-	"os"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/google/go-containerregistry/pkg/logs"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
-	"github.com/jedib0t/go-pretty/v6/progress"
 )
 
 type contextKey string
 
 const (
-	writerKey   contextKey = "progressWriter"
+	batchKey    contextKey = "progressBatch"
 	trackersKey contextKey = "progressTrackers"
 	logVerbKey  contextKey = "progressLogVerb"
 )
+
+// batchContext is what InitProgress puts in the context in ModeBar.
+type batchContext struct {
+	s *session
+	b *batch
+}
 
 // InitProgress starts progress reporting for multiple concurrent operations.
 // Returns a context to hand to the reporting functions below and a stop
 // function to call when done.
 //
-// doneMessage describes a finished transfer ("pushed", "loaded"): it labels the
-// completed progress bars in ModeBar and is the verb of the per-blob lines in
-// ModeLog.
+// doneMessage describes a finished transfer ("pushed", "loaded"): it is the
+// verb of the summary line in ModeBar ("pushed 3 images") and of the per-blob
+// lines in ModeLog.
+//
+// In ModeBar, batches that run at the same time share one live region (see
+// Begin): it is drawn while any of them is active.
 //
 // Usage:
 //
 //	ctx, stop := progress.InitProgress(ctx, "pushed")
 //	defer stop()
 func InitProgress(ctx context.Context, doneMessage string) (context.Context, func()) {
+	return initProgress(ctx, doneMessage, "")
+}
+
+// initProgress is InitProgress with the message shown by the batch's running
+// tasks that don't set one of their own.
+func initProgress(ctx context.Context, doneMessage, message string) (context.Context, func()) {
 	switch CurrentMode() {
 	case ModeBar:
-		// fall through to the progress bar setup below
+		// fall through to the live region setup below
 	case ModeLog:
 		return context.WithValue(ctx, logVerbKey, doneMessage), func() {}
 	default:
 		return ctx, func() {} // no-op when progress is not reported
 	}
-
-	pw := progress.NewWriter()
-	pw.SetAutoStop(false)
-
-	style := progress.StyleDefault
-	style.Visibility.Time = false
-	style.Visibility.Percentage = true
-	style.Visibility.Speed = true
-	style.Visibility.Tracker = true
-	style.Visibility.Value = true
-	style.Options.DoneString = doneMessage
-	pw.SetStyle(style)
-
-	pw.SetTrackerLength(60)
-	pw.SetTrackerPosition(progress.PositionRight)
-	pw.SetUpdateFrequency(100 * time.Millisecond)
-	pw.SetOutputWriter(os.Stderr)
-
-	go pw.Render()
-
-	ctx = context.WithValue(ctx, writerKey, pw)
-	return ctx, func() {
-		// This is a bit silly, but we see visual glitches if we don't sleep after calling Stop.
-		// If the image push completes too quickly, the final progress bar
-		// doesn't render properly. Adding a small delay ensures it shows up.
-		pw.Stop()
-		time.Sleep(110 * time.Millisecond)
+	if message == "" {
+		message = presentTense(doneMessage)
 	}
+	s, b, stop := startBatch(doneMessage, message)
+	return context.WithValue(ctx, batchKey, batchContext{s: s, b: b}), stop
 }
 
-// fromContext retrieves the progress writer from the context, if any.
-func fromContext(ctx context.Context) progress.Writer {
-	if pw, ok := ctx.Value(writerKey).(progress.Writer); ok {
-		return pw
+// presentTense turns the verb of a finished transfer into the message of one
+// in flight: "pushed" into "pushing".
+func presentTense(verb string) string {
+	switch verb {
+	case "":
+		return ""
+	case "staged":
+		return "staging"
 	}
-	return nil
+	if stem, ok := strings.CutSuffix(verb, "ed"); ok {
+		return stem + "ing"
+	}
+	return verb
 }
 
-// trackersFromContext retrieves the pre-declared trackers map from the context, if any.
-func trackersFromContext(ctx context.Context) map[string]*progress.Tracker {
-	if trackers, ok := ctx.Value(trackersKey).(map[string]*progress.Tracker); ok {
+// batchFromContext retrieves the live region batch from the context, if any.
+func batchFromContext(ctx context.Context) (*batch, *session) {
+	if bc, ok := ctx.Value(batchKey).(batchContext); ok {
+		return bc.b, bc.s
+	}
+	return nil, nil
+}
+
+// trackersFromContext retrieves the pre-declared tasks from the context, if any.
+func trackersFromContext(ctx context.Context) map[string]*Task {
+	if trackers, ok := ctx.Value(trackersKey).(map[string]*Task); ok {
 		return trackers
 	}
 	return nil
@@ -93,65 +97,78 @@ func trackersFromContext(ctx context.Context) map[string]*progress.Tracker {
 // ("pushed", "loaded") from the context, as set by InitProgress. It reports
 // false if the context was not derived from an InitProgress context, in which
 // case nothing is reported - just like ModeBar reports nothing without a
-// progress writer in the context.
+// batch in the context.
 func logVerbFromContext(ctx context.Context) (string, bool) {
 	verb, ok := ctx.Value(logVerbKey).(string)
 	return verb, ok
 }
 
-// DeclareTrackers pre-creates progress trackers in the specified order with DeferStart enabled.
-// This allows displaying all trackers in a deterministic order, even before they start.
+// DeclareTrackers declares a queued blob transfer per name, in order, so that
+// the live region counts all of them from the start and the bar is paced by
+// their sizes before any of them starts.
 //
-// The trackers are attached to the context and will be automatically used when calling
-// progress.Writer() with a matching name. If no pre-declared tracker exists for a name,
-// a new one will be created dynamically.
+// The declared transfers are attached to the context and are used by Writer and
+// CompletedWriter for a matching name. Names that were not declared get a
+// transfer of their own when they are reported.
 //
 // Usage:
 //
-//	ctx, stop := progress.InitProgress(ctx, "done")
+//	ctx, stop := progress.InitProgress(ctx, "loaded")
 //	defer stop()
 //
-//	// Declare all trackers upfront in desired order
-//	ctx = progress.DeclareTrackers(ctx, []string{"layer1", "layer2", "layer3"})
+//	// Declare all transfers upfront in the desired order
+//	ctx = progress.DeclareTrackers(ctx, []string{"layer1", "layer2", "layer3"}, sizes)
 //
-//	// Later, when actually processing each layer, the tracker will start
-//	pw, _ := progress.Writer(ctx, size1, "layer1") // Uses pre-declared tracker
-//	pw, _ := progress.Writer(ctx, size2, "layer2") // Uses pre-declared tracker
+//	// Later, when actually processing each layer, its declared transfer starts
+//	pw, _ := progress.Writer(ctx, size1, "layer1")
 func DeclareTrackers(ctx context.Context, names []string, sizes []int64) context.Context {
-	pw := fromContext(ctx)
-	if pw == nil {
-		// No progress writer, nothing to do
+	if CurrentMode() != ModeBar {
 		return ctx
 	}
-
+	b, s := batchFromContext(ctx)
+	if b == nil {
+		return ctx
+	}
 	if len(names) != len(sizes) {
 		panic("DeclareTrackers: names and sizes length mismatch")
 	}
 
-	trackers := make(map[string]*progress.Tracker)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	trackers := make(map[string]*Task, len(names))
 	for i, name := range names {
-		tracker := &progress.Tracker{
-			Message:    barLabel(name),
-			Total:      sizes[i],
-			Units:      progress.UnitsBytes,
-			DeferStart: true,
-		}
-		pw.AppendTracker(tracker)
-		trackers[name] = tracker
+		t := s.newTask(b, barLabel(name), "blob")
+		t.hasBytes = true
+		t.total.Store(sizes[i])
+		trackers[name] = t
 	}
-
 	return context.WithValue(ctx, trackersKey, trackers)
 }
 
-// Writer creates an io.Writer that tracks progress for a single operation.
-// The io.Writer should be used with io.MultiWriter to track progress while writing to a destination.
+// blobTask returns the declared transfer for desc, or a new one. Called with
+// s.mu held.
+func blobTask(ctx context.Context, s *session, b *batch, size int64, desc string) *Task {
+	if t, ok := trackersFromContext(ctx)[desc]; ok {
+		t.total.Store(size)
+		return t
+	}
+	t := s.newTask(b, barLabel(desc), "blob")
+	t.hasBytes = true
+	t.total.Store(size)
+	return t
+}
+
+// Writer creates an io.Writer that tracks progress for a single transfer.
+// The io.Writer should be used with io.MultiWriter to track progress while
+// writing to a destination.
 //
-// In ModeBar, a pre-declared tracker for the given description (via
-// DeclareTrackers) is used if one exists, and a new tracker is appended
-// dynamically otherwise. ModeLog doesn't report a transfer while it is in
-// flight; call Transferred once it finished.
+// In ModeBar, the transfer gets a row in the live region, with its bytes, its
+// rate and a bar, and leaves it once size bytes were written. A transfer
+// declared with DeclareTrackers is used if one exists for desc. ModeLog doesn't
+// report a transfer while it is in flight; call Transferred once it finished.
 //
-// Returns an error if progress bars are requested but no progress writer is in the context.
+// Returns an error if progress bars are requested but there is no InitProgress
+// batch in the context.
 //
 // Usage:
 //
@@ -166,39 +183,26 @@ func Writer(ctx context.Context, size int64, desc string) (io.Writer, error) {
 	if CurrentMode() != ModeBar {
 		return io.Discard, nil
 	}
-
-	pw := fromContext(ctx)
-	if pw == nil {
+	b, s := batchFromContext(ctx)
+	if b == nil {
 		return nil, errors.New("no progress writer in context")
 	}
 
-	// Check if a pre-declared tracker exists for this name
-	trackers := trackersFromContext(ctx)
-	if trackers != nil {
-		if tracker, exists := trackers[desc]; exists {
-			// Use the pre-declared tracker and update its total
-			// The tracker will automatically start when we begin writing to it
-			tracker.UpdateTotal(size)
-			return &trackerWriter{tracker: tracker}, nil
-		}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := blobTask(ctx, s, b, size, desc)
+	t.start("")
+	if size == 0 {
+		t.finish(taskDone, nil)
 	}
-
-	// No pre-declared tracker, create a new one dynamically
-	tracker := &progress.Tracker{
-		Message: barLabel(desc),
-		Total:   size,
-		Units:   progress.UnitsBytes,
-	}
-	pw.AppendTracker(tracker)
-
-	return &trackerWriter{tracker: tracker}, nil
+	return &taskWriter{task: t}, nil
 }
 
 // Transferred reports a transfer that finished, once its bytes are committed at
 // the destination: crane's "pushed blob: <desc>" line in ModeLog, with the verb
 // taken from InitProgress's doneMessage ("pushed", "loaded").
 //
-// It is a no-op in ModeBar, where the tracker of the matching Writer completes
+// It is a no-op in ModeBar, where the transfer of the matching Writer finishes
 // as the bytes are written.
 func Transferred(ctx context.Context, desc string) {
 	if CurrentMode() != ModeLog {
@@ -209,13 +213,14 @@ func Transferred(ctx context.Context, desc string) {
 	}
 }
 
-// CompletedWriter reports an operation that finished without transferring any
-// bytes because the destination already had them: a full progress bar in
-// ModeBar, and crane's "existing blob" line in ModeLog.
+// CompletedWriter reports a transfer that was not needed because the
+// destination already had the blob: it counts as finished in ModeBar (and as
+// "already present" in the summary line) without ever getting a row, and is
+// crane's "existing blob" line in ModeLog.
 func CompletedWriter(ctx context.Context, size int64, desc string) error {
 	switch CurrentMode() {
 	case ModeBar:
-		// fall through to the tracker setup below
+		// fall through to the task setup below
 	case ModeLog:
 		if _, ok := logVerbFromContext(ctx); ok {
 			logs.Progress.Printf("existing blob: %s", desc)
@@ -225,48 +230,31 @@ func CompletedWriter(ctx context.Context, size int64, desc string) error {
 		return nil
 	}
 
-	pw := fromContext(ctx)
-	if pw == nil {
+	b, s := batchFromContext(ctx)
+	if b == nil {
 		return errors.New("no progress writer in context")
 	}
-
-	// Check if a pre-declared tracker exists for this name
-	trackers := trackersFromContext(ctx)
-	if trackers != nil {
-		if tracker, exists := trackers[desc]; exists {
-			// Use the pre-declared tracker, mark as completed
-			tracker.UpdateTotal(size)
-			tracker.MarkAsDone()
-			return nil
-		}
-	}
-
-	// No pre-declared tracker, create a completed one dynamically
-	tracker := &progress.Tracker{
-		Message: barLabel(desc),
-		Total:   size,
-		Units:   progress.UnitsBytes,
-	}
-	pw.AppendTracker(tracker)
-	tracker.SetValue(size)
-	tracker.MarkAsDone()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := blobTask(ctx, s, b, size, desc)
+	t.complete.Store(size)
+	t.finish(taskSkipped, nil)
 	return nil
 }
 
-type trackerWriter struct {
-	tracker *progress.Tracker
+type taskWriter struct {
+	task *Task
 }
 
-func (tw *trackerWriter) Write(p []byte) (int, error) {
-	n := len(p)
-	tw.tracker.Increment(int64(n))
-	return n, nil
+func (tw *taskWriter) Write(p []byte) (int, error) {
+	tw.task.add(int64(len(p)))
+	return len(p), nil
 }
 
 // barLabel shortens a digest to the first 12 hex characters, which is what the
-// progress bars are labelled with - a full digest would make every line wrap.
-// Descriptions that are not digests are used as they are. The log lines always
-// carry the full digest, like crane's do.
+// rows of the live region are labelled with - a full digest would take up the
+// whole row. Descriptions that are not digests are used as they are. The log
+// lines always carry the full digest, like crane's do.
 func barLabel(desc string) string {
 	_, hex, ok := strings.Cut(desc, ":")
 	if !ok || len(hex) <= shortDigestLength {
@@ -281,75 +269,12 @@ func barLabel(desc string) string {
 }
 
 // shortDigestLength is the number of hex characters of a digest shown in a
-// progress bar's label.
+// row's label.
 const shortDigestLength = 12
 
-// Indeterminate represents a progress tracker with an initially unknown total.
-// The total can be updated once known using SetTotal, and progress is updated with SetComplete.
-type Indeterminate struct {
-	tracker *progress.Tracker
-}
-
-// SetTotal updates the total size for the indeterminate tracker.
-func (i *Indeterminate) SetTotal(total int64) {
-	if i.tracker != nil {
-		i.tracker.UpdateTotal(total)
-	}
-}
-
-// SetComplete updates the current progress value for the indeterminate tracker.
-func (i *Indeterminate) SetComplete(complete int64) {
-	if i.tracker != nil {
-		i.tracker.SetValue(complete)
-	}
-}
-
-func (i *Indeterminate) Done(err error) {
-	if i.tracker == nil {
-		return
-	}
-	if err == nil {
-		i.tracker.MarkAsDone()
-		return
-	}
-	i.tracker.MarkAsErrored()
-}
-
-// NewIndeterminate creates a new indeterminate progress tracker.
-// If a progress writer is attached to the context (via InitProgress), it will add a tracker to it.
-// Otherwise, returns a no-op tracker.
-//
-// An aggregate byte counter has no crane-style equivalent, so this is a no-op
-// tracker in ModeLog: the per-blob lines are reported by go-containerregistry
-// and by Writer/CompletedWriter instead.
-//
-// Usage:
-//
-//	ctx, stop := progress.InitProgress(ctx)
-//	defer stop()
-//
-//	tracker := progress.NewIndeterminate(ctx, "uploading")
-//	tracker.SetTotal(totalSize) // once known
-//	tracker.SetComplete(bytesUploaded) // as progress is made
-func NewIndeterminate(ctx context.Context, message string) *Indeterminate {
-	if CurrentMode() != ModeBar {
-		return &Indeterminate{} // Return empty struct when progress bars are off
-	}
-
-	pw := fromContext(ctx)
-	if pw == nil {
-		// No progress writer in context, return no-op tracker
-		return &Indeterminate{}
-	}
-
-	tracker := &progress.Tracker{
-		Message: message,
-		Total:   0, // Indeterminate initially
-		Units:   progress.UnitsBytes,
-	}
-	pw.AppendTracker(tracker)
-
-	return &Indeterminate{tracker: tracker}
+// ShortDigest shortens a digest the way the live region labels blobs.
+func ShortDigest(digest string) string {
+	return barLabel(digest)
 }
 
 // transferUpdateBuffer is the capacity of the channel handed to
@@ -357,15 +282,18 @@ func NewIndeterminate(ctx context.Context, message string) *Indeterminate {
 // the buffer keeps a burst of uploads from blocking on the drain goroutine.
 const transferUpdateBuffer = 256
 
-// TrackTransfers starts aggregate progress reporting for a batch of registry
-// transfers and returns the channel to hand to remote.WithProgress.
+// TrackTransfers starts progress reporting for a batch of registry transfers
+// and returns the context for the batch's tasks (see NewTask) and the channel
+// to hand to remote.WithProgress.
 //
-// doneVerb labels a finished transfer ("pushed", "staged"); label names the
-// aggregate bar while the batch runs ("pushing", "staging blobs"). Call finish
-// with the batch's error (nil on success) once every transfer has completed: it
-// closes the channel, drains it, and tears the reporting down. Calling it more
-// than once is a no-op, so it is safe to call it on an early-return path and from
-// a deferred call.
+// doneVerb labels a finished transfer ("pushed", "uploaded") in the summary
+// line; label is what the batch's running tasks show they are doing unless
+// they say otherwise ("pushing", "uploading shared blobs"). go-containerregistry
+// reports the bytes of all of a pusher's transfers as one sum, which paces the
+// header of the live region. Call finish with the batch's error (nil on
+// success) once every transfer has completed: it closes the channel, drains
+// it, and tears the reporting down. Calling it more than once is a no-op, so
+// it is safe to call it on an early-return path and from a deferred call.
 //
 // Usage:
 //
@@ -377,8 +305,8 @@ const transferUpdateBuffer = 256
 //	}
 //	defer func() { finish(retErr) }()
 func TrackTransfers(ctx context.Context, doneVerb, label string) (context.Context, chan v1.Update, func(error)) {
-	ctx, stop := InitProgress(ctx, doneVerb)
-	tracker := NewIndeterminate(ctx, label)
+	ctx, stop := initProgress(ctx, doneVerb, label)
+	src := newSource(ctx)
 
 	updates := make(chan v1.Update, transferUpdateBuffer)
 	var drained sync.WaitGroup
@@ -386,18 +314,37 @@ func TrackTransfers(ctx context.Context, doneVerb, label string) (context.Contex
 	go func() {
 		defer drained.Done()
 		for update := range updates {
-			tracker.SetTotal(update.Total)
-			tracker.SetComplete(update.Complete)
+			if src != nil && update.Error == nil {
+				src.total.Store(update.Total)
+				src.complete.Store(update.Complete)
+			}
 		}
 	}()
 
 	var once sync.Once
-	return ctx, updates, func(err error) {
+	return ctx, updates, func(error) {
 		once.Do(func() {
 			close(updates)
 			drained.Wait()
-			tracker.Done(err)
+			if src != nil {
+				src.done.Store(true)
+			}
 			stop()
 		})
 	}
+}
+
+// newSource adds an aggregate byte counter to the batch in ctx, or returns nil
+// if there is none.
+func newSource(ctx context.Context) *source {
+	b, s := batchFromContext(ctx)
+	if b == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	src := &source{batch: b, started: s.now()}
+	s.sources = append(s.sources, src)
+	b.sources = append(b.sources, src)
+	return src
 }

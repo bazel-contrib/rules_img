@@ -210,7 +210,12 @@ func DeployProcess(ctx context.Context, args []string) {
 		},
 	}
 
-	if err := DeployWithExtras(ctx, rawRequest, opts); err != nil {
+	// One live region for the whole deploy: its header counts everything it
+	// pushes, uploads and loads, and its summary line is left behind at the end.
+	endProgress := progress.Begin("deploy")
+	err = DeployWithExtras(ctx, rawRequest, opts)
+	endProgress(err)
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error during deploy: %v\n", err)
 		os.Exit(1)
 	}
@@ -744,11 +749,13 @@ func applyRegistryTagOperations(ctx context.Context, vfsForOperation func(string
 // It is used when req.Settings.BlobRepository is set: after this returns, the
 // manifest push cross-mounts the blobs from the staging repository. pushTransport
 // routes the uploads through the configured push gateway (if any).
-func preUploadStagingBlobs(ctx context.Context, vfs *deployvfs.VFS, ops []api.IndexedPushDeployOperation, blobRepository, overrideRegistry string, jobs int, pushTransport http.RoundTripper) error {
+func preUploadStagingBlobs(ctx context.Context, vfs *deployvfs.VFS, ops []api.IndexedPushDeployOperation, blobRepository, overrideRegistry string, jobs int, pushTransport http.RoundTripper) (retErr error) {
 	if jobs < 1 {
 		jobs = 1
 	}
-	pusher, err := remote.NewPusher(registryopts.Default().WithTransport(pushTransport).WithJobs(jobs).Remote()...)
+	progressCtx, progCh, finishProgress := progress.TrackTransfers(ctx, "staged", "staging")
+	defer func() { finishProgress(retErr) }()
+	pusher, err := remote.NewPusher(append(registryopts.Default().WithTransport(pushTransport).WithJobs(jobs).Remote(), remote.WithProgress(progCh))...)
 	if err != nil {
 		return fmt.Errorf("creating pusher: %w", err)
 	}
@@ -784,12 +791,29 @@ func preUploadStagingBlobs(ctx context.Context, vfs *deployvfs.VFS, ops []api.In
 		}
 	}
 
+	// Each upload's row gets a byte bar: its reads are counted, and the registry
+	// transport completes it if the registry turns out to have the blob.
+	blobs := progress.NewBlobs()
+	tasks := make([]*progress.Task, len(items))
+	for i, it := range items {
+		tasks[i] = progress.NewTask(progressCtx, progress.ShortDigest(it.digest.String()), "blob")
+		tasks[i].SetArtifact(it.repo.String())
+		if size, err := vfs.SizeOf(it.digest); err == nil {
+			tasks[i].TrackBlobs(blobs, it.repo.RepositoryStr(), []string{it.digest.String()}, []int64{size})
+		}
+	}
+	if blobs != nil {
+		ctx = registryopts.WithBlobObserver(ctx, blobs)
+	}
+
 	g, ctx := errgroup.WithContext(ctx)
 	g.SetLimit(jobs)
-	for _, it := range items {
-		it := it
-		g.Go(func() error {
-			layer, err := vfs.RawLayer(it.digest)
+	for i, it := range items {
+		it, task := it, tasks[i]
+		g.Go(func() (err error) {
+			task.Start("")
+			defer func() { task.Done(err) }()
+			layer, err := vfs.WithReadObserver(blobs.ReadObserver(it.repo.RepositoryStr())).RawLayer(it.digest)
 			if err != nil {
 				return fmt.Errorf("resolving blob %s: %w", it.digest, err)
 			}

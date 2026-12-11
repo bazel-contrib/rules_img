@@ -162,8 +162,8 @@ func (l *loader) LoadAll(ctx context.Context, ops []api.IndexedLoadDeployOperati
 	if hasDocker {
 		if endpoint := docker.EffectiveDaemonHost(ctx); endpoint.Remote {
 			upgradeDockerLoads = false
-			fmt.Fprintf(os.Stderr, "\033[33mNOTE:\033[0m %s points at a non-local Docker daemon (%s).\n", endpoint.Source, endpoint.Host)
-			fmt.Fprintln(os.Stderr, "Using 'docker load' instead of loading into the local containerd, so the image reaches that daemon.")
+			progress.Fprintf(os.Stderr, "\033[33mNOTE:\033[0m %s points at a non-local Docker daemon (%s).\n", endpoint.Source, endpoint.Host)
+			progress.Fprintln(os.Stderr, "Using 'docker load' instead of loading into the local containerd, so the image reaches that daemon.")
 		} else if err := containerd.DockerUsesContainerd(ctx); err != nil {
 			upgradeDockerLoads = false
 			printDockerLoadFallbackWarning("Docker does not read its images from containerd.", err)
@@ -307,7 +307,7 @@ func (l *loader) loadContainerd(ctx context.Context, op api.IndexedLoadDeployOpe
 	}
 
 	// Print digest once
-	fmt.Printf("%s\n", target.Digest)
+	progress.Fprintf(os.Stdout, "%s\n", target.Digest)
 
 	var loadedTags []string
 	allTags, err := l.tags(op)
@@ -328,7 +328,7 @@ func (l *loader) loadContainerd(ctx context.Context, op api.IndexedLoadDeployOpe
 		}
 
 		// Print tag without digest
-		fmt.Printf("%s\n", tag)
+		progress.Fprintf(os.Stdout, "%s\n", tag)
 		loadedTags = append(loadedTags, tag)
 	}
 
@@ -504,7 +504,7 @@ func (l *loader) streamToStdout(ctx context.Context, op api.IndexedLoadDeployOpe
 	}
 	// Print tags to stderr (stdout has the tar)
 	for _, tag := range tags {
-		fmt.Fprintln(os.Stderr, tag)
+		progress.Fprintln(os.Stderr, tag)
 	}
 	return tags, nil
 }
@@ -535,26 +535,26 @@ func (l *loader) connect(ctx context.Context, daemon string, showDockerWarnings 
 // printDockerLoadFallbackWarning explains why the direct containerd path is
 // unavailable and what falling back to `docker load` costs.
 func printDockerLoadFallbackWarning(headline string, cause error) {
-	fmt.Fprintf(os.Stderr, "\n\033[33mWARNING: %s\033[0m\n", headline)
+	progress.Fprintf(os.Stderr, "\n\033[33mWARNING: %s\033[0m\n", headline)
 	if cause != nil {
-		fmt.Fprintf(os.Stderr, "%v\n", cause)
+		progress.Fprintf(os.Stderr, "%v\n", cause)
 	}
-	fmt.Fprintln(os.Stderr, "This will use 'docker load' which is significantly slower than direct containerd loading.")
-	fmt.Fprintln(os.Stderr, "")
-	fmt.Fprintln(os.Stderr, "\033[33mIMPORTANT: The digest of the image will be different due to the use of 'docker load'.\033[0m")
-	fmt.Fprintln(os.Stderr, "Docker load creates a custom Docker manifest that doesn't adhere to OCI spec.")
-	fmt.Fprintln(os.Stderr, "If you can load into the containerd backend, you can load the exact OCI image with the expected digest.")
-	fmt.Fprintln(os.Stderr, "See: https://github.com/bazel-contrib/rules_img/issues/76")
-	fmt.Fprintln(os.Stderr, "")
+	progress.Fprintln(os.Stderr, "This will use 'docker load' which is significantly slower than direct containerd loading.")
+	progress.Fprintln(os.Stderr, "")
+	progress.Fprintln(os.Stderr, "\033[33mIMPORTANT: The digest of the image will be different due to the use of 'docker load'.\033[0m")
+	progress.Fprintln(os.Stderr, "Docker load creates a custom Docker manifest that doesn't adhere to OCI spec.")
+	progress.Fprintln(os.Stderr, "If you can load into the containerd backend, you can load the exact OCI image with the expected digest.")
+	progress.Fprintln(os.Stderr, "See: https://github.com/bazel-contrib/rules_img/issues/76")
+	progress.Fprintln(os.Stderr, "")
 	if runtime.GOOS == "darwin" {
-		fmt.Fprintln(os.Stderr, "\033[33mmacOS note:\033[0m On macOS, containerd runs in a Linux VM, so the containerd socket")
-		fmt.Fprintln(os.Stderr, "is never accessible from the host. Docker is working on exposing the content store")
-		fmt.Fprintln(os.Stderr, "via the docker socket, which will soon make incremental loading available via the docker socket.")
-		fmt.Fprintln(os.Stderr, "")
+		progress.Fprintln(os.Stderr, "\033[33mmacOS note:\033[0m On macOS, containerd runs in a Linux VM, so the containerd socket")
+		progress.Fprintln(os.Stderr, "is never accessible from the host. Docker is working on exposing the content store")
+		progress.Fprintln(os.Stderr, "via the docker socket, which will soon make incremental loading available via the docker socket.")
+		progress.Fprintln(os.Stderr, "")
 	} else {
-		fmt.Fprintln(os.Stderr, "If Docker is not configured to read its images from containerd, see:")
-		fmt.Fprintln(os.Stderr, "  https://docs.docker.com/storage/containerd/")
-		fmt.Fprintln(os.Stderr, "")
+		progress.Fprintln(os.Stderr, "If Docker is not configured to read its images from containerd, see:")
+		progress.Fprintln(os.Stderr, "  https://docs.docker.com/storage/containerd/")
+		progress.Fprintln(os.Stderr, "")
 	}
 }
 
