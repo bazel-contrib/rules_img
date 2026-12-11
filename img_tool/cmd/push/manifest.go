@@ -102,9 +102,9 @@ func pushManifest(ctx context.Context, requestFile string, ociLayouts, layerResu
 	}
 	// Push the manifest(s) by digest only: the tags stay unwritten until a later
 	// `img deploy` (or a `content=all` build-time push) writes them, so a build
-	// never moves a tag to content that has not been deployed yet. The uploader
-	// always pushes the digest reference, so dropping the tags leaves the image
-	// fully retrievable by digest.
+	// never moves a tag to content that has not been deployed yet. Without tags
+	// the uploader pushes the digest reference, so dropping the tags leaves the
+	// image fully retrievable by digest.
 	if skipTags {
 		for i := range pushOps {
 			pushOps[i].Tags = nil

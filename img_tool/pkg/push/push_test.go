@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/go-containerregistry/pkg/logs"
@@ -71,14 +72,17 @@ func TestPushAllReportsCraneStyleProgress(t *testing.T) {
 			t.Errorf("progress line %q is not in crane's format", line)
 		}
 	}
-	// Every layer and the config are reported as uploaded, and every reference
-	// gets crane's "<ref>: digest: <digest> size: <size>" line.
+	// Every layer and the config are reported as uploaded, and every tag gets
+	// crane's "<ref>: digest: <digest> size: <size>" line.
 	for _, blob := range blobDigests(t, image) {
 		if want := "pushed blob: " + blob; !strings.Contains(got, want) {
 			t.Errorf("missing %q in progress output:\n%s", want, got)
 		}
 	}
 	for _, ref := range wantRefs {
+		if !ref.Tag {
+			continue
+		}
 		if want := fmt.Sprintf("%s: digest: %s size:", ref.Ref, digest); !strings.Contains(got, want) {
 			t.Errorf("missing %q in progress output:\n%s", want, got)
 		}
@@ -206,6 +210,52 @@ func TestPushAllMarksReferrerReferences(t *testing.T) {
 	}
 	if !slices.Equal(pushed, want) {
 		t.Errorf("PushAll() = %+v, want %+v", pushed, want)
+	}
+}
+
+// TestPushAllPutsTaggedManifestsOnlyByTag checks that a manifest pushed with
+// tags is put once per tag, and not by digest as well: a registry stores a
+// manifest put by tag under its digest too. Without tags, the manifest is put
+// by digest.
+func TestPushAllPutsTaggedManifestsOnlyByTag(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		tags []string
+	}{
+		{name: "tagged", tags: []string{"latest", "v1"}},
+		{name: "untagged"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			host, _, rt := newTestRegistryTransport(t)
+			recorder := &manifestPutRecorder{next: rt}
+			transport := remote.WithTransport(recorder)
+
+			image, err := random.Image(256, 1)
+			if err != nil {
+				t.Fatalf("creating test image: %v", err)
+			}
+			digest, err := image.Digest()
+			if err != nil {
+				t.Fatalf("digesting test image: %v", err)
+			}
+			vfs := imageVFS{}
+			vfs.add(t, image)
+
+			if _, err := NewBuilder(vfs).WithJobs(1).WithRemoteOptions(transport).Build().
+				PushAll(context.Background(), pushOps(host, "test/image", digest, tc.tags...), "eager"); err != nil {
+				t.Fatalf("PushAll() returned error: %v", err)
+			}
+
+			want := tc.tags
+			if len(want) == 0 {
+				want = []string{digest.String()}
+			}
+			got := recorder.puts()
+			slices.Sort(got)
+			if !slices.Equal(got, want) {
+				t.Errorf("put the manifest as %v, want %v", got, want)
+			}
+		})
 	}
 }
 
@@ -468,6 +518,31 @@ func (t *handlerTransport) RoundTrip(request *http.Request) (*http.Response, err
 	response := recorder.Result()
 	response.Request = request
 	return response, nil
+}
+
+// manifestPutRecorder records the reference (tag or digest) of every manifest
+// put through it.
+type manifestPutRecorder struct {
+	next http.RoundTripper
+	mu   sync.Mutex
+	refs []string
+}
+
+func (r *manifestPutRecorder) RoundTrip(request *http.Request) (*http.Response, error) {
+	if request.Method == http.MethodPut {
+		if _, ref, ok := strings.Cut(request.URL.Path, "/manifests/"); ok {
+			r.mu.Lock()
+			r.refs = append(r.refs, ref)
+			r.mu.Unlock()
+		}
+	}
+	return r.next.RoundTrip(request)
+}
+
+func (r *manifestPutRecorder) puts() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.refs)
 }
 
 // TestPushAllKeepsEveryReferrerOfASubject pushes several referrers of one image
