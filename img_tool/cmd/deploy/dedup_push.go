@@ -1067,7 +1067,7 @@ func uploadDedupBlobs(ctx context.Context, vfs *deployvfs.VFS, plan *dedupPlan, 
 		return nil
 	}
 
-	_, progCh, finishProgress := progress.TrackTransfers(ctx, "uploaded", "uploading shared blobs")
+	progressCtx, progCh, finishProgress := progress.TrackTransfers(ctx, "uploaded", "uploading shared blobs")
 	pusher, err := remote.NewPusher(append(remoteOptions, remote.WithJobs(jobs), remote.WithProgress(progCh))...)
 	if err != nil {
 		finishProgress(err)
@@ -1081,15 +1081,31 @@ func uploadDedupBlobs(ctx context.Context, vfs *deployvfs.VFS, plan *dedupPlan, 
 	var abandonedMu sync.Mutex
 	var abandoned []upload
 
+	// Each upload's row gets a byte bar: its reads are counted, and the registry
+	// transport completes it if the registry turns out to have the blob.
+	blobs := progress.NewBlobs()
+	tasks := make([]*progress.Task, len(uploads))
+	for i, up := range uploads {
+		tasks[i] = progress.NewTask(progressCtx, progress.ShortDigest(up.digest.String()), "blob")
+		tasks[i].SetArtifact(up.repo.String())
+		if size, err := vfs.SizeOf(up.digest); err == nil {
+			tasks[i].TrackBlobs(blobs, up.repo.RepositoryStr(), []string{up.digest.String()}, []int64{size})
+		}
+	}
+	if blobs != nil {
+		ctx = registryopts.WithBlobObserver(ctx, blobs)
+	}
+
 	g, groupCtx := errgroup.WithContext(ctx)
 	g.SetLimit(jobs)
-	for _, up := range uploads {
-		up := up
+	for i, up := range uploads {
+		up, task := up, tasks[i]
 		g.Go(func() error {
+			task.Start("uploading")
 			mine := false
 			err := locations.uploadOnce(groupCtx, up.target, func() error {
 				mine = true
-				layer, err := vfs.RawLayer(up.digest)
+				layer, err := vfs.WithReadObserver(blobs.ReadObserver(up.repo.RepositoryStr())).RawLayer(up.digest)
 				if err != nil {
 					return fmt.Errorf("resolving blob %s: %w", up.digest, err)
 				}
@@ -1105,6 +1121,7 @@ func uploadDedupBlobs(ctx context.Context, vfs *deployvfs.VFS, plan *dedupPlan, 
 			})
 			switch {
 			case err == nil:
+				task.Done(nil)
 				if !mine {
 					// Another deploy in this process uploaded it while we waited.
 					plan.countWaited()
@@ -1116,9 +1133,11 @@ func uploadDedupBlobs(ctx context.Context, vfs *deployvfs.VFS, plan *dedupPlan, 
 				// the blob is after all, so give it up before failing, or the next deploy
 				// would mount from it.
 				locations.abandon(up.key, up.home)
+				task.Done(err)
 				return err
 			case groupCtx.Err() != nil:
 				// Cancelled because another upload failed; that error is the one to report.
+				task.Abandon()
 				return nil
 			default:
 				if !up.flags.joined {
@@ -1131,7 +1150,8 @@ func uploadDedupBlobs(ctx context.Context, vfs *deployvfs.VFS, plan *dedupPlan, 
 				abandonedMu.Lock()
 				abandoned = append(abandoned, up)
 				abandonedMu.Unlock()
-				fmt.Fprintf(os.Stderr, "warning: leaving blob %s to the ordinary push: %v\n", up.digest, err)
+				task.Abandon()
+				progress.Eprintf("warning: leaving blob %s to the ordinary push: %v", up.digest, err)
 				return nil
 			}
 		})

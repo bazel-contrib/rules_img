@@ -6,6 +6,7 @@ import (
 	"io"
 
 	registryv1 "github.com/google/go-containerregistry/pkg/v1"
+	"github.com/google/go-containerregistry/pkg/v1/partial"
 	registrytypes "github.com/google/go-containerregistry/pkg/v1/types"
 )
 
@@ -109,6 +110,24 @@ func (img *image) Manifest() (*registryv1.Manifest, error) {
 func (img *image) RawManifest() ([]byte, error) {
 	return img.rawManifest, nil
 }
+
+// ConfigLayer returns the config blob as go-containerregistry would make it from
+// RawConfigFile, which is what a push uploads. It is the image's own so that
+// the reads of a read-observing view (see WithReadObserver) include the config.
+func (img *image) ConfigLayer() (registryv1.Layer, error) {
+	layer, err := partial.ConfigLayer(rawConfigOnly{img})
+	if err != nil {
+		return nil, err
+	}
+	return img.vfs.observed(img.manifest.Config.Digest.String(), layer), nil
+}
+
+// rawConfigOnly hides every method of an image but RawConfigFile, so that
+// partial.ConfigLayer builds the config layer from it rather than asking the
+// image's ConfigLayer.
+type rawConfigOnly struct{ img *image }
+
+func (r rawConfigOnly) RawConfigFile() ([]byte, error) { return r.img.RawConfigFile() }
 
 func (img *image) LayerByDigest(digest registryv1.Hash) (registryv1.Layer, error) {
 	return img.vfs.Layer(digest)
