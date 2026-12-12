@@ -1,0 +1,32 @@
+load("@rules_img//img:layer.bzl", "layer_from_binary")
+load("@rules_runfiles_group//runfiles_group:policy.bzl", "runfiles_group_bucket", "runfiles_group_policy")
+load("//tests/layering:defs.bzl", "layer_contents_test")
+
+runfiles_group_bucket(
+    name = "policy_runtime",
+    include = ["rules_img_layering#*"],
+)
+
+runfiles_group_policy(
+    name = "policy",
+    buckets = [":policy_runtime"],
+)
+
+layer_from_binary(
+    name = "layer",
+    binary = "//tests/layering/testcases:runfiles_groups_symlink_dir_tool",
+    layer_budget = 1,
+    path = "/app/bin/launcher",
+    runfiles_group_policy = ":policy",
+    use_runfiles_groups = True,
+)
+
+layer_contents_test(
+    name = "test",
+    size = "small",
+    layer = ":layer",
+    manifests = [
+        "runtime.ndjson",
+        "binary.ndjson",
+    ],
+)

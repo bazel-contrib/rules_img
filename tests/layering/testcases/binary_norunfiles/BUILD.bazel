@@ -1,4 +1,5 @@
 load("@rules_img//img:layer.bzl", "layer_from_binary")
+load("@rules_runfiles_group//runfiles_group:policy.bzl", "runfiles_group_bucket", "runfiles_group_policy")
 load("//tests/layering:defs.bzl", "layer_contents_test")
 
 # gazelle:exclude_from_release
@@ -15,5 +16,33 @@ layer_contents_test(
     name = "test",
     size = "small",
     layer = ":layer",
+    manifests = ["expected.ndjson"],
+)
+
+# Disabling runfiles must skip policy evaluation, including require_match.
+runfiles_group_bucket(
+    name = "absent",
+    include = ["//absent/..."],
+    require_match = True,
+)
+
+runfiles_group_policy(
+    name = "required",
+    buckets = [":absent"],
+)
+
+layer_from_binary(
+    name = "without_runfiles",
+    binary = "//tests/layering/testcases:tool",
+    include_runfiles = False,
+    path = "/app/bin/launcher",
+    runfiles_group_policy = ":required",
+    use_runfiles_groups = True,
+)
+
+layer_contents_test(
+    name = "skip_policy_test",
+    size = "small",
+    layer = ":without_runfiles",
     manifests = ["expected.ndjson"],
 )

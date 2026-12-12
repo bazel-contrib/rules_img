@@ -1,0 +1,108 @@
+load("@bazel_skylib//rules:common_settings.bzl", "string_flag")
+load("@rules_img//img:layer.bzl", "layer_from_binary")
+load("@rules_runfiles_group//runfiles_group:policy.bzl", "grouping", "runfiles_group_bucket", "runfiles_group_policy")
+load("//tests/layering:defs.bzl", "binary_with_runfiles_groups")
+load(":test.bzl", "stability_test")
+
+string_flag(
+    name = "changed",
+    build_setting_default = "before",
+)
+
+config_setting(
+    name = "app_changed",
+    flag_values = {":changed": "app"},
+)
+
+config_setting(
+    name = "model_changed",
+    flag_values = {":changed": "model"},
+)
+
+genrule(
+    name = "generate_model",
+    outs = ["model.txt"],
+    cmd = select({
+        ":model_changed": "echo new-model > $@",
+        "//conditions:default": "echo old-model > $@",
+    }),
+)
+
+runfiles_group_bucket(
+    name = "model_bucket",
+    include = ["//tests/layering/testcases/runfiles_groups_stability:model.txt"],
+    require_match = True,
+)
+
+config_setting(
+    name = "config_changed",
+    flag_values = {":changed": "config"},
+)
+
+genrule(
+    name = "generate_config",
+    outs = ["config.txt"],
+    cmd = select({
+        ":config_changed": "echo new-config > $@",
+        "//conditions:default": "echo old-config > $@",
+    }),
+)
+
+runfiles_group_bucket(
+    name = "config_bucket",
+    include = ["//tests/layering/testcases/runfiles_groups_stability:config.txt"],
+    require_match = True,
+)
+
+binary_with_runfiles_groups(
+    name = "binary",
+    app_content = select({
+        ":app_changed": "new small dependency\n",
+        "//conditions:default": "old small dependency\n",
+    }),
+    binary = "//tests/layering/testcases:script_sh",
+    data = [
+        "config.txt",
+        "model.txt",
+    ],
+    stable_group = "rules_python#pypi/torch",
+)
+
+runfiles_group_bucket(
+    name = "policy_ml",
+    include = ["rules_python#pypi/torch"],
+)
+
+runfiles_group_policy(
+    name = "policy",
+    buckets = [
+        ":policy_ml",
+        ":model_bucket",
+        ":config_bucket",
+    ],
+    overrides = [
+        grouping.override(
+            ["//tests/layering/testcases/runfiles_groups_stability:model.txt"],
+            rank = -20,
+        ),
+        grouping.override(
+            ["//tests/layering/testcases/runfiles_groups_stability:config.txt"],
+            rank = -10,
+        ),
+    ],
+)
+
+layer_from_binary(
+    name = "layer",
+    binary = ":binary",
+    layer_budget = 1,
+    runfiles_group_policy = ":policy",
+    use_runfiles_groups = True,
+)
+
+stability_test(
+    name = "test",
+    size = "small",
+    layer = ":layer",
+    target_compatible_with = ["@platforms//os:linux"],
+)

@@ -16,6 +16,7 @@ layer_from_binary(
     binary = "//tests/layering/testcases:runfiles_groups_symlink_dir_tool",
     path = "/app/bin/launcher",
     runfiles_sharing_mode = "shared",
+    use_runfiles_groups = True,
 )
 
 layer_contents_test(
@@ -29,21 +30,39 @@ layer_contents_test(
     ],
 )
 
-# The same binary and the same shared mode, but through the single-layer path: a
-# layer_budget of 1 leaves no layer for a group, so the rule packages
-# DefaultInfo.default_runfiles as a whole instead of the groups. That path builds
-# the same set of links from its own code, so it needs the same coverage.
+# A budget of one is soft and must preserve the two group ranks.
 layer_from_binary(
-    name = "ungrouped_layer",
+    name = "budget_one_layer",
     binary = "//tests/layering/testcases:runfiles_groups_symlink_dir_tool",
     layer_budget = 1,
+    path = "/app/bin/launcher",
+    runfiles_sharing_mode = "shared",
+    use_runfiles_groups = True,
+)
+
+layer_contents_test(
+    name = "budget_one_test",
+    size = "small",
+    layer = ":budget_one_layer",
+    manifests = [
+        "stdlib.ndjson",
+        "app.ndjson",
+        "binary.ndjson",
+    ],
+)
+
+# The same binary with runfiles groups left off, which is the default: the aspect
+# stops at the binary and the runfiles are packaged in one layer.
+layer_from_binary(
+    name = "disabled_layer",
+    binary = "//tests/layering/testcases:runfiles_groups_symlink_dir_tool",
     path = "/app/bin/launcher",
     runfiles_sharing_mode = "shared",
 )
 
 layer_contents_test(
-    name = "ungrouped_test",
+    name = "disabled_test",
     size = "small",
-    layer = ":ungrouped_layer",
+    layer = ":disabled_layer",
     manifests = ["ungrouped.ndjson"],
 )
