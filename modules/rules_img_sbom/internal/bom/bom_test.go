@@ -563,7 +563,7 @@ const baseStubCycloneDX = `{
   "components": []
 }`
 
-func TestManifestKeepsReferencesOfStubBaseSBOM(t *testing.T) {
+func TestManifestForwardsReferencesOfStubBaseSBOM(t *testing.T) {
 	for _, mode := range []string{bom.BaseInherit, bom.BaseReference} {
 		t.Run(mode, func(t *testing.T) {
 			doc, err := bom.ComposeManifest(manifest(t, mode, baseStubCycloneDX))
@@ -574,13 +574,75 @@ func TestManifestKeepsReferencesOfStubBaseSBOM(t *testing.T) {
 			require.Contains(t, all, basePURL)
 			require.NotNil(t, all[basePURL].ExternalReferences)
 			references := *all[basePURL].ExternalReferences
-			require.Len(t, references, 2, "the stub, and the SBOM it refers to")
-			assert.Equal(t, "urn:cdx:7a1e1a50-0d35-4b16-9c1e-4a8a4d1b0a02/1", references[0].URL)
-			assert.Equal(t, cdx.ERTypeBOM, references[1].Type)
-			assert.Equal(t, "https://sboms.example.com/fetch/42", references[1].URL)
-			assert.Equal(t, "SBOM in the SBOM database", references[1].Comment)
-			require.NotNil(t, references[1].Hashes)
-			assert.Equal(t, "4444444444444444444444444444444444444444444444444444444444444444", (*references[1].Hashes)[0].Value)
+			require.Len(t, references, 1, "only the SBOM the stub refers to, not the stub")
+			assert.Equal(t, cdx.ERTypeBOM, references[0].Type)
+			assert.Equal(t, "https://sboms.example.com/fetch/42", references[0].URL)
+			assert.Equal(t, "SBOM in the SBOM database", references[0].Comment)
+			require.NotNil(t, references[0].Hashes)
+			assert.Equal(t, "4444444444444444444444444444444444444444444444444444444444444444", (*references[0].Hashes)[0].Value)
 		})
 	}
+}
+
+// A base SBOM with packages of its own is still referred to, next to the SBOMs
+// it points to: the inherited packages come from it.
+func TestManifestKeepsReferenceOfFullBaseSBOMThatForwards(t *testing.T) {
+	full := strings.Replace(baseStubCycloneDX, `"components": []`,
+		`"components": [{"bom-ref": "pkg:deb/debian/libc6@2.36", "type": "library", "name": "libc6", "version": "2.36", "purl": "pkg:deb/debian/libc6@2.36"}]`, 1)
+	doc, err := bom.ComposeManifest(manifest(t, bom.BaseReference, full))
+	require.NoError(t, err)
+	data, err := bom.WriteCycloneDX(doc, "urn:uuid:00000000-0000-5000-8000-000000000000")
+	require.NoError(t, err)
+	all := components(decodeCycloneDX(t, data))
+	require.NotNil(t, all[basePURL].ExternalReferences)
+	references := *all[basePURL].ExternalReferences
+	require.Len(t, references, 2, "the base SBOM, and the SBOM it refers to")
+	assert.Equal(t, "urn:cdx:7a1e1a50-0d35-4b16-9c1e-4a8a4d1b0a02/1", references[0].URL)
+	assert.Equal(t, "https://sboms.example.com/fetch/42", references[1].URL)
+}
+
+// A stub whose subject has the base image's package URL as its bom-ref still
+// forwards to the SBOMs it points to.
+func TestManifestForwardsReferencesOfStubNamedAfterBase(t *testing.T) {
+	stub := strings.Replace(baseStubCycloneDX, `"bom-ref": "base-image"`, `"bom-ref": "`+basePURL+`"`, 1)
+	doc, err := bom.ComposeManifest(manifest(t, bom.BaseReference, stub))
+	require.NoError(t, err)
+	data, err := bom.WriteCycloneDX(doc, "urn:uuid:00000000-0000-5000-8000-000000000000")
+	require.NoError(t, err)
+	all := components(decodeCycloneDX(t, data))
+	require.NotNil(t, all[basePURL].ExternalReferences)
+	references := *all[basePURL].ExternalReferences
+	require.Len(t, references, 1)
+	assert.Equal(t, "https://sboms.example.com/fetch/42", references[0].URL)
+}
+
+// An SPDX stub whose external document has no SHA-1 checksum can't be
+// forwarded to as an SPDX document: the stub itself stays the reference.
+func TestManifestKeepsSPDXStubWithoutSHA1(t *testing.T) {
+	stub := `{
+  "spdxVersion": "SPDX-2.3",
+  "dataLicense": "CC0-1.0",
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "name": "debian",
+  "documentNamespace": "https://example.com/spdxdocs/debian-stub",
+  "creationInfo": {"created": "2026-01-01T00:00:00Z", "creators": ["Tool: stub"]},
+  "externalDocumentRefs": [{"externalDocumentId": "DocumentRef-full", "spdxDocument": "https://sboms.example.com/spdx/42",
+    "checksum": {"algorithm": "SHA256", "checksumValue": "4444444444444444444444444444444444444444444444444444444444444444"}}],
+  "packages": [{"SPDXID": "SPDXRef-Image", "name": "debian", "downloadLocation": "NOASSERTION", "primaryPackagePurpose": "CONTAINER"}],
+  "relationships": [
+    {"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES", "relatedSpdxElement": "SPDXRef-Image"},
+    {"spdxElementId": "SPDXRef-Image", "relationshipType": "DESCRIBED_BY", "relatedSpdxElement": "DocumentRef-full:SPDXRef-Image"}
+  ]
+}`
+	doc, err := bom.ComposeManifest(manifest(t, bom.BaseReference, stub))
+	require.NoError(t, err)
+	data, err := bom.WriteSPDX(doc, bom.SPDXNamespace(imageRef))
+	require.NoError(t, err)
+	out, err := spdxjson.Read(bytes.NewReader(data))
+	require.NoError(t, err)
+	var uris []string
+	for _, external := range out.ExternalDocumentReferences {
+		uris = append(uris, external.URI)
+	}
+	assert.Equal(t, []string{"https://example.com/spdxdocs/debian-stub"}, uris)
 }

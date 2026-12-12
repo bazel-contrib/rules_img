@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -220,6 +221,12 @@ func ComposeManifest(m Manifest) (Document, error) {
 	return b.Document(), nil
 }
 
+// writable reports whether a reference to another SBOM can be written as one:
+// a reference to an SPDX document needs its SHA-1 checksum.
+func writable(external ExternalBOM) bool {
+	return external.URL != "" && (external.Format != "spdx" || external.SHA1 != "")
+}
+
 // addBase adds the base image, and its SBOM as BaseMode says. It returns the
 // Ref of the base image's component, or "" if there is none, and the Refs of
 // the components inherited from its SBOM.
@@ -276,11 +283,22 @@ func addBase(b *Builder, m Manifest, log io.Writer) (string, map[string]bool, er
 		return "", nil, nil
 	}
 	base := b.Component(baseRef)
-	base.ExternalBOMs = append(base.ExternalBOMs, reference)
-	if len(imported.Described) > 0 && base.Ref != imported.Described[0].Ref {
-		// The SBOMs the base SBOM itself points to for its subject (a full SBOM
-		// in an SBOM database, say, when the attached one is only a stub).
-		base.ExternalBOMs = append(base.ExternalBOMs, imported.Described[0].ExternalBOMs...)
+	// The SBOMs the base SBOM itself points to for its subject (a full SBOM in
+	// an SBOM database, say, when the attached one is only a stub). A base
+	// built in this build already has them: it is the subject.
+	var forwarded []ExternalBOM
+	if len(imported.Described) > 0 {
+		forwarded = imported.Described[0].ExternalBOMs
+	}
+	// A stub (nothing but its subject and where its SBOMs are) isn't worth
+	// referring to: only the SBOMs it points to are, if one of them can be.
+	if len(imported.Components) > 0 || !slices.ContainsFunc(forwarded, writable) {
+		base.ExternalBOMs = append(base.ExternalBOMs, reference)
+	}
+	for _, external := range forwarded {
+		if !slices.ContainsFunc(base.ExternalBOMs, func(e ExternalBOM) bool { return e.URL == external.URL }) {
+			base.ExternalBOMs = append(base.ExternalBOMs, external)
+		}
 	}
 
 	var inherited map[string]bool
