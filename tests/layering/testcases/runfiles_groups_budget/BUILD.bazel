@@ -3,19 +3,23 @@ load("//tests/layering:defs.bzl", "layer_contents_test")
 
 # gazelle:exclude_from_release
 
-# layer_budget = 1 caps the binary at a single layer, forcing the RunfilesGroupInfo
-# groups (and the executable) to all be merged together into one layer.
+# The budget is a soft target: rank boundaries still apply at budget one.
 layer_from_binary(
     name = "layer",
     binary = "//tests/layering/testcases:runfiles_groups_tool",
     layer_budget = 1,
     path = "/app/bin/launcher",
+    use_runfiles_groups = True,
 )
 
-# Everything collapses into a single layer: the executable and all runfiles.
+# Keep the two ranks and the separately tracked executable.
 layer_contents_test(
     name = "test",
     size = "small",
     layer = ":layer",
-    manifests = ["expected.ndjson"],
+    manifests = [
+        "stdlib.ndjson",
+        "app.ndjson",
+        "binary.ndjson",
+    ],
 )

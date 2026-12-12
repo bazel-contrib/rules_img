@@ -3,9 +3,10 @@ module(
     version = "0.3.28",
 )
 
-bazel_dep(name = "bazel_features", version = "1.47.0")
+bazel_dep(name = "bazel_features", version = "1.51.0")
 bazel_dep(name = "bazel_skylib", version = "1.9.2")
 bazel_dep(name = "platforms", version = "1.0.0")
+bazel_dep(name = "hash63.bzl", version = "1.0.0-alpha.3")
 bazel_dep(name = "hermetic_launcher", version = "0.0.17")
 bazel_dep(name = "package_metadata", version = "0.0.10")
 bazel_dep(name = "rules_runfiles_group", version = "0.1.0")
@@ -176,6 +177,14 @@ http_file(
     dev_dependency = True,
     integrity = "sha256-Vc5IJJOis3bBooauVUOr77JwiZLHC3lA9dbAjMZvNFw=",
     urls = ["https://ash-speed.hetzner.com/10GB.bin"],
+)
+
+# Use the merged grouping API until the next rules_runfiles_group release.
+archive_override(
+    module_name = "rules_runfiles_group",
+    integrity = "sha256-JwQh5rvUIMhZEr9iViCnrtbkTIOSL4T28mB5J1SdmhM=",
+    strip_prefix = "rules_runfiles_group-e4b259f0da34f2fd53a6832fa655d187c5d633e5",
+    urls = ["https://github.com/bazel-contrib/rules_runfiles_group/archive/e4b259f0da34f2fd53a6832fa655d187c5d633e5.tar.gz"],
 )
 
 ### REMOVE_BEFORE_RELEASE_END

@@ -1,0 +1,40 @@
+load("@rules_img//img:layer.bzl", "layer_from_binary")
+load("//tests/layering:defs.bzl", "layer_contents_test")
+load(":edges.bzl", "binary", "binary_describer", "library", "library_describer")
+
+# gazelle:exclude_from_release
+
+library_describer(name = "library_description")
+
+binary_describer(name = "binary_description")
+
+library(
+    name = "lib",
+    jar = "lib.txt",
+    resource = "data.txt",
+    shared = "shared.txt",
+)
+
+binary(
+    name = "app",
+    classpath = ":lib",
+    data = ":lib",
+)
+
+layer_from_binary(
+    name = "layer",
+    binary = ":app",
+    path = "/app/bin/launcher",
+    use_runfiles_groups = True,
+)
+
+# The classpath and data both include shared.txt. Expect just one copy.
+layer_contents_test(
+    name = "test",
+    size = "small",
+    layer = ":layer",
+    manifests = [
+        "dependency.ndjson",
+        "binary.ndjson",
+    ],
+)
