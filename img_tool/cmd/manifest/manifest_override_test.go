@@ -274,3 +274,39 @@ func TestOverlayNewConfigValuesAdditionalLabels(t *testing.T) {
 		}
 	})
 }
+
+func TestOverlayConfigFromFileOSVersion(t *testing.T) {
+	dir := t.TempDir()
+	writeFile := func(name, content string) string {
+		t.Helper()
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+		return p
+	}
+
+	t.Run("merges OSVersion from config fragment", func(t *testing.T) {
+		frag := writeFile("frag.json", `{"os":"windows","architecture":"amd64","os.version":"10.0.20348.2031"}`)
+		cfg := specv1.Image{}
+		if err := overlayConfigFromFile(&cfg, frag, false); err != nil {
+			t.Fatalf("overlayConfigFromFile: %v", err)
+		}
+		if cfg.OSVersion != "10.0.20348.2031" {
+			t.Errorf("OSVersion = %q, want %q", cfg.OSVersion, "10.0.20348.2031")
+		}
+	})
+
+	t.Run("preserves existing OSVersion when fragment omits it", func(t *testing.T) {
+		frag := writeFile("frag_empty.json", `{"os":"windows","architecture":"amd64"}`)
+		cfg := specv1.Image{
+			Platform: specv1.Platform{OSVersion: "10.0.17763.1"},
+		}
+		if err := overlayConfigFromFile(&cfg, frag, false); err != nil {
+			t.Fatalf("overlayConfigFromFile: %v", err)
+		}
+		if cfg.OSVersion != "10.0.17763.1" {
+			t.Errorf("OSVersion = %q, want %q", cfg.OSVersion, "10.0.17763.1")
+		}
+	})
+}
