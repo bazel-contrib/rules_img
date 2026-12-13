@@ -126,6 +126,10 @@ def layer_history_args(ctx):
         fail("history supports at most one entry (the img tool records a single --history value); got {}".format(history))
     return ["--history", history[0] if history else ""]
 
+def history_overridden(ctx):
+    """Distinguishes an override from the default used by rules without history."""
+    return getattr(ctx.attr, "history", _HISTORY_ATTR_DEFAULT) != _HISTORY_ATTR_DEFAULT
+
 def resolve_tar_format(ctx, compression, erofs = False, ext4 = False, fat32 = False, iso9660 = False, cpio = False):
     """Resolve the estargz / zstd_chunked attributes into a tar format.
 
@@ -702,7 +706,7 @@ def recompress_layer(*, ctx, media_type, tar_file, metadata_file, output, target
     """
     args = ctx.actions.args()
     args.add("compress")
-    args.add("--history", layer_history(layer_name(ctx.label)))
+    args.add_all(layer_history_args(ctx))
     args.add("--format", target_compression)
     args.add_all(tar_format_args(tar_format))
     for key, value in annotations.items():
