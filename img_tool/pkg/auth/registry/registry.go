@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/user"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -53,6 +55,8 @@ var amazonKeychain = sync.OnceValue(func() authn.Keychain {
 // itself hands out a fresh one once half of that has passed, so a token served
 // from the cache is never older than eleven hours, leaving an hour of margin.
 const ecrHelperCacheTTL = 5 * time.Hour
+
+var currentUser = user.Current
 
 // Environment variables naming the Bazel credential helper to use. The
 // generic EnvCredentialHelper applies to every operation; the scoped variants
@@ -133,6 +137,7 @@ func authDebug() bool {
 }
 
 func keychainFromEnvironment() authn.Keychain {
+	configureDefaultRegistryAuthFile()
 	debug := authDebug()
 
 	var keychains []authn.Keychain
@@ -167,6 +172,26 @@ func keychainFromEnvironment() authn.Keychain {
 	)
 
 	return authn.NewMultiKeychain(keychains...)
+}
+
+func configureDefaultRegistryAuthFile() {
+	if os.Getenv("REGISTRY_AUTH_FILE") != "" || os.Getenv("DOCKER_CONFIG") != "" || os.Getenv("HOME") != "" {
+		return
+	}
+
+	user, err := currentUser()
+	if err != nil || user.HomeDir == "" {
+		return
+	}
+
+	dockerConfigPath := filepath.Join(user.HomeDir, ".docker", "config.json")
+	if _, err := os.Stat(dockerConfigPath); err != nil {
+		return
+	}
+
+	// Bazel's strict action environment removes HOME. Point only the registry
+	// keychain at the standard Docker config instead of restoring broader host state.
+	_ = os.Setenv("REGISTRY_AUTH_FILE", dockerConfigPath)
 }
 
 type environmentKeychain struct{}
