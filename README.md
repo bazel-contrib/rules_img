@@ -857,6 +857,7 @@ This is particularly powerful in development workflows where you're iterating on
 - [Krabka](https://github.com/krabka-io)
 - [KubeVirt](https://github.com/kubevirt/kubevirt)
 - [Meroton](https://github.com/meroton/buildbar)
+- [MetalBear mirrord](https://github.com/metalbear-co/mirrord)
 - [Nebius](https://nebius.com)
 - [Netflix](https://www.netflix.com)
 - [OpenAI](https://openai.com)
