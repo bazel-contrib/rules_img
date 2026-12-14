@@ -3,7 +3,6 @@ package registry
 import (
 	"fmt"
 	"os"
-	"os/user"
 	"path/filepath"
 	"testing"
 
@@ -30,6 +29,7 @@ func clearRegistryAuthEnvironment(t *testing.T) {
 		EnvRegistryAuthUsername,
 		EnvRegistryAuthPassword,
 		EnvRegistryAuthBearerToken,
+		EnvUseHostDockerConfig,
 	} {
 		t.Setenv(name, "")
 	}
@@ -327,110 +327,5 @@ func TestRemoteCacheCredentialHelperFallsBackToGeneric(t *testing.T) {
 	t.Setenv("IMG_CREDENTIAL_HELPER_REMOTE_CACHE", "")
 	if got := RemoteCacheCredentialHelper(); got != "generic" {
 		t.Fatalf("expected fallback to generic helper, got %q", got)
-	}
-}
-
-const dockerConfigEnv = "DOCKER_CONFIG"
-const dockerConfigDirName = ".docker"
-const dockerConfigFileName = "config.json"
-const dockerConfigTemplate = `{"auths":{%q:{"auth":%q}}}`
-const homeEnv = "HOME"
-const registryAuthFileEnv = "REGISTRY_AUTH_FILE"
-const testRegistryHost = "registry.example.com"
-const testRegistryReference = testRegistryHost + "/project/image:tag"
-const discoveredAuth = "dXNlcjpwYXNz"
-const discoveredUsername = "user"
-const discoveredPassword = "pass"
-const staleAuth = "c3RhbGU6Y3JlZGVudGlhbHM="
-const explicitAuth = "ZXhwbGljaXQ6Y3JlZGVudGlhbHM="
-const explicitUsername = "explicit"
-const explicitPassword = "credentials"
-const createDockerConfigDirError = "failed to create Docker config directory: %v"
-const writeDockerConfigError = "failed to write Docker config: %v"
-const parseRegistryReferenceError = "failed to parse registry reference: %v"
-const resolveRegistryAuthenticatorError = "failed to resolve registry authenticator: %v"
-const resolveAuthConfigError = "failed to resolve auth config: %v"
-const unexpectedDiscoveredCredentialsError = "expected user/pass from Docker config, got %q/%q"
-const homeRestoredError = "HOME should remain unset"
-const unexpectedRegistryAuthFileError = "expected registry auth file to point at Docker config, got %q"
-const unexpectedExplicitCredentialsError = "expected explicit Docker config credentials, got %q/%q"
-const overriddenRegistryAuthFileError = "REGISTRY_AUTH_FILE should remain unset when DOCKER_CONFIG is explicit"
-
-func writeDockerConfig(t *testing.T, configDir, auth string) {
-	t.Helper()
-	if err := os.MkdirAll(configDir, 0o700); err != nil {
-		t.Fatalf(createDockerConfigDirError, err)
-	}
-	dockerConfig := []byte(fmt.Sprintf(dockerConfigTemplate, testRegistryHost, auth))
-	if err := os.WriteFile(filepath.Join(configDir, dockerConfigFileName), dockerConfig, 0o600); err != nil {
-		t.Fatalf(writeDockerConfigError, err)
-	}
-}
-
-func setRegistryAuthEnvironment(t *testing.T, homeDir, dockerConfigDir string) {
-	t.Helper()
-	previousCurrentUser := currentUser
-	t.Cleanup(func() {
-		currentUser = previousCurrentUser
-	})
-	t.Setenv(homeEnv, "")
-	t.Setenv(dockerConfigEnv, dockerConfigDir)
-	t.Setenv(registryAuthFileEnv, "")
-	currentUser = func() (*user.User, error) {
-		return &user.User{HomeDir: homeDir}, nil
-	}
-}
-
-func resolveRegistryCredentials(t *testing.T) (string, string) {
-	t.Helper()
-	ref, err := name.ParseReference(testRegistryReference)
-	if err != nil {
-		t.Fatalf(parseRegistryReferenceError, err)
-	}
-	authenticator, err := keychainFromEnvironment().Resolve(ref.Context().Registry)
-	if err != nil {
-		t.Fatalf(resolveRegistryAuthenticatorError, err)
-	}
-	authConfig, err := authenticator.Authorization()
-	if err != nil {
-		t.Fatalf(resolveAuthConfigError, err)
-	}
-	return authConfig.Username, authConfig.Password
-}
-
-func TestKeychainFromEnvironmentUsesOSHomeDockerConfig(t *testing.T) {
-	homeDir := t.TempDir()
-	dockerConfigDir := filepath.Join(homeDir, dockerConfigDirName)
-	writeDockerConfig(t, dockerConfigDir, discoveredAuth)
-	setRegistryAuthEnvironment(t, homeDir, "")
-
-	username, password := resolveRegistryCredentials(t)
-	if username != discoveredUsername || password != discoveredPassword {
-		t.Fatalf(unexpectedDiscoveredCredentialsError, username, password)
-	}
-	if os.Getenv(homeEnv) != "" {
-		t.Fatal(homeRestoredError)
-	}
-	if got := os.Getenv(registryAuthFileEnv); got != filepath.Join(dockerConfigDir, dockerConfigFileName) {
-		t.Fatalf(unexpectedRegistryAuthFileError, got)
-	}
-}
-
-func TestKeychainFromEnvironmentPreservesExplicitDockerConfig(t *testing.T) {
-	homeDir := t.TempDir()
-	writeDockerConfig(t, filepath.Join(homeDir, dockerConfigDirName), staleAuth)
-	explicitConfigDir := t.TempDir()
-	writeDockerConfig(t, explicitConfigDir, explicitAuth)
-	setRegistryAuthEnvironment(t, homeDir, explicitConfigDir)
-
-	username, password := resolveRegistryCredentials(t)
-	if username != explicitUsername || password != explicitPassword {
-		t.Fatalf(unexpectedExplicitCredentialsError, username, password)
-	}
-	if os.Getenv(homeEnv) != "" {
-		t.Fatal(homeRestoredError)
-	}
-	if os.Getenv(registryAuthFileEnv) != "" {
-		t.Fatal(overriddenRegistryAuthFileError)
 	}
 }

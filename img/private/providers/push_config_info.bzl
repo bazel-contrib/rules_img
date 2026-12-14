@@ -37,6 +37,7 @@ FIELDS = dict(
     push_at_build_time_pull_gateway = "Pull OCI distribution gateway endpoint for the build-time push actions, or ''.",
     insecure = "Bool: when True, the build-time push actions address registries over plain HTTP and accept untrusted TLS certificates (IMG_INSECURE).",
     registry_auth_file = "Path to a Docker-compatible registry auth config passed to the build-time push actions as REGISTRY_AUTH_FILE, or ''. The file is not an action input; it must exist where the actions run.",
+    use_host_docker_config = "Bool: when True, the build-time push actions opt in to falling back to the OS user's ~/.docker/config.json when HOME, DOCKER_CONFIG, and REGISTRY_AUTH_FILE are unset (IMG_USE_HOST_DOCKER_CONFIG).",
 )
 
 PushConfigInfo = provider(

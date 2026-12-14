@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/user"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -55,8 +53,6 @@ var amazonKeychain = sync.OnceValue(func() authn.Keychain {
 // itself hands out a fresh one once half of that has passed, so a token served
 // from the cache is never older than eleven hours, leaving an hour of margin.
 const ecrHelperCacheTTL = 5 * time.Hour
-
-var currentUser = user.Current
 
 // Environment variables naming the Bazel credential helper to use. The
 // generic EnvCredentialHelper applies to every operation; the scoped variants
@@ -113,8 +109,9 @@ func firstNonEmptyEnv(names ...string) string {
 // If a credential helper is configured (IMG_CREDENTIAL_HELPER_OCI_REGISTRY, or
 // the generic IMG_CREDENTIAL_HELPER), the Bazel credential helper is checked
 // first. Host-scoped IMG_REGISTRY_AUTH_* credentials are checked next, followed
-// by an inline Docker config (IMG_DOCKER_CONFIG_INLINE), before the default
-// Docker, Google, and Amazon ECR keychains.
+// by an inline Docker config (IMG_DOCKER_CONFIG_INLINE), the default Docker
+// keychain, an optional host Docker config fallback (IMG_USE_HOST_DOCKER_CONFIG),
+// and the Google and Amazon ECR keychains.
 // If `IMG_AUTH_DEBUG` is set, each keychain resolution is logged to stderr.
 func WithAuthFromMultiKeychain() remote.Option {
 	return remote.WithAuthFromKeychain(keychainFromEnvironment())
@@ -123,8 +120,9 @@ func WithAuthFromMultiKeychain() remote.Option {
 // Keychain returns the [authn.Keychain] used to resolve registry credentials.
 // It honors the same environment (IMG_CREDENTIAL_HELPER_OCI_REGISTRY,
 // IMG_CREDENTIAL_HELPER, IMG_DOCKER_CONFIG_INLINE, IMG_REGISTRY_AUTH_*,
-// IMG_AUTH_DEBUG) as WithAuthFromMultiKeychain and is intended for callers that
-// need the raw keychain (for example to run the token exchange flow themselves).
+// IMG_USE_HOST_DOCKER_CONFIG, IMG_AUTH_DEBUG) as WithAuthFromMultiKeychain and
+// is intended for callers that need the raw keychain (for example to run the
+// token exchange flow themselves).
 func Keychain() authn.Keychain {
 	return keychainFromEnvironment()
 }
@@ -137,7 +135,6 @@ func authDebug() bool {
 }
 
 func keychainFromEnvironment() authn.Keychain {
-	configureDefaultRegistryAuthFile()
 	debug := authDebug()
 
 	var keychains []authn.Keychain
@@ -164,34 +161,21 @@ func keychainFromEnvironment() authn.Keychain {
 		keychains = append(keychains, namedKeychain("inline docker config", newInlineDockerConfigKeychain(value), debug))
 	}
 
+	keychains = append(keychains, namedKeychain("docker config", authn.DefaultKeychain, debug))
+
+	if useHostDockerConfig() {
+		if kc := newHostDockerConfigKeychain(debug); kc != nil {
+			keychains = append(keychains, namedKeychain("host docker config", kc, debug))
+		}
+	}
+
 	keychains = append(
 		keychains,
-		namedKeychain("docker config", authn.DefaultKeychain, debug),
 		namedKeychain("google", google.Keychain, debug),
 		namedKeychain("amazon ecr", amazonKeychain(), debug),
 	)
 
 	return authn.NewMultiKeychain(keychains...)
-}
-
-func configureDefaultRegistryAuthFile() {
-	if os.Getenv("REGISTRY_AUTH_FILE") != "" || os.Getenv("DOCKER_CONFIG") != "" || os.Getenv("HOME") != "" {
-		return
-	}
-
-	user, err := currentUser()
-	if err != nil || user.HomeDir == "" {
-		return
-	}
-
-	dockerConfigPath := filepath.Join(user.HomeDir, ".docker", "config.json")
-	if _, err := os.Stat(dockerConfigPath); err != nil {
-		return
-	}
-
-	// Bazel's strict action environment removes HOME. Point only the registry
-	// keychain at the standard Docker config instead of restoring broader host state.
-	_ = os.Setenv("REGISTRY_AUTH_FILE", dockerConfigPath)
 }
 
 type environmentKeychain struct{}

@@ -505,7 +505,7 @@ def compute_load_metadata(
     )
     return metadata_out, layer_hints_file
 
-def _registry_env(gateway, push_gateway, pull_gateway, insecure, registry_auth_file = ""):
+def _registry_env(gateway, push_gateway, pull_gateway, insecure, registry_auth_file = "", use_host_docker_config = False):
     """Build the registry-related action env dict, omitting empty entries.
 
     IMG_REGISTRY_GATEWAY is the shared fallback for both push and pull; the
@@ -515,10 +515,15 @@ def _registry_env(gateway, push_gateway, pull_gateway, insecure, registry_auth_f
     REGISTRY_AUTH_FILE points the img tool at a Docker-compatible auth config.
     The file is deliberately not an action input (it usually holds secrets that
     must not reach the remote cache), so it must exist where the action runs.
+    IMG_USE_HOST_DOCKER_CONFIG opts in to falling back to the OS user's
+    ~/.docker/config.json when HOME, DOCKER_CONFIG, and REGISTRY_AUTH_FILE are
+    unset.
     """
     env = {}
     if registry_auth_file:
         env["REGISTRY_AUTH_FILE"] = registry_auth_file
+    if use_host_docker_config:
+        env["IMG_USE_HOST_DOCKER_CONFIG"] = "1"
     if gateway:
         env["IMG_REGISTRY_GATEWAY"] = gateway
     if push_gateway:
@@ -587,6 +592,7 @@ def build_time_push_actions(
         exec_requirements,
         destination_file = None,
         registry_auth_file = "",
+        use_host_docker_config = False,
         extra_inputs = []):
     """Create the PushImage actions for one push operation.
 
@@ -642,6 +648,10 @@ def build_time_push_actions(
       registry_auth_file: optional path to a Docker-compatible registry auth
         config, passed to every emitted action as REGISTRY_AUTH_FILE. It is not
         declared as an input, so the file must exist where the actions run.
+      use_host_docker_config: when True, sets IMG_USE_HOST_DOCKER_CONFIG=1 on
+        every emitted action so the img tool falls back to the OS user's
+        ~/.docker/config.json when HOME, DOCKER_CONFIG, and REGISTRY_AUTH_FILE
+        are unset.
       extra_inputs: Files the blob actions wait for, without reading them.
 
     Returns:
@@ -657,7 +667,7 @@ def build_time_push_actions(
     # on insecure-registry access. These actions both push (upload) and pull
     # (shallow base layers), so all three gateway env vars are set; the img tool
     # resolves push/pull precedence at runtime.
-    registry_env = _registry_env(gateway, push_gateway, pull_gateway, insecure, registry_auth_file)
+    registry_env = _registry_env(gateway, push_gateway, pull_gateway, insecure, registry_auth_file, use_host_docker_config)
     prefix = "{}.push_at_build_time.{}".format(ctx.label.name, push_idx)
 
     if manifest_info != None:
@@ -1015,6 +1025,7 @@ def process_deploy_specs(
                 exec_requirements = push_config.push_at_build_time_exec_properties,
                 destination_file = push_config.destination_file,
                 registry_auth_file = push_config.registry_auth_file,
+                use_host_docker_config = push_config.use_host_docker_config,
             )
             add_build_time_push_outputs(
                 push_output_groups,
