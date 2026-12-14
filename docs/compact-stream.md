@@ -218,6 +218,7 @@ fields are absent (zero) and must be ignored.
 | 4     | [cpio archive](filesystems.md#cpio) (newc)   |
 | 5     | [FAT32 filesystem image](filesystems.md#fat32) |
 | 6     | [ISO 9660 image](filesystems.md#iso9660)     |
+| 7     | [ZIP archive](filesystems.md#zip)            |
 
 `ContentFormat` identifies the filetype of the payload. Reconstruction itself
 does not need it, but a tool that interprets the content rather than just
@@ -407,6 +408,12 @@ layer file as the
 [compressed-stream info](#compressed-stream-digest-and-size-optional).
 Reconstruction compresses the archive again and verifies that it got the layer
 file back.
+
+A [ZIP archive](filesystems.md#zip) compresses each member separately.
+Deflate members stay inline so reconstruction preserves the exact compressed
+bytes. With Store, the stream can reference the original file contents by
+digest. ZIP headers, symlinks and the central directory stay inline in either
+case. The stream records no outer compression.
 
 A byte sequence that is made of several filesystems at once, such as a disk image
 with a partition table, is not a good fit for a single compact stream. The

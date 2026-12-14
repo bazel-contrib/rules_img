@@ -1,0 +1,3 @@
+#mtree v2.0
+./app type=file size=17889 mode=0755 uid=1000 gid=1001 sha256digest=56023d81f648de16449ac0cf569f9a58fbadab6590c9894a5dc601113476b2a3 time=1672531200 nlink=1
+./current type=link size=3 mode=0755 uid=1000 gid=1001 time=1672531200 link=app nlink=1

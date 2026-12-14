@@ -141,3 +141,16 @@ reset_compact_image_transition = transition(
     inputs = _compact_image_all_settings,
     outputs = _compact_image_all_settings,
 )
+
+def _archive_input_transition_impl(settings, attr):
+    result = _reset_compact_image_transition_impl(settings, attr)
+
+    # A layer rule used as the source must produce an archive in DefaultInfo.
+    result[_compact_layers_setting] = "disabled"
+    return result
+
+archive_input_transition = transition(
+    implementation = _archive_input_transition_impl,
+    inputs = _compact_image_all_settings,
+    outputs = _compact_image_all_settings,
+)

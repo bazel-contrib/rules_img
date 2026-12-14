@@ -1,6 +1,6 @@
 """Rules that configure the filesystem image a layer is written as."""
 
-load("//img/private/providers:format_config_info.bzl", "CpioConfigInfo", "ErofsConfigInfo", "Ext4ConfigInfo", "Fat32ConfigInfo", "Iso9660BootEntryInfo", "Iso9660ConfigInfo")
+load("//img/private/providers:format_config_info.bzl", "CpioConfigInfo", "ErofsConfigInfo", "Ext4ConfigInfo", "Fat32ConfigInfo", "Iso9660BootEntryInfo", "Iso9660ConfigInfo", "ZipConfigInfo")
 
 def _cpio_config_impl(ctx):
     return [CpioConfigInfo(
@@ -639,4 +639,23 @@ to 'auto', uses the global default
         ),
     },
     provides = [ErofsConfigInfo],
+)
+
+def _zip_config_impl(ctx):
+    return [ZipConfigInfo(compression = ctx.attr.compression)]
+
+zip_config = rule(
+    implementation = _zip_config_impl,
+    doc = """Configure a ZIP archive through the layer's `format_config` attribute.
+
+ZIP uses per-file compression. The layer's `compress` setting has no effect on ZIP output.
+""",
+    attrs = {
+        "compression": attr.string(
+            default = "deflate",
+            values = ["deflate", "store"],
+            doc = "Compress regular files with Deflate or store them unchanged.",
+        ),
+    },
+    provides = [ZipConfigInfo],
 )

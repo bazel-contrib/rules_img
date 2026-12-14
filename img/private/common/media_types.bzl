@@ -30,6 +30,9 @@ FAT32_LAYER = "application/x-fat32"
 # layer, it is not an OCI layer and not one of the LAYER_TYPES.
 ISO9660_LAYER = "application/x-iso9660-image"
 
+# ZIP archives use per-member compression and are standalone artifacts.
+ZIP_LAYER = "application/zip"
+
 # The media types recorded for a cpio archive (an initramfs), by compression.
 # Like an ext4 layer, a cpio layer is not an OCI layer and not a LAYER_TYPE.
 CPIO_LAYER = "application/x-cpio"
@@ -102,3 +105,32 @@ def media_type_is_erofs(media_type):
         True if the media type belongs to the EROFS layer family.
     """
     return media_type != None and media_type in EROFS_LAYER_TYPES
+
+# The output name and descriptor must agree for a built layer and for an
+# archive converted to the same format. ZIP compression is internal.
+_LAYER_FILES = {
+    ("tar", "none"): (".tar", UNCOMPRESSED_LAYER),
+    ("tar", "gzip"): (".tgz", GZIP_LAYER),
+    ("tar", "zstd"): (".tar.zst", ZSTD_LAYER),
+    ("erofs", "none"): (".erofs", EROFS_LAYER),
+    ("erofs", "zstd"): (".erofs.zst", EROFS_ZSTD_LAYER),
+    ("cpio", "none"): (".cpio", CPIO_LAYER),
+    ("cpio", "gzip"): (".cpio.gz", CPIO_GZIP_LAYER),
+    ("cpio", "zstd"): (".cpio.zst", CPIO_ZSTD_LAYER),
+    ("ext4", "none"): (".ext4", EXT4_LAYER),
+    ("fat32", "none"): (".fat32", FAT32_LAYER),
+    ("iso9660", "none"): (".iso", ISO9660_LAYER),
+    ("zip", "none"): (".zip", ZIP_LAYER),
+}
+
+def layer_file_type(layer_format, compression):
+    """Return the file extension and default media type for a layer.
+
+    Args:
+        layer_format: Resolved layer format.
+        compression: Outer compression algorithm.
+
+    Returns:
+        Pair of file extension and media type.
+    """
+    return _LAYER_FILES[(layer_format, compression)]

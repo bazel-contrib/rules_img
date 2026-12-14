@@ -3,7 +3,7 @@
 //
 // Inputs are given by repeatable --tar, --cstream, --erofs, --erofs-cstream,
 // --ext4, --ext4-cstream, --fat32, --fat32-cstream, --iso9660, --iso9660-cstream,
-// --cpio, --cpio-cstream and --mtree flags and are processed in the order they appear on the command line
+// --zip, --zip-cstream, --cpio, --cpio-cstream and --mtree flags and are processed in the order they appear on the command line
 // (they may be interleaved). A tar blob (--tar) may be gzip/zstd-compressed; a
 // compact stream (--cstream) is reconstructed with zero-filled bodies and its
 // content digests come from the CAS reference table / inlined bytes; an EROFS
@@ -52,6 +52,8 @@ const (
 	fat32CstreamKind
 	iso9660Kind
 	iso9660CstreamKind
+	zipKind
+	zipCstreamKind
 	cpioKind
 	cpioCstreamKind
 	mtreeKind
@@ -83,7 +85,7 @@ func MtreeProcess(ctx context.Context, args []string) {
 	flagSet := flag.NewFlagSet("mtree", flag.ExitOnError)
 	flagSet.Usage = func() {
 		fmt.Fprintf(flagSet.Output(), "Writes an mtree specification of one or more layers' metadata.\n\n")
-		fmt.Fprintf(flagSet.Output(), "Usage: img mtree (--tar <tar> | --cstream <cstream> | --erofs <blob> | --erofs-cstream <cstream> | --ext4 <image> | --ext4-cstream <cstream> | --fat32 <image> | --fat32-cstream <cstream> | --iso9660 <image> | --iso9660-cstream <cstream> | --cpio <archive> | --cpio-cstream <cstream> | --mtree <mtree>)... --output <mtree|->\n")
+		fmt.Fprintf(flagSet.Output(), "Usage: img mtree (--tar <tar> | --cstream <cstream> | --erofs <blob> | --erofs-cstream <cstream> | --ext4 <image> | --ext4-cstream <cstream> | --fat32 <image> | --fat32-cstream <cstream> | --iso9660 <image> | --iso9660-cstream <cstream> | --zip <archive> | --zip-cstream <cstream> | --cpio <archive> | --cpio-cstream <cstream> | --mtree <mtree>)... --output <mtree|->\n")
 		flagSet.PrintDefaults()
 		fmt.Fprintf(flagSet.Output(), "\nInputs are processed in command-line order and may be interleaved.\n")
 	}
@@ -97,6 +99,8 @@ func MtreeProcess(ctx context.Context, args []string) {
 	flagSet.Var(orderedInput{fat32CstreamKind, &inputs}, "fat32-cstream", "Add the compact stream of a FAT32 layer, read as a sparse image whose file payloads are absent. Repeatable.")
 	flagSet.Var(orderedInput{iso9660Kind, &inputs}, "iso9660", "Add an ISO 9660 layer image input. Repeatable.")
 	flagSet.Var(orderedInput{iso9660CstreamKind, &inputs}, "iso9660-cstream", "Add the compact stream of an ISO 9660 layer, read as a sparse image whose file payloads are absent. Repeatable.")
+	flagSet.Var(orderedInput{zipKind, &inputs}, "zip", "Add a ZIP layer. Repeatable.")
+	flagSet.Var(orderedInput{zipCstreamKind, &inputs}, "zip-cstream", "Add a compact ZIP layer. Repeatable.")
 	flagSet.Var(orderedInput{cpioKind, &inputs}, "cpio", "Add a cpio layer input (may be gzip/zstd-compressed). Repeatable.")
 	flagSet.Var(orderedInput{cpioCstreamKind, &inputs}, "cpio-cstream", "Add the compact stream of a cpio layer, read as an archive whose file payloads are absent. Repeatable.")
 	flagSet.Var(orderedInput{mtreeKind, &inputs}, "mtree", "Add an existing mtree spec input. Repeatable.")
@@ -111,7 +115,7 @@ func MtreeProcess(ctx context.Context, args []string) {
 	}
 
 	if len(inputs) == 0 {
-		fmt.Fprintf(os.Stderr, "Error: at least one of --tar, --cstream, --erofs, --erofs-cstream, --ext4, --ext4-cstream, --fat32, --fat32-cstream, --iso9660, --iso9660-cstream, --cpio, --cpio-cstream, or --mtree is required\n")
+		fmt.Fprintf(os.Stderr, "Error: at least one of --tar, --cstream, --erofs, --erofs-cstream, --ext4, --ext4-cstream, --fat32, --fat32-cstream, --iso9660, --iso9660-cstream, --zip, --zip-cstream, --cpio, --cpio-cstream, or --mtree is required\n")
 		flagSet.Usage()
 		os.Exit(1)
 	}
@@ -240,6 +244,8 @@ func run(ctx context.Context, refs []inputRef, opts mtree.Options, outputPath st
 				Digester:      mtree.HashContent,
 				RangeDigester: sparse.RefDigestInRange,
 			})
+		case zipKind:
+			inputs = append(inputs, mtree.Input{Kind: mtree.ZipInput, ReaderAt: f, Digester: mtree.HashContent})
 		case cpioKind:
 			archive, archiveCloser, ierr := mtree.OpenFilesystemImage(f)
 			if ierr != nil {
@@ -247,13 +253,17 @@ func run(ctx context.Context, refs []inputRef, opts mtree.Options, outputPath st
 			}
 			closers = append(closers, archiveCloser)
 			inputs = append(inputs, mtree.Input{Kind: mtree.CpioInput, ReaderAt: archive, Digester: mtree.HashContent})
-		case cpioCstreamKind:
+		case cpioCstreamKind, zipCstreamKind:
+			kind := mtree.CpioInput
+			if ref.kind == zipCstreamKind {
+				kind = mtree.ZipInput
+			}
 			sparse, serr := compactstream.NewSparseReaderAt(f)
 			if serr != nil {
 				return fmt.Errorf("reading compact stream %s: %w", ref.path, serr)
 			}
 			inputs = append(inputs, mtree.Input{
-				Kind:          mtree.CpioInput,
+				Kind:          kind,
 				ReaderAt:      sparse,
 				Digester:      mtree.HashContent,
 				RangeDigester: sparse.RefDigestInRange,

@@ -2,12 +2,16 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "tree",
-    srcs = ["recorder.go"],
+    srcs = [
+        "import_zip.go",
+        "recorder.go",
+    ],
     importpath = "github.com/bazel-contrib/rules_img/img_tool/pkg/tree",
     visibility = ["//visibility:public"],
     deps = [
         "//pkg/api",
         "//pkg/fileopener",
+        "//pkg/fs/zipfs",
         "//pkg/tree/runfiles",
         "//pkg/tree/treeartifact",
     ],

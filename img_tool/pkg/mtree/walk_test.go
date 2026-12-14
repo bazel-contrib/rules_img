@@ -2,7 +2,9 @@ package mtree
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
+	"errors"
 	"io"
 	"testing"
 )
@@ -66,5 +68,36 @@ func TestWalkFilesystemMatchesMtree(t *testing.T) {
 				t.Errorf("no file content made it into the tar:\n%s", viaTar)
 			}
 		})
+	}
+}
+
+func TestZipMtreeValidatesCRC(t *testing.T) {
+	for _, tc := range []struct {
+		body string
+		crc  uint32
+	}{
+		{"payload", 0}, // archive/zip skips a zero CRC without a data descriptor.
+		{"", 1},        // Empty files have no mtree digest, but still have a CRC.
+	} {
+		var buf bytes.Buffer
+		zw := zip.NewWriter(&buf)
+		size := uint64(len(tc.body))
+		w, err := zw.CreateRaw(&zip.FileHeader{
+			Name: "file", Method: zip.Store, CRC32: tc.crc,
+			CompressedSize64: size, UncompressedSize64: size,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(w, tc.body); err != nil {
+			t.Fatal(err)
+		}
+		if err := zw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		in := Input{Kind: ZipInput, ReaderAt: bytes.NewReader(buf.Bytes()), Digester: HashContent}
+		if err := WriteMulti(io.Discard, DefaultOptions(), []Input{in}); !errors.Is(err, zip.ErrChecksum) {
+			t.Errorf("size %d: got %v, want checksum error", size, err)
+		}
 	}
 }

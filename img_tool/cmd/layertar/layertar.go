@@ -4,7 +4,7 @@
 // It is the format-neutral view of a layer for tools that only read tar, such
 // as an SBOM scanner: a tar layer (gzip/zstd-compressed or not) is decompressed,
 // a compact stream is reconstructed from its content-addressed directory, and an
-// EROFS, ext4, FAT32 or ISO 9660 filesystem image or a cpio archive is walked
+// EROFS, ext4, FAT32 or ISO 9660 filesystem image or a cpio or ZIP archive is walked
 // and re-rendered as tar entries (EROFS whiteouts become ".wh." markers, as in a
 // tar changeset). The layer's format comes from its media type.
 package layertar
@@ -43,7 +43,7 @@ func LayerTarProcess(ctx context.Context, args []string) {
 		fmt.Fprintf(flagSet.Output(), "Usage: img layer-tar --media-type <type> (--blob <blob> | --compact-stream <cstream> --cas-dir <dir>...) --output <tar|->\n")
 		flagSet.PrintDefaults()
 	}
-	flagSet.StringVar(&mediaType, "media-type", "", "Media type of the layer, which decides how it is read (a tar unless it names an EROFS, ext4, FAT32, ISO 9660 or cpio layer).")
+	flagSet.StringVar(&mediaType, "media-type", "", "Media type of the layer, which decides how it is read (a tar unless it names an EROFS, ext4, FAT32, ISO 9660, cpio or ZIP layer).")
 	flagSet.StringVar(&blobPath, "blob", "", "Path to the layer blob.")
 	flagSet.StringVar(&cstreamPath, "compact-stream", "", "Path to the layer's compact stream (.cstream), instead of its blob.")
 	flagSet.Var(&casDirs, "cas-dir", "Content-addressed directory with the content a compact stream refers to. Repeatable.")
@@ -97,6 +97,8 @@ func Kind(mediaType string) mtree.InputKind {
 		return mtree.Fat32Input
 	case mediaType == "application/x-iso9660-image":
 		return mtree.Iso9660Input
+	case mediaType == "application/zip":
+		return mtree.ZipInput
 	case strings.HasPrefix(mediaType, "application/x-cpio"):
 		return mtree.CpioInput
 	default:

@@ -49,6 +49,7 @@ const (
 	ContentFormatCpio    uint8 = 4
 	ContentFormatFat32   uint8 = 5
 	ContentFormatIso9660 uint8 = 6
+	ContentFormatZip     uint8 = 7
 )
 
 type OriginalCompressionInfo struct {

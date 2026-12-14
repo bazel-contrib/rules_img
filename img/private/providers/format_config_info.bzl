@@ -115,3 +115,8 @@ ErofsConfigInfo = provider(
     doc = EROFS_DOC,
     fields = EROFS_FIELDS,
 )
+
+ZipConfigInfo = provider(
+    doc = "Options for ZIP layers.",
+    fields = {"compression": "Compression method for regular files (deflate or store)."},
+)

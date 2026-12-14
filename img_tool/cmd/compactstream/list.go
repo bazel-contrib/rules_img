@@ -152,6 +152,8 @@ func contentFormatName(f uint8) string {
 		return "erofs"
 	case compactstream.ContentFormatExt4:
 		return "ext4"
+	case compactstream.ContentFormatZip:
+		return "zip"
 	case compactstream.ContentFormatCpio:
 		return "cpio"
 	case compactstream.ContentFormatFat32:
@@ -174,6 +176,8 @@ func contentFormatNoun(f uint8) string {
 		return "erofs"
 	case compactstream.ContentFormatExt4:
 		return "ext4"
+	case compactstream.ContentFormatZip:
+		return "zip"
 	case compactstream.ContentFormatCpio:
 		return "cpio"
 	case compactstream.ContentFormatFat32:

@@ -2,6 +2,7 @@ package mtree
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"fmt"
 	"io"
 	"io/fs"
@@ -11,6 +12,7 @@ import (
 	"github.com/bazel-contrib/rules_img/img_tool/pkg/fs/ext4"
 	"github.com/bazel-contrib/rules_img/img_tool/pkg/fs/fat32"
 	"github.com/bazel-contrib/rules_img/img_tool/pkg/fs/iso9660"
+	"github.com/bazel-contrib/rules_img/img_tool/pkg/fs/zipfs"
 	erofs "github.com/bazel-contrib/rules_img/img_tool/pkg/go-erofs"
 	"github.com/bazel-contrib/rules_img/img_tool/pkg/overlayfs"
 )
@@ -20,11 +22,13 @@ import (
 type rangeDigesterFunc = func(offset, size int64) ([]byte, bool, error)
 
 // fsEntry is one entry of a filesystem image layer (EROFS, ext4, FAT32, ISO
-// 9660 or cpio), rendered as a tar header.
+// 9660, cpio or ZIP), rendered as a tar header.
 type fsEntry struct {
 	hdr   *tar.Header
 	nlink int
-	// open returns the payload of a regular file. It is nil for other entries.
+	// ZIP members need a final read through EOF to check the CRC.
+	zipFile *zip.File
+	// open returns the payload for other filesystem formats.
 	open func() (io.Reader, error)
 	// recorded asks a rangeDigester for the digest a compact stream recorded for
 	// the payload's byte range, so no payload has to be present. nil if the
@@ -40,25 +44,32 @@ type fsEntry struct {
 // reads its payload; it is only valid during the call, and is nil for every
 // other entry.
 //
-// kind is one of ErofsInput, Ext4Input, Fat32Input, Iso9660Input or CpioInput.
+// kind is one of ErofsInput, Ext4Input, Fat32Input, Iso9660Input, CpioInput or ZipInput.
 // The entries are what an mtree of the layer describes: the root directory is
 // left out, and an EROFS layer's overlayfs whiteouts become tar-style marker
 // entries (".wh.<name>" and ".wh..wh..opq"), so the result reads like a tar
 // changeset.
 func WalkFilesystem(kind InputKind, ra io.ReaderAt, fn func(hdr *tar.Header, content io.Reader) error) error {
 	return walkFilesystem(kind, ra, func(e fsEntry) error {
-		if e.open == nil || e.hdr.Size == 0 {
-			return fn(e.hdr, nil)
-		}
-		content, err := e.open()
-		if err != nil {
-			return fmt.Errorf("opening %q: %w", e.hdr.Name, err)
-		}
-		if closer, ok := content.(io.Closer); ok {
-			defer closer.Close()
-		}
-		return fn(e.hdr, io.LimitReader(content, e.hdr.Size))
+		return e.read(func(r io.Reader) error { return fn(e.hdr, r) })
 	})
+}
+
+func (e fsEntry) read(consume func(io.Reader) error) error {
+	if e.zipFile != nil {
+		return zipfs.Read(e.zipFile, consume)
+	}
+	if e.open == nil || e.hdr.Size == 0 {
+		return consume(nil)
+	}
+	content, err := e.open()
+	if err != nil {
+		return fmt.Errorf("opening %q: %w", e.hdr.Name, err)
+	}
+	if closer, ok := content.(io.Closer); ok {
+		defer closer.Close()
+	}
+	return consume(io.LimitReader(content, e.hdr.Size))
 }
 
 func walkFilesystem(kind InputKind, ra io.ReaderAt, fn func(fsEntry) error) error {
@@ -71,6 +82,18 @@ func walkFilesystem(kind InputKind, ra io.ReaderAt, fn func(fsEntry) error) erro
 		return walkFat32(ra, fn)
 	case Iso9660Input:
 		return walkIso9660(ra, fn)
+	case ZipInput:
+		return zipfs.Walk(ra, func(h *tar.Header, f *zip.File) error {
+			e := fsEntry{hdr: h, nlink: 1, zipFile: f}
+			if f != nil && f.Method == zip.Store && h.Size > 0 {
+				offset, err := f.DataOffset()
+				if err != nil {
+					return err
+				}
+				e.recorded = recordedRange(offset, h.Size)
+			}
+			return fn(e)
+		})
 	case CpioInput:
 		return walkCpio(ra, fn)
 	default:
@@ -86,7 +109,7 @@ func collectFilesystem(kind InputKind, ra io.ReaderAt, digester ContentDigester,
 	var out []collectedEntry
 	err := walkFilesystem(kind, ra, func(e fsEntry) error {
 		var digest []byte
-		if e.hdr.Typeflag == tar.TypeReg && e.hdr.Size > 0 && digester != nil {
+		if e.zipFile != nil || (e.hdr.Typeflag == tar.TypeReg && e.hdr.Size > 0 && digester != nil) {
 			if e.shared != nil {
 				digest = shared[e.shared]
 			}
@@ -130,14 +153,17 @@ func payloadDigest(e fsEntry, digester ContentDigester, rangeDigester rangeDiges
 			return digest, nil
 		}
 	}
-	content, err := e.open()
-	if err != nil {
-		return nil, err
-	}
-	if closer, ok := content.(io.Closer); ok {
-		defer closer.Close()
-	}
-	return digester(e.hdr, content)
+	var digest []byte
+	err := e.read(func(content io.Reader) error {
+		// Empty ZIP members still need validation, but have no mtree digest.
+		if e.hdr.Size == 0 || digester == nil {
+			return nil
+		}
+		var err error
+		digest, err = digester(e.hdr, content)
+		return err
+	})
+	return digest, err
 }
 
 // recordedRange is the recorded shortcut of a payload stored as one contiguous

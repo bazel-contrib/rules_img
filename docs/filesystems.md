@@ -1,7 +1,7 @@
 # Filesystem formats
 
 rules_img supports multiple filesystems. Every layer rule (`image_layer`,
-`layer_from_binary`, `layer_from_tar`, `base_image_layer`, `oras_layer`)
+`layer_from_binary`, `layer_from_tar`, `layer_from_zip`, `base_image_layer`, `oras_layer`)
 takes a `format` attribute, and the global default comes from
 `--@rules_img//img/settings:layer_format`:
 
@@ -13,15 +13,67 @@ takes a `format` attribute, and the global default comes from
 | `fat32`  | FAT32 filesystem image                    | **no**                            | `.fat32`                         |
 | `iso9660`| ISO 9660 image                            | **no**                            | `.iso`                           |
 | `cpio`   | cpio archive (initramfs)                  | **no**                            | `.cpio`, `.cpio.gz`, `.cpio.zst` |
+| `zip`    | ZIP archive                               | **no**                            | `.zip`                           |
 
 `tar` is the default, and it is the only format currently specified in the
 [OCI image spec](https://github.com/opencontainers/image-spec/blob/main/layer.md).
 Every registry and runtime understands it, so unless you have a specific reason
 to pick something else, pick tar. [EROFS](erofs-layers.md) is emerging as an
 alternative on the wire. Containerd can mount such a layer directly instead of
-unpacking it. `ext4`, `fat32`, `iso9660` and `cpio` are not valid OCI layer formats:
-nothing in the ecosystem expects an ext4, FAT32 or ISO 9660 blob or a cpio archive in an image manifest.
-Support for them in rules_img exists to build filesystem images and initramfs archives for other purposes.
+unpacking it. Use `ext4`, `fat32`, `iso9660`, `cpio` and `zip` for standalone artifacts.
+
+## zip
+
+Use `format = "zip"` to package a layer as a reproducible ZIP archive.
+The layer tool writes relative paths in name order. For example, this target
+puts the executable in `bin/server` and produces `bundle.zip`.
+
+```python
+load("@rules_img//img:layer.bzl", "image_layer", "layer_from_zip", "zip_config")
+
+image_layer(
+    name = "bundle",
+    srcs = {"/bin/server": "//cmd/server"},
+    format = "zip",
+)
+
+layer_from_zip(
+    name = "server_layer",
+    src = ":bundle",
+    format = "tar",
+)
+```
+
+`layer_from_zip` reads entries directly, without an intermediate tar. The output
+defaults to the global layer format (normally tar). Use `format = "cpio"` for
+an initramfs or `format = "zip"` to rebuild an archive. To convert a tar to ZIP,
+use `layer_from_tar` with `format = "zip"`. When a target produces both metadata
+and an archive, select the `layer` output group with a `filegroup` to pass just
+the archive to another rule.
+
+ZIP uses Deflate for regular files by default. To store them uncompressed,
+define `zip_config(name = "stored", compression = "store")` and pass
+`format_config = ":stored"` to the rule that writes the ZIP. The layer's
+`compress`, `estargz`, `zstd_chunked` and `soci` options do not affect ZIP
+output. The media type is `application/zip`. Both the digest and the diff ID
+cover the complete ZIP file.
+
+- ZIP preserves directories, Unix modes, symbolic links and numeric ownership.
+  UID and GID use the Info-ZIP Unix extra field (`0x7875`) and default to zero
+  when absent. Some extraction tools ignore this field.
+- Modification times use whole seconds, clamped to the unsigned 32-bit Unix
+  timestamp range. The default is the Unix epoch.
+- Each hard link to a regular file becomes a separate copy. Owner names and
+  extended attributes are omitted. Device nodes and FIFOs cause a build error.
+- Input can mix Store and Deflate. The reader rejects encrypted entries,
+  unsupported compression, duplicate paths, absolute paths and traversal.
+  It preserves symlinks without following them. When importing into an OCI
+  tar layer, names starting with `.wh.` have OCI whiteout semantics.
+
+The `mtree` output group works for both ordinary and [compact
+layers](compact-stream.md#compact-streams-of-non-tar-files). Store lets
+compact streams reference large input files. Deflate keeps compressed
+payloads inline, so the compact stream may be as large as the ZIP itself.
 
 ## ext4
 

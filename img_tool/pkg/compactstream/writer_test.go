@@ -421,6 +421,7 @@ func TestContentFormatValues(t *testing.T) {
 		{"erofs", ContentFormatErofs, 2},
 		{"ext4", ContentFormatExt4, 3},
 		{"cpio", ContentFormatCpio, 4},
+		{"zip", ContentFormatZip, 7},
 	} {
 		if tc.got != tc.want {
 			t.Errorf("ContentFormat %s = %d, want %d", tc.name, tc.got, tc.want)

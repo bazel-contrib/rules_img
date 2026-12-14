@@ -4,6 +4,7 @@ load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
 load("//img/private/common:build.bzl", "TOOLCHAIN")
 load("//img/private/common:layer_helper.bzl", "build_layer_mtree", "image_mtree_or_none", "media_type_is_tar")
 load("//img/private/common:layout_blob.bzl", "copy_blobs_to_output_base")
+load("//img/private/common:media_types.bzl", "ZIP_LAYER")
 load("//img/private/common:sparse_oci_layout.bzl", "build_sparse_oci_layout_for_index", "build_sparse_oci_layout_for_manifest")
 load("//img/private/providers:index_info.bzl", "ImageIndexInfo")
 load("//img/private/providers:manifest_info.bzl", "ImageManifestInfo")
@@ -154,16 +155,16 @@ def _write_layer_info(ctx, blobs, manifest, config, history, layer_index, index_
         for registry in ctx.attr.registries
     ] if referrer == None or not referrer.local else []
 
-    # Render an mtree from the layer blob whenever we actually have it (an eagerly
-    # imported / pulled layer) and it is a tar. A shallow image whose layer blob is
-    # missing can't be described, so its mtree stays None. The layers of a referrer
-    # are artifact content, not a filesystem.
+    # Only interpret a ZIP blob as a filesystem if the config lists it in
+    # rootfs.diff_ids. Other ZIP artifacts may use arbitrary compression.
+    zip_rootfs = media_type == ZIP_LAYER and diff_id != None
     mtree = None
-    if blob != None and media_type_is_tar(media_type) and referrer == None:
+    if blob != None and referrer == None and (media_type_is_tar(media_type) or zip_rootfs):
         mtree = build_layer_mtree(
             ctx,
             "{}_{}{}_layer".format(ctx.attr.name, index_position_str, layer_index),
-            tar_blob = blob,
+            layer_format = "zip" if zip_rootfs else "tar",
+            blob = blob,
         )
 
     return SingleLayerInfo(

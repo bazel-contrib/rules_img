@@ -141,6 +141,16 @@ type tarEntryDigest struct {
 	digest []byte
 }
 
+// archive/tar exposes contiguous files and expanded sparse files as ordinary
+// byte streams. Both import passes must count the same entries.
+func hasTarPayload(flag byte) bool {
+	switch flag {
+	case tar.TypeReg, tar.TypeRegA, tar.TypeCont, tar.TypeGNUSparse:
+		return true
+	}
+	return false
+}
+
 // digestTarEntries reads the archive and returns the content digest of every
 // regular entry, in the order the entries appear.
 func (r Recorder) digestTarEntries(tarFile string) ([]tarEntryDigest, error) {
@@ -159,7 +169,7 @@ func (r Recorder) digestTarEntries(tarFile string) ([]tarEntryDigest, error) {
 		if err != nil {
 			return nil, err
 		}
-		if hdr.Typeflag != tar.TypeReg {
+		if !hasTarPayload(hdr.Typeflag) {
 			continue
 		}
 		hasher := r.tf.ContentHasher()
@@ -194,13 +204,14 @@ func (r Recorder) importTarEntries(tarFile string, digests []tarEntryDigest) err
 			return err
 		}
 
-		if hdr.Typeflag != tar.TypeReg {
+		if !hasTarPayload(hdr.Typeflag) {
 			if err := r.tf.WriteHeader(hdr); err != nil {
 				return err
 			}
 			continue
 		}
 
+		hdr.Typeflag = tar.TypeReg
 		if !r.deduplicate {
 			if entrySink != nil {
 				if err := entrySink.WriteRegularFromTarEntry(hdr, archive, index, nil); err != nil {
