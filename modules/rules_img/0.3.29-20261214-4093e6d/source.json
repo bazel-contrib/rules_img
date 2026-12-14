@@ -1,0 +1,12 @@
+{
+  "url": "https://bazel-contrib.github.io/rules_img/assets/sha256/b9dca878eae68d33ba352a1022297db500aaaecccea2ee45455b511114f98065/file.tar.gz",
+  "integrity": "sha256-udyoeOrmjTO6NSoQIil9tQCqrszOou5FRVtRERT5gGU=",
+  "archive_type": "tar.gz",
+  "overlay": {
+    "prebuilt_lockfile.json": "sha256-zhs/YFow5rTw9XvBX5rIL7ETCdFnlHCbqEtReFCv4dM="
+  },
+  "patches": {
+    "0001-set-module-version.patch": "sha256-zN0uGvQGoq1rCiMX7tMk2+GhTysHa8w4iPbIBVXi4Gk="
+  },
+  "patch_strip": 1
+}
