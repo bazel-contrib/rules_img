@@ -845,6 +845,7 @@ This is particularly powerful in development workflows where you're iterating on
 - [Arm](https://www.arm.com)
 - [Aurora](https://aurora.tech)
 - [BMW](https://www.bmw.com)
+- [Bonanza](https://github.com/bonanzabuild/bonanza)
 - [Booking.com](https://github.com/bookingcom/rules_containers_util)
 - [Boston Dynamics](https://bostondynamics.com)
 - [Buildbarn](https://github.com/buildbarn/bb-storage)
