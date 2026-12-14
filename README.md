@@ -850,6 +850,7 @@ This is particularly powerful in development workflows where you're iterating on
 - [Buildbarn](https://github.com/buildbarn/bb-storage)
 - [BuildBuddy](https://github.com/buildbuddy-io/buildbuddy)
 - [Cognite](https://www.cognite.com)
+- [Datadog](https://github.com/DataDog/datadog-agent)
 - [DoorDash](https://doordash.com)
 - [Glean](https://www.glean.com)
 - [Google Cloud Robotics Core](https://github.com/googlecloudrobotics/core)
