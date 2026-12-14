@@ -52,6 +52,12 @@ native_binary(
 )
 """.format(basename = rctx.attr.basename, dot = dot, ext = ext))
 
+    # Bazel <8.3.0 lacks rctx.repo_metadata
+    if not hasattr(rctx, "repo_metadata"):
+        return None
+
+    return rctx.repo_metadata(reproducible = True)
+
 _prebuilt_download = repository_rule(
     implementation = _prebuilt_download_impl,
     attrs = {
