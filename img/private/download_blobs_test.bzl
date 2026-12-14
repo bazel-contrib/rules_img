@@ -46,6 +46,42 @@ _credential_helper_cleared_test = analysistest.make(
     },
 )
 
+def _use_host_docker_config_default_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    action = _download_blob_action(env)
+    if action != None:
+        asserts.equals(
+            env,
+            None,
+            action.env.get("IMG_USE_HOST_DOCKER_CONFIG"),
+            "IMG_USE_HOST_DOCKER_CONFIG must not be set by default",
+        )
+    return analysistest.end(env)
+
+_use_host_docker_config_default_test = analysistest.make(
+    _use_host_docker_config_default_test_impl,
+)
+
+def _use_host_docker_config_enabled_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    action = _download_blob_action(env)
+    if action != None:
+        asserts.equals(
+            env,
+            "1",
+            action.env.get("IMG_USE_HOST_DOCKER_CONFIG"),
+            "expected IMG_USE_HOST_DOCKER_CONFIG=1 when use_host_docker_config=enabled",
+        )
+    return analysistest.end(env)
+
+_use_host_docker_config_enabled_test = analysistest.make(
+    _use_host_docker_config_enabled_test_impl,
+    config_settings = {
+        # buildifier: disable=canonical-repository
+        "@@//img/settings:use_host_docker_config": "enabled",
+    },
+)
+
 def download_blobs_test_suite(name):
     """Declare download_blobs analysis tests.
 
@@ -67,7 +103,25 @@ def download_blobs_test_suite(name):
         target_under_test = ":" + subject,
     )
 
+    host_config_default_test = name + "_use_host_docker_config_default_test"
+    _use_host_docker_config_default_test(
+        name = host_config_default_test,
+        size = "small",
+        target_under_test = ":" + subject,
+    )
+
+    host_config_enabled_test = name + "_use_host_docker_config_enabled_test"
+    _use_host_docker_config_enabled_test(
+        name = host_config_enabled_test,
+        size = "small",
+        target_under_test = ":" + subject,
+    )
+
     native.test_suite(
         name = name,
-        tests = [":" + test],
+        tests = [
+            ":" + test,
+            ":" + host_config_default_test,
+            ":" + host_config_enabled_test,
+        ],
     )

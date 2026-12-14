@@ -302,6 +302,23 @@ string_flag(
     visibility = ["//img/private:__subpackages__"],
 )
 
+# Fall back to the current OS user's ~/.docker/config.json when HOME (or
+# USERPROFILE on Windows), DOCKER_CONFIG, and REGISTRY_AUTH_FILE are unset in a
+# build action (for example under --incompatible_strict_action_env). Off by
+# default: only works where the action can read the host's home directory
+# (local, unsandboxed or with a sandbox that allows it) and does nothing on
+# remote executors. Maps to the IMG_USE_HOST_DOCKER_CONFIG environment variable
+# of the img tool.
+string_flag(
+    name = "use_host_docker_config",
+    build_setting_default = "disabled",
+    values = [
+        "disabled",
+        "enabled",
+    ],
+    visibility = ["//visibility:public"],
+)
+
 string_flag(
     name = "shallow_oci_layout",
     build_setting_default = "forbidden",

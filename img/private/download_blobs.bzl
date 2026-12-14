@@ -39,6 +39,8 @@ def _download_blob(ctx, output):
     }
     if docker_config_path:
         env["REGISTRY_AUTH_FILE"] = docker_config_path
+    if ctx.attr._use_host_docker_config[BuildSettingInfo].value == "enabled":
+        env["IMG_USE_HOST_DOCKER_CONFIG"] = "1"
 
     # Route the download through an OCI distribution gateway when configured. This
     # is a pull, so only the shared and pull-specific endpoints apply; the img tool
@@ -124,6 +126,10 @@ If neither this nor `config` is set, this falls back to `//img/settings:docker_c
         ),
         "_docker_config_path": attr.label(
             default = Label("//img/settings:docker_config_path"),
+            providers = [BuildSettingInfo],
+        ),
+        "_use_host_docker_config": attr.label(
+            default = Label("//img/settings:use_host_docker_config"),
             providers = [BuildSettingInfo],
         ),
         "_registry_gateway": attr.label(

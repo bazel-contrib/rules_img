@@ -253,6 +253,7 @@ def _image_push_impl(ctx):
             exec_requirements = pbt.exec_properties,
             destination_file = ctx.file.destination_file,
             registry_auth_file = ctx.attr._docker_config_path[BuildSettingInfo].value,
+            use_host_docker_config = ctx.attr._use_host_docker_config[BuildSettingInfo].value == "enabled",
         )
         add_build_time_push_outputs(
             push_output_groups,
@@ -448,6 +449,10 @@ The signer plugin of a `signing_config` is shipped for the same platform.
         ),
         _docker_config_path = attr.label(
             default = Label("//img/settings:docker_config_path"),
+            providers = [BuildSettingInfo],
+        ),
+        _use_host_docker_config = attr.label(
+            default = Label("//img/settings:use_host_docker_config"),
             providers = [BuildSettingInfo],
         ),
         _sbom_output_group = SBOM_OUTPUT_GROUP_ATTRS["_sbom_output_group"],

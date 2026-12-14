@@ -49,6 +49,7 @@ def _image_push_spec_impl(ctx):
         push_at_build_time_pull_gateway = pbt.pull_gateway,
         insecure = ctx.attr._push_settings[PushSettingsInfo].insecure,
         registry_auth_file = ctx.attr._docker_config_path[BuildSettingInfo].value,
+        use_host_docker_config = ctx.attr._use_host_docker_config[BuildSettingInfo].value == "enabled",
     )]
 
 image_push_spec = rule(
@@ -112,6 +113,10 @@ multi_deploy(
         COMMON_PUSH_ATTRS,
         _docker_config_path = attr.label(
             default = Label("//img/settings:docker_config_path"),
+            providers = [BuildSettingInfo],
+        ),
+        _use_host_docker_config = attr.label(
+            default = Label("//img/settings:use_host_docker_config"),
             providers = [BuildSettingInfo],
         ),
     ),

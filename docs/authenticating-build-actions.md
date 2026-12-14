@@ -57,8 +57,16 @@ credentials with one keychain, tried in order:
    the warning there.
 4. The **Docker config** (honors `DOCKER_CONFIG`; `REGISTRY_AUTH_FILE` is used
    inside build actions).
-5. **Google** — `google.Keychain` (Application Default Credentials / workload identity).
-6. **Amazon ECR** — the ambient AWS configuration.
+5. The **host Docker config fallback** (off by default): when
+   `IMG_USE_HOST_DOCKER_CONFIG=1` (or
+   `--@rules_img//img/settings:use_host_docker_config=enabled`) is set and
+   `HOME` (`USERPROFILE` on Windows), `DOCKER_CONFIG`, and `REGISTRY_AUTH_FILE`
+   are all unset, rules_img checks the current OS user's `~/.docker/config.json`.
+   Credential helper failures in this fallback are treated as anonymous so
+   enabling it cannot break anonymous pulls — see
+   [Option 5](#5-opt-in-host-docker-config-fallback-for-local-builds).
+6. **Google** — `google.Keychain` (Application Default Credentials / workload identity).
+7. **Amazon ECR** — the ambient AWS configuration.
 
 Whatever option you pick below, the credentials it provides are consumed through
 this keychain.
@@ -206,6 +214,41 @@ the executor work the same way.
 Because the credentials flow through the shared keychain, no rules_img setting
 is involved: both lazy base-image pulls (`DownloadBlob`) and push-at-build-time
 actions pick the variable up automatically wherever the executor sets it.
+
+### 5. Opt-in host Docker config fallback for local builds
+
+With Bazel's `--incompatible_strict_action_env`, `HOME` (`USERPROFILE` on
+Windows) is stripped from build actions, so go-containerregistry's default
+Docker keychain cannot locate `~/.docker/config.json`. For local-only builds
+where you want build actions to reuse the current OS user's
+`~/.docker/config.json` without hardcoding a user-specific path via
+`docker_config_path`, opt in with:
+
+```bash
+common --@rules_img//img/settings:use_host_docker_config=enabled
+```
+
+rules_img passes `IMG_USE_HOST_DOCKER_CONFIG=1` to registry-touching build
+actions (`DownloadBlob` and `PushImage`). You can also set
+`--action_env=IMG_USE_HOST_DOCKER_CONFIG=1` directly.
+
+Behavior and caveats:
+
+- **Off by default.** Build actions do not read the host's home directory unless
+  you opt in.
+- **Fallback only.** It is only consulted when `HOME` (`USERPROFILE` on
+  Windows), `DOCKER_CONFIG`, and `REGISTRY_AUTH_FILE` are all unset. Explicit
+  settings such as `docker_config_path`, `DOCKER_CONFIG`, `REGISTRY_AUTH_FILE`,
+  and `IMG_DOCKER_CONFIG_INLINE` always take precedence.
+- **Safe for anonymous pulls.** If the host `~/.docker/config.json` references a
+  `credsStore` or `credHelpers` binary that fails or is missing from the
+  stripped action `PATH`, the fallback keychain treats the failure as anonymous
+  rather than returning an error, so enabling this option will not break
+  anonymous pulls of public images.
+- **Local only.** This only works where the build action can read the host
+  user's home directory (local execution, unsandboxed or with a sandbox that
+  allows reading `~/.docker/config.json`). It does nothing on remote executors,
+  where the OS user is the executor's account rather than your local user.
 
 ## BuildBuddy: inject short-lived credentials
 

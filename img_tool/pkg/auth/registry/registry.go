@@ -109,8 +109,9 @@ func firstNonEmptyEnv(names ...string) string {
 // If a credential helper is configured (IMG_CREDENTIAL_HELPER_OCI_REGISTRY, or
 // the generic IMG_CREDENTIAL_HELPER), the Bazel credential helper is checked
 // first. Host-scoped IMG_REGISTRY_AUTH_* credentials are checked next, followed
-// by an inline Docker config (IMG_DOCKER_CONFIG_INLINE), before the default
-// Docker, Google, and Amazon ECR keychains.
+// by an inline Docker config (IMG_DOCKER_CONFIG_INLINE), the default Docker
+// keychain, an optional host Docker config fallback (IMG_USE_HOST_DOCKER_CONFIG),
+// and the Google and Amazon ECR keychains.
 // If `IMG_AUTH_DEBUG` is set, each keychain resolution is logged to stderr.
 func WithAuthFromMultiKeychain() remote.Option {
 	return remote.WithAuthFromKeychain(keychainFromEnvironment())
@@ -119,8 +120,9 @@ func WithAuthFromMultiKeychain() remote.Option {
 // Keychain returns the [authn.Keychain] used to resolve registry credentials.
 // It honors the same environment (IMG_CREDENTIAL_HELPER_OCI_REGISTRY,
 // IMG_CREDENTIAL_HELPER, IMG_DOCKER_CONFIG_INLINE, IMG_REGISTRY_AUTH_*,
-// IMG_AUTH_DEBUG) as WithAuthFromMultiKeychain and is intended for callers that
-// need the raw keychain (for example to run the token exchange flow themselves).
+// IMG_USE_HOST_DOCKER_CONFIG, IMG_AUTH_DEBUG) as WithAuthFromMultiKeychain and
+// is intended for callers that need the raw keychain (for example to run the
+// token exchange flow themselves).
 func Keychain() authn.Keychain {
 	return keychainFromEnvironment()
 }
@@ -159,9 +161,16 @@ func keychainFromEnvironment() authn.Keychain {
 		keychains = append(keychains, namedKeychain("inline docker config", newInlineDockerConfigKeychain(value), debug))
 	}
 
+	keychains = append(keychains, namedKeychain("docker config", authn.DefaultKeychain, debug))
+
+	if useHostDockerConfig() {
+		if kc := newHostDockerConfigKeychain(debug); kc != nil {
+			keychains = append(keychains, namedKeychain("host docker config", kc, debug))
+		}
+	}
+
 	keychains = append(
 		keychains,
-		namedKeychain("docker config", authn.DefaultKeychain, debug),
 		namedKeychain("google", google.Keychain, debug),
 		namedKeychain("amazon ecr", amazonKeychain(), debug),
 	)

@@ -4,6 +4,7 @@ go_library(
     name = "registry",
     srcs = [
         "helper_cache.go",
+        "host_config.go",
         "inline_config.go",
         "registry.go",
     ],
@@ -29,6 +30,7 @@ go_test(
     size = "small",
     srcs = [
         "helper_cache_test.go",
+        "host_config_test.go",
         "inline_config_test.go",
         "registry_test.go",
     ],

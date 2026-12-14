@@ -29,6 +29,7 @@ func clearRegistryAuthEnvironment(t *testing.T) {
 		EnvRegistryAuthUsername,
 		EnvRegistryAuthPassword,
 		EnvRegistryAuthBearerToken,
+		EnvUseHostDockerConfig,
 	} {
 		t.Setenv(name, "")
 	}

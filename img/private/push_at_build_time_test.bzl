@@ -103,6 +103,44 @@ _docker_config_path_test = analysistest.make(
     },
 )
 
+def _use_host_docker_config_default_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    pushes = [a for a in analysistest.target_actions(env) if a.mnemonic == "PushImage"]
+    asserts.true(env, len(pushes) > 0, "expected PushImage actions for push at build time")
+    for action in pushes:
+        asserts.equals(
+            env,
+            None,
+            action.env.get("IMG_USE_HOST_DOCKER_CONFIG"),
+            "{} action {} must not set IMG_USE_HOST_DOCKER_CONFIG by default".format(action.mnemonic, action.argv),
+        )
+    return analysistest.end(env)
+
+_use_host_docker_config_default_test = analysistest.make(
+    _use_host_docker_config_default_test_impl,
+)
+
+def _use_host_docker_config_enabled_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    pushes = [a for a in analysistest.target_actions(env) if a.mnemonic == "PushImage"]
+    asserts.true(env, len(pushes) > 0, "expected PushImage actions for push at build time")
+    for action in pushes:
+        asserts.equals(
+            env,
+            "1",
+            action.env.get("IMG_USE_HOST_DOCKER_CONFIG"),
+            "{} action {} does not set IMG_USE_HOST_DOCKER_CONFIG=1".format(action.mnemonic, action.argv),
+        )
+    return analysistest.end(env)
+
+_use_host_docker_config_enabled_test = analysistest.make(
+    _use_host_docker_config_enabled_test_impl,
+    config_settings = {
+        # buildifier: disable=canonical-repository
+        "@@//img/settings:use_host_docker_config": "enabled",
+    },
+)
+
 def push_at_build_time_test_suite(name):
     """Declare analysis tests for push at build time.
 
@@ -164,6 +202,20 @@ def push_at_build_time_test_suite(name):
         target_under_test = ":" + subject,
     )
 
+    image_push_host_config_default_test = name + "_image_push_use_host_docker_config_default_test"
+    _use_host_docker_config_default_test(
+        name = image_push_host_config_default_test,
+        size = "small",
+        target_under_test = ":" + subject,
+    )
+
+    image_push_host_config_enabled_test = name + "_image_push_use_host_docker_config_enabled_test"
+    _use_host_docker_config_enabled_test(
+        name = image_push_host_config_enabled_test,
+        size = "small",
+        target_under_test = ":" + subject,
+    )
+
     push_spec = name + "_push_spec"
     image_push_spec(
         name = push_spec,
@@ -189,11 +241,29 @@ def push_at_build_time_test_suite(name):
         target_under_test = ":" + image_with_push_spec,
     )
 
+    push_specs_host_config_default_test = name + "_push_specs_use_host_docker_config_default_test"
+    _use_host_docker_config_default_test(
+        name = push_specs_host_config_default_test,
+        size = "small",
+        target_under_test = ":" + image_with_push_spec,
+    )
+
+    push_specs_host_config_enabled_test = name + "_push_specs_use_host_docker_config_enabled_test"
+    _use_host_docker_config_enabled_test(
+        name = push_specs_host_config_enabled_test,
+        size = "small",
+        target_under_test = ":" + image_with_push_spec,
+    )
+
     native.test_suite(
         name = name,
         tests = [
             ":" + destination_file_test,
             ":" + image_push_auth_test,
+            ":" + image_push_host_config_default_test,
+            ":" + image_push_host_config_enabled_test,
             ":" + push_specs_auth_test,
+            ":" + push_specs_host_config_default_test,
+            ":" + push_specs_host_config_enabled_test,
         ],
     )
