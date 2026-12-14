@@ -2,7 +2,7 @@
 
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
 load("//img/private/common:build.bzl", "TOOLCHAINS")
-load("//img/private/common:layer_helper.bzl", "allow_tar_files", "build_layer_mtree", "calculate_layer_info", "extension_to_compression", "format_config_args", "history_attr", "history_overridden", "optimize_layer", "recompress_layer", "resolve_format_config", "resolve_tar_format")
+load("//img/private/common:layer_helper.bzl", "allow_tar_files", "build_layer_mtree", "calculate_layer_info", "extension_to_compression", "format_config_args", "history_attr", "optimize_layer", "recompress_layer", "resolve_format_config", "resolve_tar_format")
 load("//img/private/common:media_types.bzl", "CPIO_GZIP_LAYER", "CPIO_LAYER", "CPIO_ZSTD_LAYER", "EROFS_LAYER", "EROFS_ZSTD_LAYER", "EXT4_LAYER", "FAT32_LAYER", "ISO9660_LAYER")
 load("//img/private/common:transitions.bzl", "reset_compact_image_transition")
 load("//img/private/providers:format_config_info.bzl", "CpioConfigInfo", "ErofsConfigInfo", "Ext4ConfigInfo", "Fat32ConfigInfo", "Iso9660ConfigInfo")
@@ -57,9 +57,6 @@ def _layer_from_tar_impl(ctx):
 
     needs_recompression = source_compression != target_compression
     needs_rewrite = needs_recompression or optimize or is_erofs or is_ext4 or is_fat32 or is_iso9660 or is_cpio or tar_format_enabled
-
-    if history_overridden(ctx) and (not needs_rewrite or optimize):
-        fail("history overrides require recompression without optimization")
 
     media_type = ctx.attr.media_type
     if media_type == "":

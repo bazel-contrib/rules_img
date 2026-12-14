@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 
+	"github.com/bazel-contrib/rules_img/img_tool/pkg/api"
 	"github.com/bazel-contrib/rules_img/img_tool/pkg/persistentworker"
 )
 
@@ -130,7 +131,7 @@ func parseHashRequest(args []string) (*hashRequest, error) {
 	flags := flag.NewFlagSet("hash", flag.ContinueOnError)
 	digest := flags.String("digest", "sha256", "Hash algorithm (sha256 or sha512)")
 	encoding := flags.String("encoding", "raw", "Output encoding (raw, hex, sri, oci-digest, layer-metadata)")
-	history := flags.String("history", "", `Layer history created_by string, e.g. "bazel build //pkg:target" (only used with layer-metadata encoding)`)
+	history := flags.String("history", api.MissingHistoryMarker, `Layer history created_by string, e.g. "bazel build //pkg:target" (only used with layer-metadata encoding). Omitting the flag records the missing-history marker; passing an empty value ("--history=") omits the history entry entirely.`)
 	mediaType := flags.String("media-type", "", "Override layer media type (only used with layer-metadata encoding; e.g. application/vnd.cncf.helm.chart.content.v1.tar for Helm charts)")
 	digestModes := &stringSliceFlag{}
 	flags.Var(digestModes, "digest-mode", "Digest mode to compute (digest, diff_id, diff_id_annotation:<name>). Can be repeated. Defaults to digest+diff_id.")

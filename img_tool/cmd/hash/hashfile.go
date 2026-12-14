@@ -261,6 +261,13 @@ func writeLayerMetadata(compressedHash []byte, meta *layerMetadata, req *hashReq
 		}
 	}
 
+	var layerHistory []api.History
+	if req.history == "" {
+		layerHistory = []api.History{}
+	} else {
+		layerHistory = api.LayerHistory(req.history)
+	}
+
 	// Create descriptor
 	descriptor := api.Descriptor{
 		DiffID:      diffID,
@@ -268,7 +275,7 @@ func writeLayerMetadata(compressedHash []byte, meta *layerMetadata, req *hashReq
 		Digest:      fmt.Sprintf("sha256:%x", compressedHash),
 		Size:        meta.compressedSize,
 		Annotations: mergedAnnotations,
-		History:     api.LayerHistory(req.history),
+		History:     layerHistory,
 	}
 
 	// Write JSON output

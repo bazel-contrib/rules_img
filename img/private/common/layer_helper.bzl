@@ -107,28 +107,29 @@ rejected.
 """,
     )
 
-def layer_history_args(ctx):
+def layer_history_args(ctx, default_history = None):
     """Returns the `["--history", value]` argv fragment for the img tool.
 
-    Rules without a `history` attribute get the default "bazel build <label>"
-    entry automatically.
+    Rules without a `history` attribute get `default_history` (or the default
+    "bazel build <label>" entry when `default_history` is None) automatically.
 
     Args:
         ctx: Rule context.
+        default_history: Optional default history string to use when the
+            `history` attribute is unset or absent. Defaults to
+            `layer_history(layer_name(ctx.label))`.
 
     Returns:
         Two-element list: `["--history", value]`.
     """
     history = getattr(ctx.attr, "history", _HISTORY_ATTR_DEFAULT)
     if history == _HISTORY_ATTR_DEFAULT:
-        return ["--history", layer_history(layer_name(ctx.label))]
+        if default_history == None:
+            default_history = layer_history(layer_name(ctx.label))
+        return ["--history", default_history]
     if len(history) > 1:
         fail("history supports at most one entry (the img tool records a single --history value); got {}".format(history))
     return ["--history", history[0] if history else ""]
-
-def history_overridden(ctx):
-    """Distinguishes an override from the default used by rules without history."""
-    return getattr(ctx.attr, "history", _HISTORY_ATTR_DEFAULT) != _HISTORY_ATTR_DEFAULT
 
 def resolve_tar_format(ctx, compression, erofs = False, ext4 = False, fat32 = False, iso9660 = False, cpio = False):
     """Resolve the estargz / zstd_chunked attributes into a tar format.
@@ -639,7 +640,10 @@ def calculate_layer_info(*, ctx, media_type, tar_file, metadata_file, estargz, z
     args = ctx.actions.args()
     args.add("--digest=sha256")
     args.add("--encoding=layer-metadata")
-    args.add("--history", layer_history(layer_name(ctx.label)))
+
+    # Pass --history=<value> as a single line so an empty history ("--history=")
+    # is not dropped as a blank line by the multiline param-file reader.
+    args.add("--history=" + layer_history_args(ctx)[1])
     args.add("--media-type", media_type)
     for mode in digest_modes:
         args.add("--digest-mode", mode)
@@ -959,7 +963,7 @@ def optimize_layer(*, ctx, media_type, tar_file, metadata_file, output, target_c
     inputs = [tar_file]
     args = ctx.actions.args()
     args.add("layer")
-    args.add("--history", layer_history(ctx.attr.name))
+    args.add_all(layer_history_args(ctx, default_history = layer_history(ctx.attr.name)))
     args.add("--format", target_compression)
     args.add_all(format_args)
     args.add_all(tar_format_args(tar_format))

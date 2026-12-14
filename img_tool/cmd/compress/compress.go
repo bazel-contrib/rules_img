@@ -48,7 +48,7 @@ func CompressProcess(ctx context.Context, args []string) {
 		}
 		os.Exit(1)
 	}
-	flagSet.StringVar(&layerHistory, "history", "", `Optional created_by string recorded in the layer's history (e.g. "bazel build //pkg:target"). Defaults to a "history missing" marker. Ignored when --source-metadata carries history.`)
+	flagSet.StringVar(&layerHistory, "history", api.MissingHistoryMarker, `Optional created_by string recorded in the layer's history (e.g. "bazel build //pkg:target"). Omitting the flag records the missing-history marker; passing it with an empty value ("--history=") omits the history entry entirely. Ignored when --source-metadata carries history.`)
 	flagSet.StringVar(&sourceFormat, "source-format", "", `The format of the source layer. Can be "tar" or "gzip".`)
 	flagSet.StringVar(&format, "format", "", `The format of the output layer. Can be "tar" or "gzip".`)
 	flagSet.BoolVar(&estargzFlag, "estargz", false, `Use estargz format for compression. This creates seekable gzip streams optimized for lazy pulling.`)
@@ -241,8 +241,14 @@ func writeMetadata(compressorState api.AppenderState, annotations map[string]str
 	}
 
 	// Preserve history from the source layer if it exists, otherwise record the
-	// created_by from the user-provided --history.
-	history := api.LayerHistory(layerHistory)
+	// created_by from the user-provided --history (an explicit empty value
+	// omits the history entry entirely).
+	var history []api.History
+	if layerHistory == "" {
+		history = []api.History{}
+	} else {
+		history = api.LayerHistory(layerHistory)
+	}
 	if sourceMetadata != nil && len(sourceMetadata.History) > 0 {
 		history = sourceMetadata.History
 	}
