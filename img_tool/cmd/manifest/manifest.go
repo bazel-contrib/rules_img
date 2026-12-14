@@ -450,6 +450,9 @@ func overlayConfigFromFile(config *specv1.Image, filePath string, isBase bool) e
 	if configFragment.Architecture != "" {
 		config.Architecture = configFragment.Architecture
 	}
+	if configFragment.OSVersion != "" {
+		config.OSVersion = configFragment.OSVersion
+	}
 	// History is reconstructed from per-layer metadata in prepareConfig; the base
 	// config's redundant copy is intentionally not merged here, otherwise base
 	// layers would be counted twice (history longer than rootfs.diff_ids).
