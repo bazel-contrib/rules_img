@@ -26,6 +26,7 @@ func (f *toolSettingsFlags) register(flagSet *flag.FlagSet) {
 	flagSet.StringVar(&f.settings.CredentialHelperOCIRegistry, "tool-credential-helper-oci-registry", "", `(Optional) credential helper used for OCI registry operations. Recorded in the deploy manifest as a fallback for $IMG_CREDENTIAL_HELPER_OCI_REGISTRY.`)
 	flagSet.StringVar(&f.settings.CredentialHelperRemoteCache, "tool-credential-helper-remote-cache", "", `(Optional) credential helper used to authenticate gRPC calls to the remote cache. Recorded in the deploy manifest as a fallback for $IMG_CREDENTIAL_HELPER_REMOTE_CACHE.`)
 	flagSet.StringVar(&f.settings.RegistryAuthFile, "tool-registry-auth-file", "", `(Optional) Docker/Podman config file registry credentials are read from. Recorded in the deploy manifest as a fallback for $REGISTRY_AUTH_FILE.`)
+	flagSet.BoolVar(&f.settings.UseHostDockerConfig, "tool-use-host-docker-config", false, "Allow the host Docker config fallback when IMG_USE_HOST_DOCKER_CONFIG is unset.")
 	flagSet.BoolVar(&f.settings.Insecure, "tool-insecure", false, `(Optional) address registries over plain HTTP, accepting untrusted TLS certificates. Recorded in the deploy manifest as a fallback for $IMG_INSECURE. Enabling only: an explicit IMG_INSECURE=0 still wins.`)
 }
 

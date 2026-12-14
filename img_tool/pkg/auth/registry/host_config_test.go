@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/google/go-containerregistry/pkg/authn"
@@ -166,5 +167,58 @@ func TestHostDockerConfigInvalidJSONReturnsAnonymous(t *testing.T) {
 	authenticator := resolveAuthenticator(t, "registry.example.com/project/image:tag")
 	if authenticator != authn.Anonymous {
 		t.Fatal("expected invalid host Docker config to fall back to anonymous")
+	}
+}
+
+func TestHostDockerConfigHelperSearch(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell script as a Docker credential helper")
+	}
+	home := t.TempDir()
+	setupHostDockerConfigTest(t, home, "", "1")
+	writeRawDockerConfig(t, filepath.Join(home, ".docker"), `{"credsStore":"test-desktop","credHelpers":{"token.example.com":"test-custom"}}`)
+	pathDir, fallback := t.TempDir(), filepath.Join(home, ".docker", "bin")
+	if err := os.MkdirAll(fallback, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", pathDir)
+	writeHelper := func(dir, name, username string) {
+		t.Helper()
+		script := `#!/bin/sh
+[ "$1" = get ] || exit 1
+printf '{"Username":"%s","Secret":"secret"}' '` + username + `'
+`
+		if err := os.WriteFile(filepath.Join(dir, "docker-credential-"+name), []byte(script), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeHelper(fallback, "test-desktop", "desktop-user")
+	writeHelper(fallback, "test-custom", "<token>")
+	k := newHostDockerConfigKeychain(false).(*hostDockerConfigKeychain)
+	if runtime.GOOS != "darwin" {
+		// Exercise the same lookup on Linux without relying on host installations.
+		k.helperDirs = []string{fallback}
+	}
+	check := func(host, username, password, token string) {
+		t.Helper()
+		reg, err := name.NewRegistry(host)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, err := k.Resolve(reg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := a.Authorization()
+		if err != nil || cfg.Username != username || cfg.Password != password || cfg.IdentityToken != token {
+			t.Fatalf("unexpected helper credentials for %s: %v", host, err)
+		}
+	}
+	check("registry.example.com", "desktop-user", "secret", "")
+	check("token.example.com", "", "", "secret")
+	writeHelper(pathDir, "test-desktop", "path-user")
+	check("registry.example.com", "path-user", "secret", "")
+	if os.Getenv("PATH") != pathDir || os.Getenv("HOME") != "" {
+		t.Fatal("host helper lookup changed PATH or HOME")
 	}
 }

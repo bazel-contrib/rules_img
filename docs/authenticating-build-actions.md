@@ -229,8 +229,21 @@ common --@rules_img//img/settings:use_host_docker_config=enabled
 ```
 
 rules_img passes `IMG_USE_HOST_DOCKER_CONFIG=1` to registry-touching build
-actions (`DownloadBlob` and `PushImage`). You can also set
-`--action_env=IMG_USE_HOST_DOCKER_CONFIG=1` directly.
+actions (`DownloadBlob` and `PushImage`). To opt in for build actions alone,
+use `--action_env=IMG_USE_HOST_DOCKER_CONFIG=1` directly.
+
+The build setting also records the opt-in in deploy
+manifests so a test can invoke an `image_load` launcher directly. Set
+`IMG_USE_HOST_DOCKER_CONFIG=0` at runtime to override a recorded opt-in.
+To enable the fallback for tests alone, use
+`--test_env=IMG_USE_HOST_DOCKER_CONFIG=1` instead of the build setting.
+
+On macOS, the host config fallback looks for the configured `credsStore` or
+registry-specific `credHelpers` executable on `PATH` first. If missing, it tries
+`/Applications/Docker.app/Contents/Resources/bin`, `/usr/local/bin`,
+`/opt/homebrew/bin`, then the OS user's `~/.docker/bin`. This lets a local test
+use Docker Desktop without inheriting `HOME` or `PATH`. The sandbox must allow
+access to the config, the helper and the macOS keychain.
 
 Behavior and caveats:
 
@@ -241,10 +254,8 @@ Behavior and caveats:
   settings such as `docker_config_path`, `DOCKER_CONFIG`, `REGISTRY_AUTH_FILE`,
   and `IMG_DOCKER_CONFIG_INLINE` always take precedence.
 - **Safe for anonymous pulls.** If the host `~/.docker/config.json` references a
-  `credsStore` or `credHelpers` binary that fails or is missing from the
-  stripped action `PATH`, the fallback keychain treats the failure as anonymous
-  rather than returning an error, so enabling this option will not break
-  anonymous pulls of public images.
+  `credsStore` or `credHelpers` binary that fails or cannot be found, the
+  fallback keychain returns anonymous credentials so public pulls still work.
 - **Local only.** This only works where the build action can read the host
   user's home directory (local execution, unsandboxed or with a sandbox that
   allows reading `~/.docker/config.json`). It does nothing on remote executors,

@@ -428,8 +428,8 @@ def resolve_tool_settings(ctx):
     environment.
 
     Args:
-        ctx: Rule context, optionally with _push_settings, _load_settings and
-            _docker_config_path attributes.
+        ctx: Rule context, optionally with _push_settings, _load_settings,
+            _docker_config_path and _use_host_docker_config attributes.
 
     Returns:
         A struct of the resolved settings, as expected by
@@ -459,6 +459,7 @@ def resolve_tool_settings(ctx):
         credential_helper_oci_registry = first("credential_helper_oci_registry"),
         credential_helper_remote_cache = first("credential_helper_remote_cache"),
         registry_auth_file = registry_auth_file,
+        use_host_docker_config = hasattr(ctx.attr, "_use_host_docker_config") and ctx.attr._use_host_docker_config[BuildSettingInfo].value == "enabled",
         insecure = any([getattr(info, "insecure", False) for info in settings]),
     )
 
@@ -485,3 +486,5 @@ def add_tool_settings_args(args, tool_settings):
             args.add(flag, value)
     if tool_settings.insecure:
         args.add("--tool-insecure")
+    if tool_settings.use_host_docker_config:
+        args.add("--tool-use-host-docker-config")

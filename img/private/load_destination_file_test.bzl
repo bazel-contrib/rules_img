@@ -44,6 +44,19 @@ _destination_file_test = analysistest.make(
     },
 )
 
+def _host_config_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    actions = [a for a in analysistest.target_actions(env) if a.mnemonic == "LoadMetadata"]
+    asserts.equals(env, 1, len(actions))
+    for action in actions:
+        asserts.true(env, "--tool-use-host-docker-config" in action.argv)
+    return analysistest.end(env)
+
+_host_config_test = analysistest.make(
+    _host_config_test_impl,
+    config_settings = {"@@//img/settings:use_host_docker_config": "enabled"},
+)
+
 def load_destination_file_test_suite(name):
     """Declare analysis tests for `image_load` with a `destination_file`.
 
@@ -97,7 +110,14 @@ def load_destination_file_test_suite(name):
         target_under_test = ":" + subject,
     )
 
+    host_config_test = name + "_host_config"
+    _host_config_test(
+        name = host_config_test,
+        size = "small",
+        target_under_test = ":" + subject,
+    )
+
     native.test_suite(
         name = name,
-        tests = [":" + destination_file_test],
+        tests = [":" + destination_file_test, ":" + host_config_test],
     )

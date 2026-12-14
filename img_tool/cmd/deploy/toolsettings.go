@@ -43,6 +43,9 @@ func applyToolSettings(settings *api.ToolSettings, warn io.Writer) {
 	} {
 		setenvDefault(s.env, s.value, warn)
 	}
+	if settings.UseHostDockerConfig {
+		setenvDefault(registry.EnvUseHostDockerConfig, "1", warn)
+	}
 
 	// Insecure access is enabling only (like the global --insecure flag), so a
 	// recorded false says nothing and is never exported.

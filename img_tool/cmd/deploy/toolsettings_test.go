@@ -19,6 +19,7 @@ var toolSettingsEnv = []string{
 	registry.EnvCredentialHelperOCIRegistry,
 	registry.EnvCredentialHelperRemoteCache,
 	envRegistryAuthFile,
+	registry.EnvUseHostDockerConfig,
 	registryopts.EnvInsecure,
 }
 
@@ -137,5 +138,19 @@ func TestApplyToolSettingsNil(t *testing.T) {
 
 	if got := os.Getenv(envREAPIEndpoint); got != "grpcs://from-environment.example.com" {
 		t.Errorf("%s = %q, want the environment's value", envREAPIEndpoint, got)
+	}
+}
+
+func TestApplyHostDockerConfigSetting(t *testing.T) {
+	clearToolSettingsEnv(t)
+	settings := &api.ToolSettings{UseHostDockerConfig: true}
+	applyToolSettings(settings, io.Discard)
+	if os.Getenv(registry.EnvUseHostDockerConfig) != "1" {
+		t.Fatal("launcher did not enable host Docker config")
+	}
+	t.Setenv(registry.EnvUseHostDockerConfig, "0")
+	applyToolSettings(settings, io.Discard)
+	if os.Getenv(registry.EnvUseHostDockerConfig) != "0" {
+		t.Fatal("launcher overrode explicit opt-out")
 	}
 }
