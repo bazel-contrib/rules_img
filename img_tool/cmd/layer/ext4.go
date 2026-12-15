@@ -72,7 +72,7 @@ func parseUUID(raw string) ([16]byte, error) {
 // written to it. Options that only apply to tar layers (compression, estargz,
 // ztoc) have no effect.
 func writeExt4Layer(
-	out *os.File, settings ext4Settings, addFiles addFiles, importTars importTars, addExecutables executables, addSymlinks symlinks, emptyFiles []string,
+	out *os.File, settings ext4Settings, addFiles addFiles, imports archiveInputs, addExecutables executables, addSymlinks symlinks, emptyFiles []string,
 	base baseEntries, createParentDirectories bool, layerMetadata *LayerMetadata,
 	compactStream io.Writer, compactStreamInlineThreshold uint64,
 ) (*ext4.Info, error) {
@@ -88,11 +88,11 @@ func writeExt4Layer(
 	defer builder.Close()
 
 	sink := &imageSink{builder: ext4Image{builder}, metadata: layerMetadata, deduplicateTrees: settings.deduplicateTrees}
-	recorder := tree.NewRecorder(sink).WithDeduplicate(settings.deduplicate)
+	recorder := sink.recorder().WithDeduplicate(settings.deduplicate)
 	if layerMetadata != nil {
 		recorder = recorder.WithMetadata(layerMetadata)
 	}
-	if err := writeLayer(recorder, addFiles, importTars, addExecutables, addSymlinks, emptyFiles, base, createParentDirectories, layerMetadata); err != nil {
+	if err := writeLayer(recorder, addFiles, imports, addExecutables, addSymlinks, emptyFiles, base, createParentDirectories, layerMetadata); err != nil {
 		return nil, err
 	}
 	if layerMetadata != nil {

@@ -188,3 +188,39 @@ func TestImportTarDetectsArchiveChangedBetweenPasses(t *testing.T) {
 		}
 	})
 }
+
+func TestImportTarContiguous(t *testing.T) {
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	for _, h := range []*tar.Header{
+		{Name: "dir/", Typeflag: tar.TypeDir},
+		{Name: "dir/first", Typeflag: tar.TypeCont, Size: 4},
+		{Name: "second", Typeflag: tar.TypeReg, Size: 4},
+	} {
+		if err := tw.WriteHeader(h); err != nil {
+			t.Fatal(err)
+		}
+		if h.Size > 0 {
+			if _, err := io.WriteString(tw, "abcd"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "contiguous.tar")
+	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]*tar.Header{}
+	for _, hdr := range importTar(t, path) {
+		files[hdr.Name] = hdr
+	}
+	if h := files["dir/first"]; h == nil || h.Typeflag != tar.TypeReg || h.Size != 4 {
+		t.Fatalf("expected a regular file, got %+v", h)
+	}
+	if h := files["second"]; h == nil || h.Typeflag != tar.TypeLink || h.Linkname != "dir/first" {
+		t.Fatalf("expected a hard link to dir/first, got %+v", h)
+	}
+}

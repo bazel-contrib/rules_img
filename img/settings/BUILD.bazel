@@ -31,7 +31,7 @@ string_flag(
 # docs/erofs-layers.md), which accepts only compress=none or zstd; "ext4"
 # and "fat32" write an ext4 or FAT32 filesystem image, "iso9660" an ISO 9660
 # image (with the Rock Ridge, Joliet and UDF extensions as options), and "cpio" a cpio archive (an initramfs, which
-# can be compressed). These are for using a layer on its own (they are not OCI
+# can be compressed). "zip" uses per-file compression. These are for using a layer on its own (they are not OCI
 # layers) and ignore the options that only apply to tar layers.
 string_flag(
     name = "layer_format",
@@ -43,6 +43,7 @@ string_flag(
         "fat32",
         "iso9660",
         "cpio",
+        "zip",
     ],
     visibility = ["//visibility:public"],
 )

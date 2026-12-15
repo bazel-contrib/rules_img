@@ -130,18 +130,22 @@ func (p *placeFilesArgs) Set(value string) error {
 	return nil
 }
 
-type importTars []string
+// archiveInputs preserves argument order across --import-tar and --import-zip.
+type archiveInputs []archiveInput
 
-func (i *importTars) String() string {
-	return strings.Join(*i, ", ")
+type archiveInput struct {
+	path   string
+	format api.ContainerFormat
 }
 
-func (i *importTars) Set(value string) error {
-	if _, err := os.Stat(value); err != nil {
-		return fmt.Errorf("file %s does not exist: %w", value, err)
+func (i *archiveInputs) add(format api.ContainerFormat) func(string) error {
+	return func(value string) error {
+		if _, err := os.Stat(value); err != nil {
+			return err
+		}
+		*i = append(*i, archiveInput{path: value, format: format})
+		return nil
 	}
-	*i = append(*i, value)
-	return nil
 }
 
 type runfilesForExecutable struct {

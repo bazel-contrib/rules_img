@@ -56,7 +56,7 @@ func (s cpioSettings) mediaType() string {
 // is written to it. The options that only apply to tar layers (estargz, ztoc)
 // have no effect.
 func writeCpioLayer(
-	out *os.File, settings cpioSettings, addFiles addFiles, importTars importTars, addExecutables executables, addSymlinks symlinks, emptyFiles []string,
+	out *os.File, settings cpioSettings, addFiles addFiles, imports archiveInputs, addExecutables executables, addSymlinks symlinks, emptyFiles []string,
 	base baseEntries, createParentDirectories bool, layerMetadata *LayerMetadata,
 	compactStream io.Writer, compactStreamInlineThreshold uint64, compactStreamPath string,
 ) (imageLayer, error) {
@@ -68,11 +68,11 @@ func writeCpioLayer(
 	defer builder.Close()
 
 	sink := &imageSink{builder: cpioImage{builder}, metadata: layerMetadata, deduplicateTrees: settings.deduplicateTrees}
-	recorder := tree.NewRecorder(sink).WithDeduplicate(settings.deduplicate)
+	recorder := sink.recorder().WithDeduplicate(settings.deduplicate)
 	if layerMetadata != nil {
 		recorder = recorder.WithMetadata(layerMetadata)
 	}
-	if err := writeLayer(recorder, addFiles, importTars, addExecutables, addSymlinks, emptyFiles, base, createParentDirectories, layerMetadata); err != nil {
+	if err := writeLayer(recorder, addFiles, imports, addExecutables, addSymlinks, emptyFiles, base, createParentDirectories, layerMetadata); err != nil {
 		return layer, err
 	}
 	if layerMetadata != nil {

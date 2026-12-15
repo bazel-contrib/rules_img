@@ -35,7 +35,7 @@ def _image_config(architecture):
         rootfs = dict(type = "layers", diff_ids = [_DIFF_ID]),
     ))
 
-def _image_manifest(config_digest):
+def _image_manifest(config_digest, layer_type = "application/vnd.oci.image.layer.v1.tar+gzip"):
     return json.encode(dict(
         schemaVersion = 2,
         mediaType = "application/vnd.oci.image.manifest.v1+json",
@@ -45,7 +45,7 @@ def _image_manifest(config_digest):
             size = 1,
         ),
         layers = [dict(
-            mediaType = "application/vnd.oci.image.layer.v1.tar+gzip",
+            mediaType = layer_type,
             digest = _LAYER_DIGEST,
             size = 1,
         )],
@@ -354,6 +354,14 @@ def _no_referrers_test_impl(ctx):
 
 _no_referrers_test = analysistest.make(_no_referrers_test_impl)
 
+def _zip_mtree_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    manifest = analysistest.target_under_test(env)[ImageManifestInfo]
+    asserts.equals(env, ctx.attr.rootfs, manifest.mtree != None)
+    return analysistest.end(env)
+
+_zip_mtree_test = analysistest.make(_zip_mtree_test_impl, attrs = {"rootfs": attr.bool()})
+
 def import_test_suite(name):
     """Declare image_import analysis tests.
 
@@ -437,6 +445,28 @@ def import_test_suite(name):
         tags = ["manual"],
     )
 
+    # The same ZIP blob can be a rootfs layer or an opaque artifact.
+    zip_tests = []
+    for rootfs in [True, False]:
+        zip_subject = name + ("_zip_rootfs" if rootfs else "_zip_artifact")
+        image_import(
+            name = zip_subject,
+            digest = _AMD64_MANIFEST_DIGEST,
+            data = {
+                _AMD64_MANIFEST_DIGEST: _image_manifest(_AMD64_CONFIG_DIGEST, "application/zip"),
+                _AMD64_CONFIG_DIGEST: _image_config("amd64") if rootfs else "{}",
+            },
+            files = {digest: ":import_testdata/source_blob.json" for digest in source_digests},
+            tags = ["manual"],
+        )
+        _zip_mtree_test(
+            name = zip_subject + "_test",
+            size = "small",
+            rootfs = rootfs,
+            target_under_test = ":" + zip_subject,
+        )
+        zip_tests.append(":" + zip_subject + "_test")
+
     source_test = name + "_copies_source_blobs_test"
     _copies_source_blobs_test(
         name = source_test,
@@ -512,5 +542,5 @@ def import_test_suite(name):
 
     native.test_suite(
         name = name,
-        tests = [":" + test, ":" + filtered_test, ":" + source_test, ":" + generated_test, ":" + no_referrers_test, ":" + referrers_test, ":" + stray_test],
+        tests = [":" + test, ":" + filtered_test, ":" + source_test, ":" + generated_test, ":" + no_referrers_test, ":" + referrers_test, ":" + stray_test] + zip_tests,
     )

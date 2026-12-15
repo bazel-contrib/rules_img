@@ -1,0 +1,120 @@
+load("@bazel_skylib//rules:build_test.bzl", "build_test")
+load("@bazel_skylib//rules:write_file.bzl", "write_file")
+load("@rules_img//img:layer.bzl", "file_metadata", "image_layer", "layer_from_tar", "layer_from_zip", "zip_config")
+load("//tests/mtree:defs.bzl", "mtree_golden_test")
+
+# gazelle:exclude_from_release
+
+write_file(
+    name = "payload",
+    out = "app.txt",
+    content = ["payload line %d\n" % i for i in range(1000)],
+    newline = "unix",
+)
+
+zip_config(
+    name = "store",
+    compression = "store",
+)
+
+# The Store variant can reference the input file in a compact stream.
+# Both variants must produce the same listing with or without the blob.
+[
+    image_layer(
+        name = name,
+        srcs = {"/app": ":payload"},
+        default_metadata = file_metadata(
+            gid = 1001,
+            mode = "0755",
+            mtime = "2023-01-01T00:00:00Z",
+            uid = 1000,
+        ),
+        estargz = "enabled",
+        format = "zip",
+        format_config = config,
+        symlinks = {"/current": "app"},
+        zstd_chunked = "enabled",
+    )
+    for name, config in [
+        ("deflated", None),
+        ("stored", ":store"),
+    ]
+]
+
+layer_from_zip(
+    name = "imported",
+    src = ":deflated",
+    format = "tar",
+)
+
+filegroup(
+    name = "imported_blob",
+    srcs = [":imported"],
+    output_group = "layer",
+)
+
+layer_from_tar(
+    name = "roundtrip",
+    src = ":imported_blob",
+    format = "zip",
+)
+
+layer_from_zip(
+    name = "rebuilt",
+    src = ":stored",
+    format = "zip",
+)
+
+[
+    mtree_golden_test(
+        name = name + "_mtree_test",
+        golden = "expected.mtree",
+        layer = ":" + name,
+    )
+    for name in [
+        "deflated",
+        "stored",
+        "imported",
+        "roundtrip",
+        "rebuilt",
+    ]
+]
+
+# Use a regular file for conversions to formats without symlink support.
+image_layer(
+    name = "plain",
+    srcs = {"/app": ":payload"},
+    format = "zip",
+)
+
+[
+    layer_from_zip(
+        name = "from_zip_" + fmt,
+        src = ":plain",
+        format = fmt,
+    )
+    for fmt in [
+        "cpio",
+        "erofs",
+        "ext4",
+        "fat32",
+        "iso9660",
+    ]
+]
+
+build_test(
+    name = "conversion_test",
+    targets = [":from_zip_" + fmt for fmt in [
+        "cpio",
+        "erofs",
+        "ext4",
+        "fat32",
+        "iso9660",
+    ]],
+)
+
+filegroup(
+    name = "all_files",
+    srcs = glob(["**"]),
+    visibility = ["//img/private/release:__subpackages__"],
+)

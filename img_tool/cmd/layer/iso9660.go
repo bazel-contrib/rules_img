@@ -144,7 +144,7 @@ func (f *iso9660BootFlag) Set(value string) error {
 // ztoc) have no effect. Without --iso9660-rock-ridge, layers with symbolic
 // links, device nodes or FIFOs fail: plain ISO 9660 cannot describe them.
 func writeIso9660Layer(
-	out *os.File, settings iso9660Settings, addFiles addFiles, importTars importTars, addExecutables executables, addSymlinks symlinks, emptyFiles []string,
+	out *os.File, settings iso9660Settings, addFiles addFiles, imports archiveInputs, addExecutables executables, addSymlinks symlinks, emptyFiles []string,
 	base baseEntries, createParentDirectories bool, layerMetadata *LayerMetadata,
 	compactStream io.Writer, compactStreamInlineThreshold uint64,
 ) (*iso9660.Info, error) {
@@ -160,11 +160,11 @@ func writeIso9660Layer(
 	defer builder.Close()
 
 	sink := &imageSink{builder: iso9660Image{builder}, metadata: layerMetadata, deduplicateTrees: settings.deduplicateTrees}
-	recorder := tree.NewRecorder(sink).WithDeduplicate(settings.deduplicate)
+	recorder := sink.recorder().WithDeduplicate(settings.deduplicate)
 	if layerMetadata != nil {
 		recorder = recorder.WithMetadata(layerMetadata)
 	}
-	if err := writeLayer(recorder, addFiles, importTars, addExecutables, addSymlinks, emptyFiles, base, createParentDirectories, layerMetadata); err != nil {
+	if err := writeLayer(recorder, addFiles, imports, addExecutables, addSymlinks, emptyFiles, base, createParentDirectories, layerMetadata); err != nil {
 		return nil, err
 	}
 	if layerMetadata != nil {

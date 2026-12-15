@@ -1,101 +1,41 @@
-"""Layer rule for converting existing tar files to usable layers."""
+"""Layer rules for converting tar and ZIP archives to layers."""
 
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
 load("//img/private/common:build.bzl", "TOOLCHAINS")
-load("//img/private/common:layer_helper.bzl", "allow_tar_files", "build_layer_mtree", "calculate_layer_info", "extension_to_compression", "format_config_args", "history_attr", "optimize_layer", "recompress_layer", "resolve_format_config", "resolve_tar_format")
-load("//img/private/common:media_types.bzl", "CPIO_GZIP_LAYER", "CPIO_LAYER", "CPIO_ZSTD_LAYER", "EROFS_LAYER", "EROFS_ZSTD_LAYER", "EXT4_LAYER", "FAT32_LAYER", "ISO9660_LAYER")
-load("//img/private/common:transitions.bzl", "reset_compact_image_transition")
-load("//img/private/providers:format_config_info.bzl", "CpioConfigInfo", "ErofsConfigInfo", "Ext4ConfigInfo", "Fat32ConfigInfo", "Iso9660ConfigInfo")
+load("//img/private/common:layer_helper.bzl", "allow_tar_files", "build_layer_mtree", "calculate_layer_info", "extension_to_compression", "format_config_args", "history_attr", "import_archive", "recompress_layer", "resolve_format_config", "resolve_layer_compression", "resolve_tar_format")
+load("//img/private/common:media_types.bzl", "layer_file_type")
+load("//img/private/common:transitions.bzl", "archive_input_transition", "reset_compact_image_transition")
+load("//img/private/providers:format_config_info.bzl", "CpioConfigInfo", "ErofsConfigInfo", "Ext4ConfigInfo", "Fat32ConfigInfo", "Iso9660ConfigInfo", "ZipConfigInfo")
 load("//img/private/providers:layers_info.bzl", "LayersInfo")
 
 def _layer_from_tar_impl(ctx):
-    optimize = ctx.attr.optimize
-    source_compression = extension_to_compression[ctx.file.src.extension]
-    compression = ctx.attr.compress
-    explicit_target_compression = compression != "auto"
-    if compression == "auto":
-        compression = ctx.attr._default_compression[BuildSettingInfo].value
+    return _layer_from_archive(ctx, "tar", optimize = ctx.attr.optimize)
 
+def _layer_from_zip_impl(ctx):
+    return _layer_from_archive(ctx, "zip")
+
+def _layer_from_archive(ctx, source_format, optimize = False):
+    from_tar = source_format == "tar"
+    source_compression = extension_to_compression[ctx.file.src.extension] if from_tar else None
     layer_format = ctx.attr.format
     if layer_format == "auto":
         layer_format = ctx.attr._default_layer_format[BuildSettingInfo].value
-    is_erofs = layer_format == "erofs"
-    is_ext4 = layer_format == "ext4"
-    is_fat32 = layer_format == "fat32"
-    is_iso9660 = layer_format == "iso9660"
-    is_cpio = layer_format == "cpio"
-
-    if is_ext4 or is_fat32 or is_iso9660:
-        # Like an EROFS layer, an ext4, FAT32 or ISO 9660 layer is rebuilt from the tar entry by
-        # entry. It is never compressed, and the options that only apply to tar
-        # layers are ignored rather than rejected, as for a built ext4 layer.
-        compression = "none"
-
-    if is_cpio and not explicit_target_compression:
-        # An initramfs is left uncompressed unless asked otherwise. Like an EROFS
-        # layer, it is rebuilt from the tar entry by entry, so the source
-        # compression is of no use; the options that only apply to tar layers
-        # are ignored rather than rejected.
-        compression = "none"
-
-    if is_erofs:
-        # An EROFS layer is a different container format, not a different
-        # compression of the same bytes, so the source blob can never be reused:
-        # the tar is always read back entry by entry and rebuilt as a filesystem
-        # image. The compression default follows the same reasoning as for a
-        # built EROFS layer -- uncompressed, so the blob is mountable as it is.
-        if not explicit_target_compression:
-            compression = "none"
-        if compression == "gzip":
-            fail(("format = \"erofs\" cannot be gzip-compressed: there is no " +
-                  "application/vnd.erofs.layer.v1+gzip media type. Set compress = \"none\" or compress = \"zstd\"."))
-
-    tar_format = resolve_tar_format(ctx, compression, erofs = is_erofs, ext4 = is_ext4, fat32 = is_fat32, iso9660 = is_iso9660, cpio = is_cpio)
+    compression = resolve_layer_compression(ctx, layer_format)
+    tar_format = resolve_tar_format(ctx, compression, layer_format = layer_format)
     tar_format_enabled = tar_format.estargz or tar_format.zstd_chunked
 
-    target_compression = compression if (explicit_target_compression or tar_format_enabled or optimize or is_erofs or is_ext4 or is_fat32 or is_iso9660 or is_cpio) else source_compression
-
-    needs_recompression = source_compression != target_compression
-    needs_rewrite = needs_recompression or optimize or is_erofs or is_ext4 or is_fat32 or is_iso9660 or is_cpio or tar_format_enabled
-
-    media_type = ctx.attr.media_type
-    if media_type == "":
-        if is_ext4:
-            media_type = EXT4_LAYER
-        elif is_fat32:
-            media_type = FAT32_LAYER
-        elif is_iso9660:
-            media_type = ISO9660_LAYER
-        elif is_cpio:
-            media_type = {"gzip": CPIO_GZIP_LAYER, "zstd": CPIO_ZSTD_LAYER}.get(target_compression, CPIO_LAYER)
-        elif is_erofs:
-            media_type = EROFS_ZSTD_LAYER if target_compression == "zstd" else EROFS_LAYER
-        else:
-            media_type = "application/vnd.oci.image.layer.v1.tar"
-            if target_compression != "none":
-                media_type += "+{}".format(target_compression)
-
+    # Only tar-to-tar can reuse the input or change just the compression.
+    # Seekable tar formats need recompression but must keep the original
+    # entries and their order unless optimization was requested.
+    rewrite_entries = not from_tar or layer_format != "tar" or optimize
+    keep_compression = not rewrite_entries and not tar_format_enabled and ctx.attr.compress == "auto"
+    target_compression = source_compression if keep_compression else compression
+    format_config = resolve_format_config(ctx, layer_format)
+    output_name_extension, default_media_type = layer_file_type(layer_format, target_compression)
+    media_type = ctx.attr.media_type or default_media_type
     metadata_file = ctx.actions.declare_file("{}_metadata.json".format(ctx.attr.name))
-    if is_ext4:
-        output_name_extension = ".ext4"
-    elif is_fat32:
-        output_name_extension = ".fat32"
-    elif is_iso9660:
-        output_name_extension = ".iso"
-    elif is_cpio:
-        output_name_extension = {"gzip": ".cpio.gz", "zstd": ".cpio.zst"}.get(target_compression, ".cpio")
-    elif is_erofs:
-        output_name_extension = ".erofs.zst" if target_compression == "zstd" else ".erofs"
-    elif target_compression == "gzip":
-        output_name_extension = ".tgz"
-    elif target_compression == "zstd":
-        output_name_extension = ".tar.zst"
-    elif target_compression == "none":
-        output_name_extension = ".tar"
-    else:
-        fail("Unsupported compression algorithm: {}".format(target_compression))
 
-    if not needs_rewrite:
+    if not rewrite_entries and not tar_format_enabled and source_compression == target_compression:
         # here, we can simply calculate the layer info (size, digest, etc.) and return.
         # The blob is the source tar as-is, so build its mtree here and pass it in.
         layer_info = calculate_layer_info(
@@ -105,9 +45,9 @@ def _layer_from_tar_impl(ctx):
             metadata_file = metadata_file,
             estargz = False,
             annotations = ctx.attr.annotations,
-            mtree = build_layer_mtree(ctx, ctx.attr.name, tar_blob = ctx.file.src),
+            mtree = build_layer_mtree(ctx, ctx.attr.name, blob = ctx.file.src),
         )
-    elif not optimize and not is_erofs and not is_ext4 and not is_fat32 and not is_iso9660 and not is_cpio:
+    elif not rewrite_entries:
         # here, we recompress the tar file and calculate the layer info
         # (recompress_layer builds the mtree from the recompressed blob).
         layer_info = recompress_layer(
@@ -121,20 +61,18 @@ def _layer_from_tar_impl(ctx):
             annotations = ctx.attr.annotations,
         )
     else:
-        # here, we rewrite the tar entry by entry -- deduplicating it, converting
-        # it to a filesystem image (EROFS, ext4, FAT32 or ISO 9660) or a cpio archive, or both -- and calculate the
-        # layer info (optimize_layer builds the mtree from the rewritten blob).
-        layer_info = optimize_layer(
+        layer_info = import_archive(
             ctx = ctx,
             media_type = media_type,
-            tar_file = ctx.file.src,
+            archive = ctx.file.src,
+            source_format = source_format,
             metadata_file = metadata_file,
             output = ctx.actions.declare_file(ctx.attr.name + output_name_extension),
             target_compression = target_compression,
             tar_format = tar_format,
             annotations = ctx.attr.annotations,
             layer_format = layer_format,
-            format_args = format_config_args(layer_format, resolve_format_config(ctx, layer_format)),
+            format_args = format_config_args(layer_format, format_config),
         )
 
     return [
@@ -149,53 +87,8 @@ def _layer_from_tar_impl(ctx):
         LayersInfo(layers = [layer_info]),
     ]
 
-layer_from_tar = rule(
-    implementation = _layer_from_tar_impl,
-    doc = """Creates a container image layer from an existing tar archive.
-
-This rule converts tar files into container image layers, useful for incorporating
-pre-built artifacts, third-party distributions, or legacy build outputs.
-
-The rule can:
-- Use tar files as-is or recompress them
-- Optimize tar contents by deduplicating files
-- Add annotations to the layer metadata
-
-Example:
-
-```python
-load("@rules_img//img:layer.bzl", "layer_from_tar")
-
-# Use an existing tar file as a layer
-layer_from_tar(
-    name = "third_party_layer",
-    src = "@third_party_lib//:lib.tar.gz",
-)
-
-# Optimize and recompress
-layer_from_tar(
-    name = "optimized_layer",
-    src = "//legacy:build_output.tar",
-    optimize = True,  # Deduplicate contents
-    compress = "zstd",  # Use zstd compression
-)
-
-# Add metadata annotations
-layer_from_tar(
-    name = "annotated_layer",
-    src = "//vendor:dependencies.tar.gz",
-    annotations = {
-        "org.opencontainers.image.title": "Vendor Dependencies",
-        "org.opencontainers.image.version": "1.2.3",
-    },
-)
-```
-
-### Output groups
-
-- `mtree`: a single [mtree](https://man.freebsd.org/cgi/man.cgi?mtree(5)) text file
-""",
-    attrs = {
+def _archive_attrs():
+    return {
         "history": history_attr(),
         "src": attr.label(
             mandatory = True,
@@ -228,7 +121,7 @@ Requires zstd compression and cannot be combined with estargz.""",
         ),
         "format": attr.string(
             default = "auto",
-            values = ["auto", "tar", "erofs", "ext4", "fat32", "iso9660", "cpio"],
+            values = ["auto", "tar", "erofs", "ext4", "fat32", "iso9660", "cpio", "zip"],
             doc = """Container format of the layer blob. If set to 'auto', uses the global default
 --@rules_img//img/settings:layer_format setting.
 
@@ -247,14 +140,16 @@ Rock Ridge, Joliet and UDF extensions and El Torito boot entries configurable th
 compressed). It is not a valid OCI layer either. FAT cannot store symbolic links, device nodes and
 FIFOs, so a tar with such entries fails. The options that only apply to tar layers are ignored.
 
+'zip' creates a standalone ZIP archive. Set format_config to a zip_config target to change the compression.
+
 'cpio' converts the tar into a cpio archive in the newc format (an initramfs) the same way. It is
 left uncompressed unless `compress` asks for `gzip` or `zstd`, which the kernel unpacks as it is.
 Like an ext4 layer, it is not a valid OCI layer, and `estargz` and `zstd_chunked` are ignored.""",
         ),
         "format_config": attr.label(
-            providers = [[Ext4ConfigInfo], [Fat32ConfigInfo], [Iso9660ConfigInfo], [CpioConfigInfo], [ErofsConfigInfo]],
+            providers = [[Ext4ConfigInfo], [Fat32ConfigInfo], [Iso9660ConfigInfo], [CpioConfigInfo], [ZipConfigInfo], [ErofsConfigInfo]],
             doc = """Options of the filesystem image the layer is written as: an `ext4_config` target
-for `format = "ext4"`, a `fat32_config` target for `format = "fat32"`, an `iso9660_config` target for `format = "iso9660"`, a `cpio_config` target for `format = "cpio"`, or an `erofs_config` target
+for `format = "ext4"`, a `fat32_config` target for `format = "fat32"`, an `iso9660_config` target for `format = "iso9660"`, a `zip_config` target for `format = "zip"`, a `cpio_config` target for `format = "cpio"`, or an `erofs_config` target
 for `format = "erofs"`.
 
 Without it, every option of the format is left at its default. A config for a format other
@@ -332,7 +227,90 @@ than the layer's own is a configuration error, since it would silently have no e
             default = Label("//img/settings:mtree_layer_layout"),
             providers = [BuildSettingInfo],
         ),
+    }
+
+def _zip_attrs():
+    attrs = _archive_attrs()
+    attrs.pop("optimize")
+    attrs["src"] = attr.label(
+        mandatory = True,
+        allow_single_file = [".zip"],
+        cfg = archive_input_transition,
+        doc = "ZIP archive containing stored or Deflate-compressed entries.",
+    )
+    attrs["format"] = attr.string(
+        default = "auto",
+        values = ["auto", "tar", "erofs", "ext4", "fat32", "iso9660", "cpio", "zip"],
+        doc = "Output format. By default, use the global layer_format setting (tar).",
+    )
+    attrs["compress"] = attr.string(
+        default = "auto",
+        values = ["auto", "gzip", "zstd", "none"],
+        doc = "Outer compression of the output layer. ZIP output uses zip_config instead.",
+    )
+    return attrs
+
+layer_from_zip = rule(
+    implementation = _layer_from_zip_impl,
+    doc = """Build a layer from the entries of a ZIP archive.
+
+The layer tool reads the entries directly. With the default settings,
+`layer_from_zip(name = "app", src = "app.zip")` creates an OCI tar layer.
+Use `format = "zip"` to rebuild the archive with the selected ZIP options.
+The `layer`, `metadata` and `mtree` output groups expose the results separately.
+""",
+    attrs = _zip_attrs(),
+    toolchains = TOOLCHAINS,
+    provides = [LayersInfo],
+)
+
+layer_from_tar = rule(
+    implementation = _layer_from_tar_impl,
+    doc = """Creates a container image layer from an existing tar archive.
+
+This rule converts tar files into container image layers, useful for incorporating
+pre-built artifacts, third-party distributions, or legacy build outputs.
+
+The rule can:
+- Use tar files as-is or recompress them
+- Optimize tar contents by deduplicating files
+- Add annotations to the layer metadata
+
+Example:
+
+```python
+load("@rules_img//img:layer.bzl", "layer_from_tar")
+
+# Use an existing tar file as a layer
+layer_from_tar(
+    name = "third_party_layer",
+    src = "@third_party_lib//:lib.tar.gz",
+)
+
+# Optimize and recompress
+layer_from_tar(
+    name = "optimized_layer",
+    src = "//legacy:build_output.tar",
+    optimize = True,  # Deduplicate contents
+    compress = "zstd",  # Use zstd compression
+)
+
+# Add metadata annotations
+layer_from_tar(
+    name = "annotated_layer",
+    src = "//vendor:dependencies.tar.gz",
+    annotations = {
+        "org.opencontainers.image.title": "Vendor Dependencies",
+        "org.opencontainers.image.version": "1.2.3",
     },
+)
+```
+
+### Output groups
+
+- `mtree`: a single [mtree](https://man.freebsd.org/cgi/man.cgi?mtree(5)) text file
+""",
+    attrs = _archive_attrs(),
     toolchains = TOOLCHAINS,
     provides = [LayersInfo],
 )

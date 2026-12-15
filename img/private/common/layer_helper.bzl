@@ -1,10 +1,10 @@
-"""Helper functions for working with tar files."""
+"""Shared layer actions and format settings."""
 
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
 load("//img/private/common:build.bzl", "TOOLCHAIN")
 load("//img/private/common:layout_blob.bzl", "generated_blob_or_none")
-load("//img/private/common:media_types.bzl", "media_type_is_cpio", "media_type_is_erofs", "media_type_is_ext4", "media_type_is_fat32", "media_type_is_iso9660")
-load("//img/private/providers:format_config_info.bzl", "CpioConfigInfo", "ErofsConfigInfo", "Ext4ConfigInfo", "Fat32ConfigInfo", "Iso9660ConfigInfo")
+load("//img/private/common:media_types.bzl", "ZIP_LAYER", "media_type_is_cpio", "media_type_is_erofs", "media_type_is_ext4", "media_type_is_fat32", "media_type_is_iso9660")
+load("//img/private/providers:format_config_info.bzl", "CpioConfigInfo", "ErofsConfigInfo", "Ext4ConfigInfo", "Fat32ConfigInfo", "Iso9660ConfigInfo", "ZipConfigInfo")
 load("//img/private/providers:single_layer_info.bzl", "SingleLayerInfo")
 
 allow_tar_files = [".tar", ".tar.gz", ".tgz", ".tar.zst", ".tzst"]
@@ -131,32 +131,43 @@ def layer_history_args(ctx, default_history = None):
         fail("history supports at most one entry (the img tool records a single --history value); got {}".format(history))
     return ["--history", history[0] if history else ""]
 
-def resolve_tar_format(ctx, compression, erofs = False, ext4 = False, fat32 = False, iso9660 = False, cpio = False):
-    """Resolve the estargz / zstd_chunked attributes into a tar format.
-
-    Both attributes default to "auto", which defers to the matching global
-    build setting. The two formats are mutually exclusive and zstd:chunked
-    requires zstd compression; violating either is a configuration error.
-    Both are tar formats: an EROFS layer resolves "auto" to disabled and
-    rejects an explicit "enabled", while an ext4, FAT32, ISO 9660 or cpio layer resolves both to
-    disabled whatever was asked for -- it ignores every tar-only option.
+def resolve_layer_compression(ctx, layer_format):
+    """Resolve the outer compression for a newly written layer.
 
     Args:
-        ctx: Rule context with `estargz`, `zstd_chunked`, `_default_estargz`
-            and `_default_zstd_chunked` attributes.
+        ctx: Rule context with compression settings.
+        layer_format: Resolved layer format.
+
+    Returns:
+        The outer compression algorithm name.
+    """
+    if layer_format not in ("tar", "erofs", "cpio"):
+        return "none"
+    compression = ctx.attr.compress
+    if compression == "auto":
+        # Keep EROFS mountable and leave initramfs compression opt-in.
+        return ctx.attr._default_compression[BuildSettingInfo].value if layer_format == "tar" else "none"
+    if layer_format == "erofs" and compression == "gzip":
+        fail('format = "erofs" cannot be gzip-compressed: there is no application/vnd.erofs.layer.v1+gzip media type. Set compress = "none" or compress = "zstd".')
+    return compression
+
+def resolve_tar_format(ctx, compression, layer_format = "tar"):
+    """Resolve estargz and zstd_chunked, which apply only to tar layers.
+
+    EROFS rejects explicit requests. Other non-tar formats ignore them.
+
+    Args:
+        ctx: Rule context with tar format attributes and defaults.
         compression: Resolved compression algorithm name.
-        erofs: Whether the layer is an EROFS filesystem image.
-        ext4: Whether the layer is an ext4 filesystem image.
-        fat32: Whether the layer is a FAT32 filesystem image.
-        iso9660: Whether the layer is an ISO 9660 filesystem image.
-        cpio: Whether the layer is a cpio archive.
+        layer_format: Resolved output format.
 
     Returns:
         struct with boolean fields `estargz` and `zstd_chunked`.
     """
-    if ext4 or fat32 or iso9660 or cpio:
+    if layer_format not in ("tar", "erofs"):
         return struct(estargz = False, zstd_chunked = False)
 
+    erofs = layer_format == "erofs"
     estargz = ctx.attr.estargz
     if estargz == "auto":
         estargz = "disabled" if erofs else ctx.attr._default_estargz[BuildSettingInfo].value
@@ -287,72 +298,29 @@ def compression_tuning_args(ctx, compression, tar_format):
             tuned_args.extend(["--zstd-window-log", window_log])
     return tuned_args
 
-def build_layer_mtree(ctx, name, *, tar_blob = None, compact_stream = None, erofs_blob = None, erofs_compact_stream = None, ext4_blob = None, ext4_compact_stream = None, fat32_blob = None, fat32_compact_stream = None, iso9660_blob = None, iso9660_compact_stream = None, cpio_blob = None, cpio_compact_stream = None):
-    """Produce an mtree spec describing the metadata of a layer.
-
-    Runs `img mtree` over exactly one of: a materialized (possibly compressed)
-    tar blob, a tar layer's compact stream, a materialized EROFS layer blob, an
-    EROFS layer's compact stream, an ext4 layer image, an ext4 layer's compact
-    stream, a FAT32 layer image, a FAT32 layer's compact stream, an ISO 9660
-    layer image, an ISO 9660 layer's compact stream, a cpio layer, or a
-    cpio layer's compact stream (the compact streams
-    are read as sparse images whose file payloads are absent). Writes a single mtree text file describing the layer's entries.
-    The path layout, included fields, and layer layout are controlled by the
-    //img/settings:mtree_path_prefix, :mtree_options, and :mtree_layer_layout
-    build settings (read from ctx.attr, so the rule must expose the matching
-    _mtree_* hidden attributes).
+def build_layer_mtree(ctx, name, *, layer_format = "tar", blob = None, compact_stream = None):
+    """Produce the mtree spec from a materialized layer or its compact stream.
 
     Args:
-        ctx: Rule context.
-        name: Base name for the output file (the result is name + ".mtree").
-        tar_blob: A layer tar File (optionally gzip/zstd compressed).
-        compact_stream: A tar layer's compact stream (.cstream) File.
-        erofs_blob: An EROFS layer blob File (optionally zstd compressed).
-        erofs_compact_stream: An EROFS layer's compact stream (.cstream) File.
-        ext4_blob: An ext4 layer image File.
-        ext4_compact_stream: An ext4 layer's compact stream (.cstream) File.
-        fat32_blob: A FAT32 layer image File.
-        fat32_compact_stream: A FAT32 layer's compact stream (.cstream) File.
-        iso9660_blob: An ISO 9660 layer image File.
-        iso9660_compact_stream: An ISO 9660 layer's compact stream (.cstream) File.
-        cpio_blob: A cpio layer File (optionally gzip/zstd compressed).
-        cpio_compact_stream: A cpio layer's compact stream (.cstream) File.
+        ctx: Rule or aspect context exposing the mtree settings.
+        name: Base name for the output file.
+        layer_format: Resolved layer format.
+        blob: A materialized layer file.
+        compact_stream: A compact layer file, mutually exclusive with blob.
 
     Returns:
         The generated mtree File.
     """
-    inputs = [i for i in [tar_blob, compact_stream, erofs_blob, erofs_compact_stream, ext4_blob, ext4_compact_stream, fat32_blob, fat32_compact_stream, iso9660_blob, iso9660_compact_stream, cpio_blob, cpio_compact_stream] if i != None]
-    if len(inputs) != 1:
-        fail("build_layer_mtree requires exactly one of tar_blob, compact_stream, erofs_blob, erofs_compact_stream, ext4_blob, ext4_compact_stream, fat32_blob, fat32_compact_stream, iso9660_blob, iso9660_compact_stream, cpio_blob or cpio_compact_stream")
-    input = inputs[0]
+    if (blob == None) == (compact_stream == None):
+        fail("build_layer_mtree requires exactly one of blob or compact_stream")
 
     mtree_out = ctx.actions.declare_file(name + ".mtree")
     args = ctx.actions.args()
     args.add("mtree")
-    if tar_blob != None:
-        args.add("--tar", tar_blob)
-    elif compact_stream != None:
-        args.add("--cstream", compact_stream)
-    elif erofs_blob != None:
-        args.add("--erofs", erofs_blob)
-    elif erofs_compact_stream != None:
-        args.add("--erofs-cstream", erofs_compact_stream)
-    elif ext4_blob != None:
-        args.add("--ext4", ext4_blob)
-    elif ext4_compact_stream != None:
-        args.add("--ext4-cstream", ext4_compact_stream)
-    elif fat32_blob != None:
-        args.add("--fat32", fat32_blob)
-    elif fat32_compact_stream != None:
-        args.add("--fat32-cstream", fat32_compact_stream)
-    elif iso9660_blob != None:
-        args.add("--iso9660", iso9660_blob)
-    elif iso9660_compact_stream != None:
-        args.add("--iso9660-cstream", iso9660_compact_stream)
-    elif cpio_blob != None:
-        args.add("--cpio", cpio_blob)
+    if blob != None:
+        args.add("--" + layer_format, blob)
     else:
-        args.add("--cpio-cstream", cpio_compact_stream)
+        args.add("--cstream" if layer_format == "tar" else "--" + layer_format + "-cstream", compact_stream)
     args.add("--output", mtree_out)
     args.add("--path-prefix", ctx.attr._mtree_path_prefix[BuildSettingInfo].value)
     args.add("--options", ctx.attr._mtree_options[BuildSettingInfo].value)
@@ -361,7 +329,7 @@ def build_layer_mtree(ctx, name, *, tar_blob = None, compact_stream = None, erof
     img_toolchain_info = ctx.toolchains[TOOLCHAIN].imgtoolchaininfo
     ctx.actions.run(
         outputs = [mtree_out],
-        inputs = [input],
+        inputs = [blob or compact_stream],
         executable = img_toolchain_info.tool_exe,
         arguments = [args],
         mnemonic = "LayerMtree",
@@ -478,8 +446,9 @@ def media_type_ships_no_filesystem(media_type):
     """Whether this media type positively states the layer carries no files.
 
     True only for a media type that is known and is neither a tar changeset nor
-    an EROFS, ext4, FAT32 or ISO 9660 filesystem image or a cpio archive -- an empty layer, say, or a non-tar artifact
-    blob. Unlike `not media_type_is_tar(...)`, an absent or "unknown" media type
+    an EROFS, ext4, FAT32 or ISO 9660 filesystem image or a cpio archive.
+    ZIP artifacts are opaque unless the layer supplies filesystem metadata.
+    Unlike `not media_type_is_tar(...)`, an absent or "unknown" media type
     is NOT reported as such: a layer whose descriptor simply omits the field may
     well be a filesystem layer, and a consumer that must account for every byte
     of the image (image_size_test) has to treat it as unknown rather than skip
@@ -495,7 +464,7 @@ def layer_mtree_or_none(ctx, layer, name):
     Uses the layer's own `mtree` when it carries one (produced by a rules_img
     layer rule, or by the pull/import rule for a blob-bearing layer); otherwise
     renders one on the fly from the layer's materialized blob (a tar changeset
-    an EROFS, an ext4, a FAT32 or an ISO 9660 filesystem image, or a cpio archive) or compact stream -- this covers raw tars
+    an EROFS, an ext4, a FAT32 or an ISO 9660 filesystem image, or a cpio or ZIP archive) or compact stream -- this covers raw tars
     added via `DefaultInfo` and any other blob-bearing layer whose source did
     not precompute one. Returns None for a layer whose filesystem content is not
     available: a shallow/lazy layer with no blob, or a blob that is neither,
@@ -512,20 +481,29 @@ def layer_mtree_or_none(ctx, layer, name):
     """
     if layer.mtree != None:
         return layer.mtree
-    if layer.blob != None and media_type_is_erofs(layer.media_type):
-        return build_layer_mtree(ctx, name, erofs_blob = layer.blob)
-    if layer.blob != None and media_type_is_ext4(layer.media_type):
-        return build_layer_mtree(ctx, name, ext4_blob = layer.blob)
-    if layer.blob != None and media_type_is_fat32(layer.media_type):
-        return build_layer_mtree(ctx, name, fat32_blob = layer.blob)
-    if layer.blob != None and media_type_is_iso9660(layer.media_type):
-        return build_layer_mtree(ctx, name, iso9660_blob = layer.blob)
-    if layer.blob != None and media_type_is_cpio(layer.media_type):
-        return build_layer_mtree(ctx, name, cpio_blob = layer.blob)
-    if layer.blob != None and media_type_is_tar(layer.media_type):
-        return build_layer_mtree(ctx, name, tar_blob = layer.blob)
+
+    # A standalone application/zip artifact need not be a filesystem layer.
+    # ZIP layer rules and eager rootfs imports already supply an mtree.
+    if layer.media_type == ZIP_LAYER and layer.compact_stream != None:
+        layer_format = "zip"
+    elif media_type_is_erofs(layer.media_type):
+        layer_format = "erofs"
+    elif media_type_is_ext4(layer.media_type):
+        layer_format = "ext4"
+    elif media_type_is_fat32(layer.media_type):
+        layer_format = "fat32"
+    elif media_type_is_iso9660(layer.media_type):
+        layer_format = "iso9660"
+    elif media_type_is_cpio(layer.media_type):
+        layer_format = "cpio"
+    elif media_type_is_tar(layer.media_type) or layer.compact_stream != None:
+        layer_format = "tar"
+    else:
+        return None
+    if layer.blob != None:
+        return build_layer_mtree(ctx, name, layer_format = layer_format, blob = layer.blob)
     if layer.compact_stream != None:
-        return build_layer_mtree(ctx, name, compact_stream = layer.compact_stream)
+        return build_layer_mtree(ctx, name, layer_format = layer_format, compact_stream = layer.compact_stream)
     return None
 
 def image_layer_mtrees(ctx, layers, name_prefix = None):
@@ -738,7 +716,7 @@ def recompress_layer(*, ctx, media_type, tar_file, metadata_file, output, target
         layer_input_files = None,
         layer_input_files_cas = None,
         sources = [],
-        mtree = build_layer_mtree(ctx, ctx.label.name, tar_blob = output),
+        mtree = build_layer_mtree(ctx, ctx.label.name, blob = output),
         ztoc = None,
     )
 
@@ -755,10 +733,10 @@ def resolve_format_config(ctx, layer_format):
             `_erofs_inline_threshold`, `_erofs_synthetic_directories`,
             `_ext4_deduplicate`, `_cpio_deduplicate`, `_iso9660_rock_ridge` and
             `_iso9660_deduplicate` settings.
-        layer_format: Resolved container format name ("tar", "erofs", "ext4", "fat32", "iso9660", "cpio").
+        layer_format: Resolved container format name ("tar", "erofs", "ext4", "fat32", "iso9660", "cpio", "zip").
 
     Returns:
-        struct with an `ext4`, a `fat32`, an `iso9660`, a `cpio` and an `erofs` field, each a struct of
+        struct with an `ext4`, a `fat32`, an `iso9660`, a `cpio`, a `zip` and an `erofs` field, each a struct of
         the options of that format.
     """
     config = ctx.attr.format_config
@@ -767,6 +745,9 @@ def resolve_format_config(ctx, layer_format):
     iso9660 = config[Iso9660ConfigInfo] if config != None and Iso9660ConfigInfo in config else None
     cpio = config[CpioConfigInfo] if config != None and CpioConfigInfo in config else None
     erofs = config[ErofsConfigInfo] if config != None and ErofsConfigInfo in config else None
+    zip_options = config[ZipConfigInfo] if config != None and ZipConfigInfo in config else None
+    if zip_options != None and layer_format != "zip":
+        fail("format_config = {} configures a ZIP archive, but the layer has format = {}.".format(config.label, layer_format))
     if cpio != None and layer_format != "cpio":
         fail("format_config = {} configures a cpio archive, but the layer has format = \"{}\".".format(config.label, layer_format))
     if fat32 != None and layer_format != "fat32":
@@ -826,6 +807,7 @@ def resolve_format_config(ctx, layer_format):
             min_size = iso9660.min_size if iso9660 != None else "",
             boot = iso9660.boot if iso9660 != None else [],
         ),
+        zip = struct(compression = zip_options.compression if zip_options != None else "deflate"),
         cpio = struct(
             deduplicate = cpio_deduplicate == "enabled",
         ),
@@ -840,7 +822,7 @@ def format_config_args(layer_format, format_config):
     """The command line of the format-specific options of a layer.
 
     Args:
-        layer_format: Resolved container format name ("tar", "erofs", "ext4", "fat32", "iso9660", "cpio").
+        layer_format: Resolved container format name ("tar", "erofs", "ext4", "fat32", "iso9660", "cpio", "zip").
         format_config: struct returned by resolve_format_config().
 
     Returns:
@@ -909,6 +891,8 @@ def format_config_args(layer_format, format_config):
                 id = entry.id,
             ))])
         return args
+    if layer_format == "zip":
+        return ["--layer-format", "zip", "--zip-compression", format_config.zip.compression]
     if layer_format == "cpio":
         return [
             "--layer-format",
@@ -929,38 +913,27 @@ def format_config_args(layer_format, format_config):
         ]
     return []
 
-def optimize_layer(*, ctx, media_type, tar_file, metadata_file, output, target_compression, tar_format, annotations, layer_format = "tar", format_args = []):
-    """Rewrites a tar file through the layer writer, deduplicating its contents.
-
-    With layer_format = "erofs" the same rewrite converts the tar into an EROFS
-    filesystem image: the tar is fed to the EROFS sink entry by entry, so every
-    entry keeps its metadata. With layer_format = "ext4", "fat32", "iso9660" or "cpio" it converts the
-    tar into an ext4, FAT32 or ISO 9660 filesystem image or a cpio archive the same way. A format
-    change always takes this path,
-    because the source blob cannot be reused.
+def import_archive(*, ctx, media_type, archive, source_format, metadata_file, output, target_compression, tar_format, annotations, layer_format, format_args):
+    """Import an archive entry by entry into the requested output format.
 
     Args:
         ctx: Rule context.
         media_type: Media type of the layer.
-        tar_file: Input tar file.
+        archive: Input archive.
+        source_format: Input format, tar or zip.
         metadata_file: Output metadata file.
         output: Output rewritten layer file.
         target_compression: Target compression format.
         tar_format: struct returned by resolve_tar_format().
         annotations: Dict of string annotations to add to the layer metadata.
-        layer_format: "tar", "erofs", "ext4", "fat32", "iso9660" or "cpio".
+        layer_format: "tar", "erofs", "ext4", "fat32", "iso9660", "cpio" or "zip".
         format_args: list returned by format_config_args(), the
             format-specific options of the layer.
 
     Returns:
         SingleLayerInfo provider with the rewritten blob and metadata.
     """
-    is_erofs = layer_format == "erofs"
-    is_ext4 = layer_format == "ext4"
-    is_fat32 = layer_format == "fat32"
-    is_iso9660 = layer_format == "iso9660"
-    is_cpio = layer_format == "cpio"
-    inputs = [tar_file]
+    inputs = [archive]
     args = ctx.actions.args()
     args.add("layer")
     args.add_all(layer_history_args(ctx, default_history = layer_history(ctx.attr.name)))
@@ -970,7 +943,8 @@ def optimize_layer(*, ctx, media_type, tar_file, metadata_file, output, target_c
     for key, value in annotations.items():
         args.add("--annotation", "{}={}".format(key, value))
     args.add("--metadata", metadata_file.path)
-    args.add("--import-tar", tar_file.path)
+    args.add("--import-" + source_format, archive.path)
+    args.add("--media-type", media_type)
     args.add_all(compression_tuning_args(ctx, target_compression, tar_format))
     args.add(output)
     img_toolchain_info = ctx.toolchains[TOOLCHAIN].imgtoolchaininfo
@@ -979,20 +953,9 @@ def optimize_layer(*, ctx, media_type, tar_file, metadata_file, output, target_c
         outputs = [output, metadata_file],
         executable = img_toolchain_info.tool_exe,
         arguments = [args],
-        mnemonic = "LayerErofs" if is_erofs else ("LayerExt4" if is_ext4 else ("LayerFat32" if is_fat32 else ("LayerIso9660" if is_iso9660 else ("LayerCpio" if is_cpio else "LayerOptimize")))),
+        mnemonic = "LayerOptimize" if layer_format == "tar" else "Layer" + layer_format.capitalize(),
     )
-    if is_cpio:
-        mtree = build_layer_mtree(ctx, ctx.label.name, cpio_blob = output)
-    elif is_ext4:
-        mtree = build_layer_mtree(ctx, ctx.label.name, ext4_blob = output)
-    elif is_fat32:
-        mtree = build_layer_mtree(ctx, ctx.label.name, fat32_blob = output)
-    elif is_iso9660:
-        mtree = build_layer_mtree(ctx, ctx.label.name, iso9660_blob = output)
-    elif is_erofs:
-        mtree = build_layer_mtree(ctx, ctx.label.name, erofs_blob = output)
-    else:
-        mtree = build_layer_mtree(ctx, ctx.label.name, tar_blob = output)
+    mtree = build_layer_mtree(ctx, ctx.label.name, layer_format = layer_format, blob = output)
     return SingleLayerInfo(
         blob = output,
         generated_blob = None,

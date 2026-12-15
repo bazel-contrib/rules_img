@@ -122,6 +122,8 @@ const (
 	Fat32Input
 	// Iso9660Input reads the ReaderAt as an ISO 9660 filesystem image.
 	Iso9660Input
+	// ZipInput reads a ZIP archive from a sized ReaderAt.
+	ZipInput
 )
 
 // Input is one ordered source of entries.
@@ -129,16 +131,13 @@ type Input struct {
 	Kind InputKind
 	// Reader is an uncompressed tar (TarInput) or an mtree spec (MtreeInput).
 	Reader io.Reader
-	// ReaderAt is an EROFS, ext4, FAT32 or ISO 9660 filesystem image, or a cpio archive (ErofsInput, Ext4Input, Fat32Input, Iso9660Input, CpioInput). It may read the
-	// payload ranges as zeros, in which case the Digester has to supply the
-	// content digests.
+	// ReaderAt is a filesystem image, cpio archive or ZIP archive.
+	// ZIP needs a reader that also supplies Size or Stat.
 	ReaderAt io.ReaderAt
-	// Digester supplies content digests for TarInput, ErofsInput, Ext4Input, Fat32Input, Iso9660Input and CpioInput regular
-	// files. Ignored for MtreeInput.
+	// Digester supplies content digests for regular files. Ignored for MtreeInput.
 	Digester ContentDigester
 	// RangeDigester optionally reports a digest already recorded for a byte
-	// range of an ErofsInput's, Ext4Input's, Fat32Input's, Iso9660Input's or CpioInput's image, which lets a file whose payload is absent
-	// (a compact stream read as a sparse image) still get a sha256digest.
+	// range, so a compact stream can supply a digest without the file payload.
 	// Ranges it does not know (found == false) fall back to Digester; an error
 	// means the range cannot be digested from the image at all. Ignored for
 	// other kinds.
@@ -189,32 +188,8 @@ func WriteMulti(w io.Writer, opts Options, inputs []Input) error {
 				return err
 			}
 			collected = append(collected, es...)
-		case ErofsInput:
-			es, err := collectFilesystem(ErofsInput, in.ReaderAt, in.Digester, in.RangeDigester, idx)
-			if err != nil {
-				return err
-			}
-			collected = append(collected, es...)
-		case Ext4Input:
-			es, err := collectFilesystem(Ext4Input, in.ReaderAt, in.Digester, in.RangeDigester, idx)
-			if err != nil {
-				return err
-			}
-			collected = append(collected, es...)
-		case Fat32Input:
-			es, err := collectFilesystem(Fat32Input, in.ReaderAt, in.Digester, in.RangeDigester, idx)
-			if err != nil {
-				return err
-			}
-			collected = append(collected, es...)
-		case Iso9660Input:
-			es, err := collectFilesystem(Iso9660Input, in.ReaderAt, in.Digester, in.RangeDigester, idx)
-			if err != nil {
-				return err
-			}
-			collected = append(collected, es...)
-		case CpioInput:
-			es, err := collectFilesystem(CpioInput, in.ReaderAt, in.Digester, in.RangeDigester, idx)
+		case ErofsInput, Ext4Input, Fat32Input, Iso9660Input, CpioInput, ZipInput:
+			es, err := collectFilesystem(in.Kind, in.ReaderAt, in.Digester, in.RangeDigester, idx)
 			if err != nil {
 				return err
 			}

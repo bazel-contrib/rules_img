@@ -18,9 +18,8 @@ import (
 	"github.com/bazel-contrib/rules_img/img_tool/pkg/tree/merkle"
 )
 
-// imageBuilder is what the image and archive writers (ext4, FAT32, ISO 9660
-// and cpio) share with
-// the tar writer: tar headers, with content from a reader, a path or an entry
+// imageBuilder is what the image and archive writers (ext4, FAT32, ISO 9660,
+// cpio and ZIP) share with the tar writer: tar headers, with content from a reader, a path or an entry
 // of a tar archive that is read when the image is written.
 type imageBuilder interface {
 	WriteHeader(hdr *tar.Header) error
@@ -29,7 +28,6 @@ type imageBuilder interface {
 	WriteRegularDeduplicatedKnownHash(hdr *tar.Header, r io.Reader, blobHash []byte) error
 	WriteRegularFromPath(hdr *tar.Header, filePath string) error
 	WriteRegularFromPathDeduplicated(hdr *tar.Header, filePath string) error
-	WriteRegularFromTarEntry(hdr *tar.Header, archive tree.TarArchive, index int, knownHash []byte) error
 }
 
 // imageSink adapts a filesystem image or archive builder to the sink the layer
@@ -50,10 +48,7 @@ type imageSink struct {
 	firstTreePaths map[string]string
 }
 
-var (
-	_ api.TarCAS        = (*imageSink)(nil)
-	_ tree.TarEntrySink = (*imageSink)(nil)
-)
+var _ api.TarCAS = (*imageSink)(nil)
 
 func (s *imageSink) Close() error { return nil }
 
@@ -75,10 +70,16 @@ func (s *imageSink) WriteRegularFromPath(hdr *tar.Header, filePath string) error
 	return s.builder.WriteRegularFromPath(hdr, filePath)
 }
 
-// WriteRegularFromTarEntry lets the builder read an imported tar entry when the
-// image is written, so that the content does not have to be kept until then.
-func (s *imageSink) WriteRegularFromTarEntry(hdr *tar.Header, archive tree.TarArchive, index int, knownHash []byte) error {
-	return s.builder.WriteRegularFromTarEntry(hdr, archive, index, knownHash)
+// Only expose deferred tar reads to the recorder when the builder supports
+// them. Other builders receive the content from the open tar stream.
+func (s *imageSink) recorder() tree.Recorder {
+	if lazy, ok := s.builder.(tree.TarEntrySink); ok {
+		return tree.NewRecorder(struct {
+			*imageSink
+			tree.TarEntrySink
+		}{s, lazy})
+	}
+	return tree.NewRecorder(s)
 }
 
 func (s *imageSink) WriteRegularFromPathDeduplicated(hdr *tar.Header, filePath string) error {
@@ -163,6 +164,13 @@ func (s *imageSink) storeTree(fsys fs.FS, intendedPath string, treeHash []byte) 
 		return "", err
 	}
 
+	// Some builders need to distinguish a tree input from an embedded payload.
+	writeFile := s.builder.WriteRegularDeduplicated
+	if treeBuilder, ok := s.builder.(interface {
+		WriteTreeFile(*tar.Header, io.Reader) error
+	}); ok {
+		writeFile = treeBuilder.WriteTreeFile
+	}
 	if err := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return fmt.Errorf("walking directory %s: %w", p, err)
@@ -188,7 +196,7 @@ func (s *imageSink) storeTree(fsys fs.FS, intendedPath string, treeHash []byte) 
 		if err := s.applyMetadata(hdr); err != nil {
 			return err
 		}
-		return s.builder.WriteRegularDeduplicated(hdr, f)
+		return writeFile(hdr, f)
 	}); err != nil {
 		return "", err
 	}
@@ -237,7 +245,7 @@ type imageLayer struct {
 // (compact-stream-only), the image only exists temporarily, to be turned into
 // the compact stream.
 func handleImageLayer(
-	format api.ContainerFormat, ext4Settings ext4Settings, fat32Settings fat32Settings, iso9660Settings iso9660Settings, cpioSettings cpioSettings, image *os.File, addFiles addFiles, importTars importTars, addExecutables executables, addSymlinks symlinks, emptyFiles []string,
+	format api.ContainerFormat, ext4Settings ext4Settings, fat32Settings fat32Settings, iso9660Settings iso9660Settings, cpioSettings cpioSettings, zipSettings zipSettings, image *os.File, addFiles addFiles, imports archiveInputs, addExecutables executables, addSymlinks symlinks, emptyFiles []string,
 	base baseEntries, createParentDirectories bool, layerMetadata *LayerMetadata,
 	history, mediaType string, annotations map[string]string, metadataPath string,
 	compactStreamPath string, compactStreamInlineThreshold uint64,
@@ -271,7 +279,7 @@ func handleImageLayer(
 			}
 			defer cleanup()
 		}
-		info, err := writeExt4Layer(image, ext4Settings, addFiles, importTars, addExecutables, addSymlinks, emptyFiles, base, createParentDirectories, layerMetadata, compactStream, compactStreamInlineThreshold)
+		info, err := writeExt4Layer(image, ext4Settings, addFiles, imports, addExecutables, addSymlinks, emptyFiles, base, createParentDirectories, layerMetadata, compactStream, compactStreamInlineThreshold)
 		if err != nil {
 			return err
 		}
@@ -285,7 +293,7 @@ func handleImageLayer(
 			}
 			defer cleanup()
 		}
-		info, err := writeFat32Layer(image, fat32Settings, addFiles, importTars, addExecutables, addSymlinks, emptyFiles, base, createParentDirectories, layerMetadata, compactStream, compactStreamInlineThreshold)
+		info, err := writeFat32Layer(image, fat32Settings, addFiles, imports, addExecutables, addSymlinks, emptyFiles, base, createParentDirectories, layerMetadata, compactStream, compactStreamInlineThreshold)
 		if err != nil {
 			return err
 		}
@@ -299,14 +307,26 @@ func handleImageLayer(
 			}
 			defer cleanup()
 		}
-		info, err := writeIso9660Layer(image, iso9660Settings, addFiles, importTars, addExecutables, addSymlinks, emptyFiles, base, createParentDirectories, layerMetadata, compactStream, compactStreamInlineThreshold)
+		info, err := writeIso9660Layer(image, iso9660Settings, addFiles, imports, addExecutables, addSymlinks, emptyFiles, base, createParentDirectories, layerMetadata, compactStream, compactStreamInlineThreshold)
 		if err != nil {
 			return err
 		}
 		digest := fmt.Sprintf("sha256:%x", info.Digest)
 		layer = imageLayer{mediaType: api.Iso9660Layer, digest: digest, diffID: digest, size: info.Size}
+	case api.ZipFormat:
+		if image == nil {
+			var cleanup func()
+			if image, cleanup, err = tempImage(compactStreamPath, "zip-layer-*"); err != nil {
+				return err
+			}
+			defer cleanup()
+		}
+		layer, err = writeZipLayer(image, zipSettings, addFiles, imports, addExecutables, addSymlinks, emptyFiles, base, createParentDirectories, layerMetadata, compactStream, compactStreamInlineThreshold)
+		if err != nil {
+			return err
+		}
 	case api.CpioFormat:
-		layer, err = writeCpioLayer(image, cpioSettings, addFiles, importTars, addExecutables, addSymlinks, emptyFiles, base, createParentDirectories, layerMetadata, compactStream, compactStreamInlineThreshold, compactStreamPath)
+		layer, err = writeCpioLayer(image, cpioSettings, addFiles, imports, addExecutables, addSymlinks, emptyFiles, base, createParentDirectories, layerMetadata, compactStream, compactStreamInlineThreshold, compactStreamPath)
 		if err != nil {
 			return err
 		}
@@ -343,5 +363,5 @@ func writeImageMetadata(layer imageLayer, history, mediaTypeOverride string, ann
 	if mediaTypeOverride != "" {
 		mediaType = mediaTypeOverride
 	}
-	return metadata.WriteLayerMetadata(layer.diffID, mediaType, layer.digest, layer.size, annotations, layerHistory, output)
+	return metadata.WriteLayerMetadata(layer.diffID, mediaType, layer.digest, layer.size, layerAnnotations(annotations, nil, layer.diffID), layerHistory, output)
 }

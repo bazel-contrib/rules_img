@@ -23,7 +23,7 @@ Supports both **Bzlmod** and **WORKSPACE** setups. For WORKSPACE setup instructi
 - ♻️ **Deduplicated transfers** - A blob several images share is downloaded from Bazel's remote cache once, and uploaded to a registry once (see [deduplicated push](docs/push-strategies.md#deduplicated-push), on registries that support blob mounting)
 - 🎯 **Shallow Base Images** - Avoid downloading layers from huge base images like CUDA
 - 🧱 **Bespoke Base Images** - Build your own base from scratch: directory skeleton, users, CA trust stores and shared libraries (see [base images](docs/base-images.md))
-- 💽 **Filesystem layers** - Ship a layer as a mountable filesystem instead of a tar changeset: [EROFS](docs/erofs-layers.md), [ext4, FAT32, ISO 9660 or cpio](docs/filesystems.md)
+- 💽 **Filesystem layers** - Build [EROFS](docs/erofs-layers.md), [ext4, FAT32 or ISO 9660](docs/filesystems.md) images and [cpio](docs/filesystems.md#cpio) or [ZIP](docs/filesystems.md#zip) archives
 - 🖴 **Disk images** - Assemble filesystem layers into a bootable GPT or MBR disk image, with a UEFI system partition, and optionally as an experimental extent stream (see [disk images](docs/disk-images.md))
 - 🏢 **Enterprise Ready** - Remote Build Execution and Content Addressable Storage integration
 - ☁️ **Push at Build Time** - Upload layers in parallel straight from the remote execution cluster to the registry; bytes never touch the machine running Bazel
@@ -664,6 +664,7 @@ linux/arm64).
     - [`image_layer`](docs/layer.md#image_layer) - Create layers from files
     - [`layer_from_binary`](docs/layer.md#layer_from_binary) - Create a layer from a `*_binary` target
     - [`layer_from_tar`](docs/layer.md#layer_from_tar) - Create layers from tar archives
+    - [`layer_from_zip`](docs/layer.md#layer_from_zip) - Create layers from ZIP archives
     - [`file_metadata`](docs/layer.md#file_metadata) - Helper for specifying file attributes of `image_layer` rule.
     - [`file_capabilities`](docs/linux_capabilities.md#file_capabilities) - Helper that gives a file Linux capabilities, like `setcap`, with `CAP_*` constants to combine
   - **Layer Format Options**
@@ -673,6 +674,7 @@ linux/arm64).
     - [`iso9660_config`](docs/layer.md#iso9660_config) - Options for layers written as an ISO 9660 filesystem image
     - [`iso9660_boot_entry`](docs/layer.md#iso9660_boot_entry) - One El Torito boot entry of an ISO 9660 image
     - [`cpio_config`](docs/layer.md#cpio_config) - Options for layers written as a cpio archive
+    - [`zip_config`](docs/layer.md#zip_config) - Select Deflate or Store for ZIP archives
   - **Image Rules**
     - [`image_from_binary`](docs/image.md#image_from_binary) - Package a `*_binary` target into a container image
     - [`image_manifest`](docs/image.md#image_manifest) - Build single-platform images
@@ -725,7 +727,7 @@ linux/arm64).
 - [Authenticating Build Actions](docs/authenticating-build-actions.md) - Registry credentials for build-time pull/push, and the OCI distribution gateway
 - [Insecure (Plain-HTTP) Registries](docs/insecure-registries.md) - Push to a local development registry that speaks HTTP or has an untrusted certificate
 - [EROFS Layers](docs/erofs-layers.md) - Support for creating layers as EROFS filesystems, instead of tar changesets
-- [Other Filesystem Formats](docs/filesystems.md) - Other filesystem formats supported by rules_img, including ext4, FAT32, ISO 9660, cpio and EROFS
+- [Other Filesystem Formats](docs/filesystems.md) - Other filesystem formats supported by rules_img, including ext4, FAT32, ISO 9660, cpio, ZIP and EROFS
 - [Compact Stream Representation](docs/compact-stream.md) - On-disk format behind the experimental cache-efficient layers (`experimental_compact_layers`)
 - [Disk Images](docs/disk-images.md) - Assemble filesystem layers into a bootable GPT or MBR disk image
 - [Extent Streams](docs/extent-stream.md) - Experimental format that describes a disk image as references to the streams of its partitions

@@ -35,7 +35,7 @@ func (s fat32Settings) options() fat32.Options {
 // ztoc) have no effect. FAT cannot store symbolic links, device nodes and
 // FIFOs, so layers with such entries fail.
 func writeFat32Layer(
-	out *os.File, settings fat32Settings, addFiles addFiles, importTars importTars, addExecutables executables, addSymlinks symlinks, emptyFiles []string,
+	out *os.File, settings fat32Settings, addFiles addFiles, imports archiveInputs, addExecutables executables, addSymlinks symlinks, emptyFiles []string,
 	base baseEntries, createParentDirectories bool, layerMetadata *LayerMetadata,
 	compactStream io.Writer, compactStreamInlineThreshold uint64,
 ) (*fat32.Info, error) {
@@ -53,11 +53,11 @@ func writeFat32Layer(
 	// FAT has no hard links, so identical files are neither merged by the
 	// builder nor replaced by symlinks (a tree artifact is copied again).
 	sink := &imageSink{builder: fat32Image{builder}, metadata: layerMetadata}
-	recorder := tree.NewRecorder(sink).WithDeduplicate(false)
+	recorder := sink.recorder().WithDeduplicate(false)
 	if layerMetadata != nil {
 		recorder = recorder.WithMetadata(layerMetadata)
 	}
-	if err := writeLayer(recorder, addFiles, importTars, addExecutables, addSymlinks, emptyFiles, base, createParentDirectories, layerMetadata); err != nil {
+	if err := writeLayer(recorder, addFiles, imports, addExecutables, addSymlinks, emptyFiles, base, createParentDirectories, layerMetadata); err != nil {
 		return nil, err
 	}
 	if layerMetadata != nil {

@@ -168,7 +168,7 @@ def make_layer_infos(ctx, name_prefix, layer_media_types, blobs, metadatas):
             layer_input_files = None,
             layer_input_files_cas = None,
             sources = [],
-            mtree = build_layer_mtree(ctx, "{}_layer_{}".format(name_prefix, i), tar_blob = blobs[i]),
+            mtree = build_layer_mtree(ctx, "{}_layer_{}".format(name_prefix, i), blob = blobs[i]),
             ztoc = None,
         )
         for i in range(len(layer_media_types))

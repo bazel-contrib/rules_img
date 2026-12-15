@@ -34,7 +34,7 @@ func LayerProcess(ctx context.Context, args []string) {
 	var addFiles addFiles
 	var addFromFile addFromFileArgs
 	var placeFilesFlags placeFilesArgs
-	var importTarFlags importTars
+	var imports archiveInputs
 	var runfilesFlags runfilesForExecutables
 	var executableFlags executables
 	var symlinkFlags symlinks
@@ -52,6 +52,7 @@ func LayerProcess(ctx context.Context, args []string) {
 	var erofsInlineThresholdFlag uint64
 	var erofsSyntheticDirectoriesFlag string
 	var erofsNoVerifyCASRefsFlag bool
+	var zipCompression string
 	var cpioDeduplicateFlag bool
 	var fat32SectorSizeFlag int
 	var iso9660VolumeIDFlag string
@@ -118,7 +119,9 @@ The file contains one line per file, where each line contains a path in the imag
 The type is either 'f' for regular files, 'd' for directories, or 'l' for symlinks.
 A line starting with a null byte is a directive of null-separated key=value pairs that applies to the lines after it. 'dedup=content' lets the regular files that follow be hardlinked to an earlier file in the layer with the same content even if their metadata differs (they are still written with their own metadata otherwise); 'dedup=exact' ends that again. Bazel brackets the files of a runfiles tree with these directives. The parameter file is usually written by Bazel.`)
 	flagSet.Var(&placeFilesFlags, "place-files", `Add files described by a self-describing placement parameter file. The first line is a header (mode, dest, anchor, skip, optional on_escape; null-separated) carrying per-target placement context; each following line is a file in the same encoding as --add-from-file but keyed by rebased short_path. Used to lazily place a target's default outputs relative to its executable or package. The parameter file is usually written by Bazel.`)
-	flagSet.Var(&importTarFlags, "import-tar", `Import all files from the given tar file into the image layer while deduplicating the contents.`)
+	flagSet.Func("import-tar", "Import the entries of a tar archive.", imports.add(api.TarFormat))
+	flagSet.Func("import-zip", "Import the entries of a ZIP archive.", imports.add(api.ZipFormat))
+	flagSet.StringVar(&zipCompression, "zip-compression", "deflate", "ZIP member compression: deflate or store.")
 	flagSet.Var(&executableFlags, "executable", `Add the executable file at the specified path in the image. This should be combined with the --runfiles flag to include the runfiles of the executable.`)
 	flagSet.Var(&runfilesFlags, "runfiles", `Add the runfiles of an executable file. The runfiles are read from the specified parameter file with the same encoding used by --add-from-file. The parameter file is usually written by Bazel.`)
 	flagSet.Var(&symlinkFlags, "symlink", `Add a symlink to the image layer. The parameter is a string of the form <path_in_image>=<target> where <path_in_image> is the path in the image and <target> is the target of the symlink.`)
@@ -131,7 +134,7 @@ A line starting with a null byte is a directive of null-separated key=value pair
 	flagSet.Var(&contentManifestInputFlags, "deduplicate", `Path of a content manifest of a previous layer that can be used for deduplication.`)
 	flagSet.StringVar(&contentManifestCollection, "deduplicate-collection", "", `Path of a content manifest collection file that can be used for deduplication.`)
 	flagSet.StringVar(&formatFlag, "format", "", `The compression format of the output layer. Can be "gzip", "zstd", or "none". Default is to guess the algorithm based on the filename, but fall back to "gzip".`)
-	flagSet.StringVar(&layerFormatFlag, "layer-format", "tar", `The container format of the output layer. "tar" writes an OCI tar changeset. "erofs" writes a mountable EROFS filesystem image, which accepts only --format none or zstd and no --estargz or --ztoc. "ext4" writes an ext4 filesystem image instead of a tar file. It is not an OCI layer: the options that only apply to tar layers (--format, --estargz, --zstd-chunked, --ztoc and the compressor flags) are ignored, while --compact-stream writes a compact stream of the image. "cpio" writes a cpio archive in the newc format, which is what the Linux kernel unpacks as an initramfs. It is not an OCI layer either. It is not compressed unless --format says gzip or zstd (the kernel unpacks both), and --estargz, --zstd-chunked and --ztoc are ignored. "fat32" writes a FAT32 filesystem image, like ext4 not an OCI layer and ignoring the same options. FAT cannot store symbolic links, device nodes and FIFOs, so layers with such entries fail. "iso9660" writes an ISO 9660 image, like ext4 not an OCI layer and ignoring the same options, with the Rock Ridge, Joliet and UDF extensions and El Torito boot entries configurable through the --iso9660-* flags.`)
+	flagSet.StringVar(&layerFormatFlag, "layer-format", "tar", `The container format of the output layer. "tar" writes an OCI tar changeset. "erofs" writes a mountable EROFS filesystem image, which accepts only --format none or zstd and no --estargz or --ztoc. "ext4" writes an ext4 filesystem image instead of a tar file. It is not an OCI layer: the options that only apply to tar layers (--format, --estargz, --zstd-chunked, --ztoc and the compressor flags) are ignored, while --compact-stream writes a compact stream of the image. "zip" writes a ZIP archive with per-file compression. "cpio" writes a cpio archive in the newc format, which is what the Linux kernel unpacks as an initramfs. It is not an OCI layer either. It is not compressed unless --format says gzip or zstd (the kernel unpacks both), and --estargz, --zstd-chunked and --ztoc are ignored. "fat32" writes a FAT32 filesystem image, like ext4 not an OCI layer and ignoring the same options. FAT cannot store symbolic links, device nodes and FIFOs, so layers with such entries fail. "iso9660" writes an ISO 9660 image, like ext4 not an OCI layer and ignoring the same options, with the Rock Ridge, Joliet and UDF extensions and El Torito boot entries configurable through the --iso9660-* flags.`)
 	flagSet.BoolVar(&cpioDeduplicateFlag, "cpio-deduplicate", true, `Store regular files with the same content and metadata of a cpio layer once, as hard links of each other. Turning this off avoids reading file content just to find duplicates. Only used with --layer-format cpio.`)
 	flagSet.IntVar(&fat32SectorSizeFlag, "fat32-sector-size", 0, `Logical sector size of a FAT32 layer in bytes: 512 (the default for 0), 1024, 2048 or 4096. It has to match the sector size of the disk the file system ends up in. Only used with --layer-format fat32.`)
 	flagSet.StringVar(&iso9660VolumeIDFlag, "iso9660-volume-id", "", `Volume identifier of an ISO 9660 layer, at most 32 characters. Empty uses "CDROM". It is what a mounted image is usually named after. Only used with --layer-format iso9660.`)
@@ -171,7 +174,7 @@ A line starting with a null byte is a directive of null-separated key=value pair
 	flagSet.StringVar(&contentManifestOutputFlag, "content-manifest", "", `Write a manifest of the contents of the layer to the specified file. The manifest uses a custom binary format listing all blobs, nodes, and trees in the layer after deduplication.`)
 	flagSet.StringVar(&defaultMetadataFlag, "default-metadata", "", `JSON-encoded default metadata to apply to all files in the layer. Can include fields like mode, uid, gid, uname, gname, mtime, pax_records, and pax_records_base64.`)
 	flagSet.Var(&fileMetadataFlags, "file-metadata", `Per-file metadata override in the format path=json. Can be specified multiple times. Overrides any defaults from --default-metadata.`)
-	flagSet.BoolVar(&createParentDirectoriesFlag, "create-parent-directories", false, `Create parent directory entries in the tar file for all files. Default is false.`)
+	flagSet.BoolVar(&createParentDirectoriesFlag, "create-parent-directories", false, `Create parent directory entries in the archive for all files. Default is false.`)
 	flagSet.BoolVar(&tarEndOfArchiveFlag, "tar-end-of-archive", false, `Terminate tar layers with the two zero-filled blocks POSIX requires at the end of a tar archive. Default is false. Has no effect on estargz layers, which write their own archive end, nor on EROFS, ext4, FAT32 and cpio layers.`)
 	flagSet.StringVar(&treeArtifactHandlingFlag, "layer-tree-artifact-handling", "full", `How to handle duplicate tree artifacts. "full" stores each tree at its path. "deduplicate_symlink" replaces duplicates with symlinks.`)
 	flagSet.StringVar(&compactStreamOutputFlag, "compact-stream", "", `Write a compact stream representation of the layer alongside the tar output. The compact stream records raw tar headers with content digests in an optionally zstd-compressed format, enabling bit-for-bit tar reconstruction from a content-addressed store.`)
@@ -194,6 +197,12 @@ A line starting with a null byte is a directive of null-separated key=value pair
 		containerFormat = api.ErofsFormat
 	case "ext4":
 		containerFormat = api.Ext4Format
+	case "zip":
+		containerFormat = api.ZipFormat
+		if zipCompression != "store" && zipCompression != "deflate" {
+			fmt.Fprintf(os.Stderr, "Invalid ZIP compression %q, expected deflate or store\n", zipCompression)
+			os.Exit(1)
+		}
 	case "cpio":
 		containerFormat = api.CpioFormat
 	case "fat32":
@@ -201,14 +210,15 @@ A line starting with a null byte is a directive of null-separated key=value pair
 	case "iso9660":
 		containerFormat = api.Iso9660Format
 	default:
-		fmt.Fprintf(os.Stderr, "Unknown layer format %s. Supported layer formats are tar, erofs, ext4, fat32, iso9660 and cpio.\n", layerFormatFlag)
+		fmt.Fprintf(os.Stderr, "Unknown layer format %s. Supported layer formats are tar, erofs, ext4, fat32, iso9660, cpio and zip.\n", layerFormatFlag)
 		os.Exit(1)
 	}
 	if containerFormat.IsImageFormat() {
 		// A filesystem image is written directly. Options that only apply to
 		// tar layers are ignored. A compact stream is written next to the
 		// image, or instead of it with --compact-stream-only. An ext4, FAT32
-		// or ISO 9660 image is not compressed, while a cpio archive is as asked.
+		// or ISO 9660 image has no outer compression. ZIP compresses members
+		// individually. Only cpio supports outer compression here.
 		if containerFormat != api.CpioFormat {
 			formatFlag = "none"
 		}
@@ -550,8 +560,13 @@ A line starting with a null byte is a directive of null-separated key=value pair
 			boot:             iso9660BootFlag,
 			deduplicateTrees: treeArtifactHandlingFlag == "deduplicate_symlink",
 		}
+		zipSettings := zipSettings{
+			store:            zipCompression == "store",
+			deduplicateTrees: treeArtifactHandlingFlag == "deduplicate_symlink",
+		}
 		if err := handleImageLayer(
-			containerFormat, ext4Settings, fat32Settings, iso9660Settings, cpioSettings, outputOSFile, addFiles, importTarFlags, executableFlags, symlinkFlags, emptyFilePaths, base,
+			containerFormat, ext4Settings, fat32Settings, iso9660Settings, cpioSettings, zipSettings,
+			outputOSFile, addFiles, imports, executableFlags, symlinkFlags, emptyFilePaths, base,
 			createParentDirectoriesFlag, layerMetadata, layerHistory, mediaTypeFlag, annotations, metadataOutputFlag,
 			compactStreamOutputFlag, compactStreamInlineThresholdFlag,
 		); err != nil {
@@ -575,7 +590,7 @@ A line starting with a null byte is a directive of null-separated key=value pair
 
 	compressorState, err := handleLayerState(
 		containerFormat, erofsSettings,
-		compressionAlgorithm, tarFormat, addFiles, importTarFlags, executableFlags, symlinkFlags, emptyFilePaths,
+		compressionAlgorithm, tarFormat, addFiles, imports, executableFlags, symlinkFlags, emptyFilePaths,
 		base,
 		casImporter, casExporter, outputFile, layerMetadata,
 		compressorJobsFlag, compressionLevelFlag, zstdWindowLogFlag, createParentDirectoriesFlag,
@@ -718,7 +733,7 @@ func compressOptions(compressionLevelFlag int, compressorJobsFlag string, zstdWi
 
 func handleLayerState(
 	containerFormat api.ContainerFormat, erofs erofsSettings,
-	compressionAlgorithm api.CompressionAlgorithm, tarFormat compress.TarFormat, addFiles addFiles, importTars importTars, addExecutables executables, addSymlinks symlinks, emptyFiles []string,
+	compressionAlgorithm api.CompressionAlgorithm, tarFormat compress.TarFormat, addFiles addFiles, imports archiveInputs, addExecutables executables, addSymlinks symlinks, emptyFiles []string,
 	base baseEntries,
 	casImporter api.CASStateSupplier, casExporter api.CASStateExporter, outputFile io.Writer, layerMetadata *LayerMetadata,
 	compressorJobsFlag string, compressionLevelFlag int, zstdWindowLog int, createParentDirectories bool,
@@ -893,14 +908,14 @@ func handleLayerState(
 	if layerMetadata != nil {
 		recorder = recorder.WithMetadata(layerMetadata)
 	}
-	if err := writeLayer(recorder, addFiles, importTars, addExecutables, addSymlinks, emptyFiles, base, createParentDirectories, layerMetadata); err != nil {
+	if err := writeLayer(recorder, addFiles, imports, addExecutables, addSymlinks, emptyFiles, base, createParentDirectories, layerMetadata); err != nil {
 		return compressorState, err
 	}
 
 	return compressorState, tw.Export(casExporter)
 }
 
-func writeLayer(recorder tree.Recorder, addFiles addFiles, importTars importTars, addExecutables executables, addSymlinks symlinks, emptyFiles []string, base baseEntries, createParentDirectories bool, layerMetadata *LayerMetadata) error {
+func writeLayer(recorder tree.Recorder, addFiles addFiles, imports archiveInputs, addExecutables executables, addSymlinks symlinks, emptyFiles []string, base baseEntries, createParentDirectories bool, layerMetadata *LayerMetadata) error {
 	// Base metadata comes first: it describes the scaffolding of the image (the
 	// directory skeleton, /etc, the trust store), and writing it ahead of
 	// everything else keeps parent directories in front of the files placed
@@ -914,9 +929,15 @@ func writeLayer(recorder tree.Recorder, addFiles addFiles, importTars importTars
 		}
 	}
 
-	for _, tarFile := range importTars {
-		if err := recorder.ImportTar(tarFile); err != nil {
-			return fmt.Errorf("importing tar file: %w", err)
+	for _, input := range imports {
+		var err error
+		if input.format == api.ZipFormat {
+			err = recorder.ImportZip(input.path)
+		} else {
+			err = recorder.ImportTar(input.path)
+		}
+		if err != nil {
+			return fmt.Errorf("importing %s file %q: %w", input.format, input.path, err)
 		}
 	}
 
@@ -1011,23 +1032,13 @@ func writeMetadata(history string, containerFormat api.ContainerFormat, compress
 		}
 	}
 
-	// Merge user annotations with layer annotations from the appender state
-	mergedAnnotations := metadata.MergeAnnotations(annotations, compressorState.LayerAnnotations)
-
-	// Replace sentinel annotation values with computed diff ID
 	diffID := fmt.Sprintf("sha256:%x", compressorState.ContentHash)
-	for _, key := range annotationKeysWithDerivableDiffID {
-		if v, ok := mergedAnnotations[key]; ok && v == "DERIVE_FROM_DIFF_ID" {
-			mergedAnnotations[key] = diffID
-		}
-	}
-
 	return metadata.WriteLayerMetadata(
-		fmt.Sprintf("sha256:%x", compressorState.ContentHash),
+		diffID,
 		mediaType,
 		fmt.Sprintf("sha256:%x", compressorState.OuterHash),
 		compressorState.CompressedSize,
-		mergedAnnotations,
+		layerAnnotations(annotations, compressorState.LayerAnnotations, diffID),
 		layerHistory,
 		outputFile,
 	)
@@ -1096,8 +1107,11 @@ func readAnnotationsFile(path string) (map[string]string, error) {
 	return kvfile.Flatten(pairs), nil
 }
 
-// any annotation keys in this list can be set to the magic sentinel
-// "DERIVE_FROM_DIFF_ID" to inject the diff_id as a layer annotation.
-var annotationKeysWithDerivableDiffID = []string{
-	"io.deis.oras.content.digest",
+func layerAnnotations(user, generated map[string]string, diffID string) map[string]string {
+	merged := metadata.MergeAnnotations(user, generated)
+	const key = "io.deis.oras.content.digest"
+	if merged[key] == "DERIVE_FROM_DIFF_ID" {
+		merged[key] = diffID
+	}
+	return merged
 }
