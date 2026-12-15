@@ -253,8 +253,9 @@ func (o *Options) WithJobs(jobs int) *Options {
 //
 // Whatever transport a caller brings is wrapped with [WrapMountOrigin], so a blob
 // mount never carries go-cr's origin parameter, and with [WrapRedirectRefresh],
-// so a redirect target that rejects us asks the registry for a fresh redirect.
-// This is the one place every registry transport of the img tool enters go-cr,
+// so a redirect target that rejects us asks the registry for a fresh redirect;
+// and the blobs a registry has are reported to the observer of the request's
+// context (see [WithBlobObserver]). This is the one place every registry transport of the img tool enters go-cr,
 // and it is above any gateway routing the caller's transport does -- which is
 // where both wrappers belong: the mount-origin workaround for as long as it has
 // to exist at all (it works around a go-cr bug; see [WrapMountOrigin]), the
@@ -265,9 +266,11 @@ func (o *Options) WithTransport(rt http.RoundTripper) *Options {
 }
 
 // wrapEntry wraps a transport the way it has to be wrapped where it enters
-// go-cr: see [Options.WithTransport].
+// go-cr: see [Options.WithTransport]. Outermost, the blobs a registry has are
+// reported to the BlobObserver of the request's context, if any (see
+// [WithBlobObserver]), as go-cr addressed them.
 func wrapEntry(rt http.RoundTripper) http.RoundTripper {
-	return WrapMountOrigin(WrapRedirectRefresh(rt))
+	return wrapBlobObserver(WrapMountOrigin(WrapRedirectRefresh(rt)))
 }
 
 // Remote returns the assembled options to pass to go-cr (remote.Get, NewPusher,

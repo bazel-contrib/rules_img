@@ -117,6 +117,14 @@ func casDeployVFS(t *testing.T, dm api.DeployManifest, source cas.BlobSource) (*
 // read once, for the single upload to its home repository, and the repositories
 // that cross-mount it never open a reader at all.
 func TestDeduplicatedPushReadsEachBlobFromTheCASOnce(t *testing.T) {
+	t.Run("default", testDeduplicatedPushReadsEachBlobOnce)
+	t.Run("interactive", func(t *testing.T) {
+		captureBars(t)
+		testDeduplicatedPushReadsEachBlobOnce(t)
+	})
+}
+
+func testDeduplicatedPushReadsEachBlobOnce(t *testing.T) {
 	reg := newNaiveRegistry()
 	_, dm, images := buildSharedLayerLayouts(t, "reg.example.com", 3, 2)
 	source := newCountingBlobSource(images.blobs)
@@ -154,12 +162,14 @@ func TestDeduplicatedPushReadsEachBlobFromTheCASOnce(t *testing.T) {
 			t.Errorf("shared layer %s uploaded %d times, want exactly 1", digest, got)
 		}
 	}
-	// Nothing was read twice, so the cache had nothing to deduplicate or serve: the
-	// deduplicated push removed those reads instead of caching them.
+	// Count opens at the VFS boundary. A fast fetch can finish before even
+	// its first reader attaches, which the cache records as a hit.
+	if got, want := vfs.Stats().BlobsFromRemoteCache.Load(), uint64(len(images.blobs)); got != want {
+		t.Errorf("opened %d blobs through the cache, want %d (one per manifest, config and layer)", got, want)
+	}
 	stats := cache.Stats()
-	if stats.Deduped != 0 || stats.Hits != 0 {
-		t.Errorf("local blob cache saw %d deduplicated reads and %d hits, want none: the push should not have asked twice",
-			stats.Deduped, stats.Hits)
+	if stats.Deduped != 0 {
+		t.Errorf("local blob cache deduplicated %d reads, want none", stats.Deduped)
 	}
 	if stats.Fetches == 0 {
 		t.Error("local blob cache fetched nothing, so this test did not exercise the CAS path")

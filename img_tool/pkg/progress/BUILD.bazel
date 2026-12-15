@@ -3,15 +3,17 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "progress",
     srcs = [
+        "blobs.go",
+        "format.go",
         "mode.go",
         "progress.go",
+        "render.go",
     ],
     importpath = "github.com/bazel-contrib/rules_img/img_tool/pkg/progress",
     visibility = ["//visibility:public"],
     deps = [
         "@com_github_google_go_containerregistry//pkg/logs",
         "@com_github_google_go_containerregistry//pkg/v1:pkg",
-        "@com_github_jedib0t_go_pretty_v6//progress",
         "@org_golang_x_term//:term",
     ],
 )
@@ -19,7 +21,13 @@ go_library(
 go_test(
     name = "progress_test",
     size = "small",
-    srcs = ["progress_test.go"],
+    srcs = [
+        "progress_test.go",
+        "render_test.go",
+    ],
     embed = [":progress"],
-    deps = ["@com_github_google_go_containerregistry//pkg/logs"],
+    deps = [
+        "@com_github_google_go_containerregistry//pkg/logs",
+        "@com_github_google_go_containerregistry//pkg/v1:pkg",
+    ],
 )
