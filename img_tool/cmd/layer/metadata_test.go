@@ -2,6 +2,8 @@ package layer
 
 import (
 	"archive/tar"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -103,5 +105,56 @@ func TestDefaultUserXattrsSkipSymlinks(t *testing.T) {
 	// The defaults themselves must stay intact for later entries.
 	if _, ok := lm.Defaults.PAXRecords["SCHILY.xattr.user.team"]; !ok {
 		t.Error("stripping user xattrs modified the shared defaults")
+	}
+}
+
+func TestMappedMetadata(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "metadata")
+	write := func(data string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const entry = "etc/a\x00" + `{"mode":"0644","uid":42}` + "\n"
+	write(entry)
+	lm, err := parseLayerMetadata("", map[string]string{"././etc/a": `{"mode":"0600"}`}, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hdr tar.Header
+	if err := lm.ApplyToHeader(&hdr, "etc/a"); err != nil {
+		t.Fatal(err)
+	}
+	if hdr.Mode != 0600 || hdr.Uid != 42 {
+		t.Fatalf("got mode %o, uid %d", hdr.Mode, hdr.Uid)
+	}
+	if err := lm.VerifyAllFileMetadataUsed(); err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []string{entry + "./" + entry, "missing separator", "file\x00bad json"} {
+		write(invalid)
+		if _, err := parseLayerMetadata("", nil, path); err == nil {
+			t.Errorf("accepted invalid mapped metadata %q", invalid)
+		}
+	}
+}
+
+func TestMappedPathWithoutAttributes(t *testing.T) {
+	filename := filepath.Join(t.TempDir(), "metadata")
+	if err := os.WriteFile(filename, []byte("foo/x\x00{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lm, err := parseLayerMetadata("", map[string]string{"foo/y": `{"uid":42}`}, filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"foo/x", "./foo/x", "/./foo/x", "foo/./x"} {
+		if dest, mapped := lm.mappedPath(name); !mapped || dest != "foo/x" {
+			t.Errorf("mappedPath(%q) = (%q, %t), want (foo/x, true)", name, dest, mapped)
+		}
+	}
+	if _, mapped := lm.mappedPath("foo/y"); mapped {
+		t.Error("explicit file metadata alone must not reserve a destination")
 	}
 }

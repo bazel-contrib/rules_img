@@ -6,25 +6,65 @@ packages.
 """
 
 load("@rules_img_private//release_platforms:defs.bzl", "PLATFORM_NAMES", "release_platforms_transition")
-load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes")
-load("@rules_pkg//pkg:providers.bzl", "PackageFilesInfo")
+load("@rules_pkg_providers//:providers.bzl", "PackageFilesInfo")
+load("//img:layer.bzl", "file_metadata", "image_layer")
+load("//img/private/common:transitions.bzl", "release_archive_transition")
 load("//img/private/config:defs.bzl", "ModuleVersionInfo")
 
-DEFAULT_ATTRIBUTES = pkg_attributes(mode = "0644")
-EXECUTABLE_ATTRIBUTES = pkg_attributes(mode = "0755")
+def _archive_output_impl(ctx):
+    # Preserve the release filenames (in particular .tar.gz instead of .tgz)
+    # used by versioned_filename_info, the offline BCR and the release scripts.
+    ctx.actions.symlink(output = ctx.outputs.out, target_file = ctx.file.layer)
+    return [DefaultInfo(files = depset([ctx.outputs.out]))]
+
+_archive_output = rule(
+    implementation = _archive_output_impl,
+    attrs = {
+        "layer": attr.label(allow_single_file = True, cfg = release_archive_transition),
+        "out": attr.output(mandatory = True),
+    },
+)
+
+def release_tar(name, out, root_srcs = [], srcs = {}, mode = "0755"):
+    """Build a release archive from mappings or explicitly placed files.
+
+    Args:
+        name: Release target name.
+        out: Published filename ending in .tar.gz or .tar.
+        root_srcs: Package mappings installed at the archive root.
+        srcs: Explicit image_layer source paths.
+        mode: File permissions in the archive.
+    """
+    image_layer(
+        name = name + "_layer",
+        srcs = srcs,
+        root_srcs = root_srcs,
+        format = "tar",
+        compress = "gzip" if out.endswith(".tar.gz") else "none",
+        create_parent_directories = "enabled",
+        # Match pkg_tar's portable timestamp and release mode.
+        default_metadata = file_metadata(mode = mode, mtime = "2000-01-01T00:00:00Z"),
+        estargz = "disabled",
+        soci = "disabled",
+        zstd_chunked = "disabled",
+        tags = ["manual"],
+        visibility = ["//visibility:private"],
+    )
+    _archive_output(
+        name = name,
+        layer = ":" + name + "_layer",
+        out = out,
+        tags = ["manual"],
+    )
+
+def _release_mapping(dest_src_map):
+    # pkg_tar visited files in lexical order, synthesizing each parent
+    # immediately before its first child. image_layer respects mapping order.
+    return PackageFilesInfo(attributes = {}, dest_src_map = dict(sorted(dest_src_map.items())))
 
 OverrideSourceFilesInfo = provider(
-    doc = """Provider representing overrides for a rules_pkg PackageFilesInfo""",
+    doc = """Files to substitute when packaging module sources.""",
     fields = {
-        "attributes": """Attribute information, represented as a `dict`.
-
-Keys are strings representing attribute identifiers, values are
-arbitrary data structures that represent the associated data.  These are
-most often strings, but are not explicitly defined.
-
-For known attributes and data type expectations, see the Common
-Attributes documentation in the `rules_pkg` reference.
-        """,
         "dest_src_map": """Map of file destinations to sources.
 
 Sources are represented by bazel `File` structures.""",
@@ -68,7 +108,6 @@ def _release_files(ctx):
     lockfile_args = ctx.actions.args()
     lockfile_args.add("--tag", tag)
     dest_src_map = {}
-    attributes = {}
     distdir_contents = {}
     for platform in PLATFORM_NAMES:
         src = ctx.split_attr.executable[platform]
@@ -82,7 +121,6 @@ def _release_files(ctx):
         filename_basename = "%s_%s%s" % (basename, platform, dot_extension)
         filename = filename_basename
         dest_src_map[filename] = executable
-        attributes[filename] = EXECUTABLE_ATTRIBUTES
         distdir_contents[filename_basename] = executable
         output_group_info["%s_files" % platform] = depset([executable])
         lockfile_args.add("--tool", "%s=%s" % (platform, executable.path))
@@ -108,20 +146,17 @@ def _release_files(ctx):
     output_group_info["lockfile"] = depset([lockfile])
 
     # Build the override map for source files
-    override_attributes = {ctx.attr.lockfile_name: DEFAULT_ATTRIBUTES}
     override_dest_src_map = {ctx.attr.lockfile_name: lockfile}
 
     # Add MODULE.bazel override if provided
     if ctx.file.module_bazel:
-        override_attributes["MODULE.bazel"] = DEFAULT_ATTRIBUTES
         override_dest_src_map["MODULE.bazel"] = ctx.file.module_bazel
 
     return [
         DefaultInfo(files = depset(dest_src_map.values())),
         OutputGroupInfo(**output_group_info),
-        PackageFilesInfo(attributes = attributes, dest_src_map = dest_src_map),
+        _release_mapping(dest_src_map),
         OverrideSourceFilesInfo(
-            attributes = override_attributes,
             dest_src_map = override_dest_src_map,
         ),
         OfflineBuildDistdirInfo(
@@ -215,18 +250,13 @@ offline_bundle = rule(
 )
 
 def _source_bundle_impl(ctx):
-    attributes = {}
     dest_src_map = {}
     for file in ctx.files.srcs:
         if not file.is_source:
             fail("Bundling non-source file %s" % file.path)
         dest_src_map[file.path] = file
-        attributes[file.path] = DEFAULT_ATTRIBUTES
-        if file.extension in ["exe", "sh"] or file.path in ["cmd/img/img"]:
-            attributes[file.path] = EXECUTABLE_ATTRIBUTES
     for override in ctx.attr.overrides:
         override = override[OverrideSourceFilesInfo]
-        attributes.update(override.attributes)
         dest_src_map.update(override.dest_src_map)
 
     # Override MODULE.bazel if provided (e.g. a release-cleaned version). Keyed
@@ -234,7 +264,6 @@ def _source_bundle_impl(ctx):
     if ctx.file.module_bazel:
         module_key = (ctx.attr.strip_prefix or "") + "MODULE.bazel"
         dest_src_map[module_key] = ctx.file.module_bazel
-        attributes[module_key] = DEFAULT_ATTRIBUTES
 
     # Strip a leading path prefix from every destination (both source files and
     # override entries) so a module living in a subdirectory (e.g. a signer
@@ -243,14 +272,7 @@ def _source_bundle_impl(ctx):
     # lockfile_name) to the pre-strip path so the override lands correctly.
     strip_prefix = ctx.attr.strip_prefix
     if strip_prefix:
-        stripped_dest_src = {}
-        stripped_attributes = {}
-        for dest, f in dest_src_map.items():
-            stripped = dest.removeprefix(strip_prefix)
-            stripped_dest_src[stripped] = f
-            stripped_attributes[stripped] = attributes[dest]
-        dest_src_map = stripped_dest_src
-        attributes = stripped_attributes
+        dest_src_map = {dest.removeprefix(strip_prefix): f for dest, f in dest_src_map.items()}
 
     # The srcs come from globs that must tolerate an empty match, so a pattern
     # that stops matching would silently drop files from the archive.
@@ -263,7 +285,7 @@ def _source_bundle_impl(ctx):
 
     return [
         DefaultInfo(files = depset(dest_src_map.values())),
-        PackageFilesInfo(attributes = attributes, dest_src_map = dest_src_map),
+        _release_mapping(dest_src_map),
     ]
 
 source_bundle = rule(
@@ -334,7 +356,7 @@ def _versioned_filename_info_impl(ctx):
     return [
         DefaultInfo(files = depset(dest_src_map.values())),
         OutputGroupInfo(**output_group_info),
-        PackageFilesInfo(attributes = {dest: ctx.attr.attributes}, dest_src_map = dest_src_map),
+        _release_mapping(dest_src_map),
         BCRModuleVersionInfo(
             module_name = ctx.attr.module_name,
             version = ctx.attr.version[ModuleVersionInfo].version,
@@ -352,7 +374,6 @@ versioned_filename_info = rule(
         "destdir": attr.string(),
         "extension": attr.string(),
         "path_template": attr.string(default = "{destdir}{slash}{stem}-v{version}{dot}{extension}"),
-        "attributes": attr.string(),
         "generate_release_notes": attr.bool(default = False),
         "version": attr.label(
             default = "@rules_img_version",

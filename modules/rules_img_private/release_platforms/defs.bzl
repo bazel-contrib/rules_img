@@ -1,12 +1,8 @@
 """Release platform definitions and the split transition over them.
 
-This lives in `rules_img_private` rather than in `@rules_img` so that it can be
-loaded without the root module's dev-only dependencies. `@rules_img`'s own
-`//img/private/release:defs.bzl` loads `@rules_pkg`, and the transition below
-needs `@rules_go`; both are `dev_dependency` edges of `@rules_img`, so neither
-is visible when `@rules_img` is consumed as a dependency rather than as the root
-module. Depending on this module instead lets any module build a target once per
-release platform.
+The transition needs rules_go, a dev dependency of rules_img. Keeping it
+in this module lets other modules build a target once per release platform
+when rules_img is not the root module.
 """
 
 GOOS_LINUX = "linux"

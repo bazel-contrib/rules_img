@@ -117,7 +117,7 @@ ARCHIVE="rules_img-$TAG.tar.gz"
 
 # Build the distribution tarball
 echo "Building distribution tarball..." 1>&2
-bazel build //img/private/release:dist_tar 1>&2
+bazel build //img/private/release:dist_tar //img/private/release:docs_tar 1>&2
 
 # Get the output file location using bazel cquery
 TARBALL=$(bazel cquery --output=files //img/private/release:dist_tar)
@@ -131,12 +131,7 @@ tar -xvf "$TARBALL" -C dist 1>&2
 
 echo "Packaging Starlark docs..." 1>&2
 # Add generated API docs to the release, see https://github.com/bazelbuild/bazel-central-registry/issues/5593
-docs="$(mktemp -d)"; targets="$(mktemp)"
-bazel --output_base="$docs" query --output=label --output_file="$targets" 'kind("starlark_doc_extract rule", //...)'
-bazel --output_base="$docs" build --target_pattern_file="$targets" --remote_download_regex='.*doc_extract\.binaryproto'
-tar --create --auto-compress \
-    --directory "$(bazel --output_base="$docs" info bazel-bin)" \
-    --file "dist/${ARCHIVE%.tar.gz}.docs.tar.gz" .
+cp "$(bazel cquery --output=files //img/private/release:docs_tar)" "dist/${ARCHIVE%.tar.gz}.docs.tar.gz"
 
 echo "Release preparation completed. Distribution files are in the 'dist' directory." 1>&2
 

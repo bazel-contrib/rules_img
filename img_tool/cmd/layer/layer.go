@@ -81,7 +81,7 @@ func LayerProcess(ctx context.Context, args []string) {
 	var mediaTypeFlag string
 	var metadataOutputFlag string
 	var contentManifestOutputFlag string
-	var defaultMetadataFlag string
+	var defaultMetadataFlag, mappedMetadataFlag string
 	var compressorJobsFlag string
 	var compressionLevelFlag int
 	var zstdWindowLogFlag int
@@ -173,6 +173,7 @@ A line starting with a null byte is a directive of null-separated key=value pair
 	flagSet.StringVar(&metadataOutputFlag, "metadata", "", `Write the metadata to the specified file. The metadata is a JSON file containing info needed to use the layer as part of an OCI image.`)
 	flagSet.StringVar(&contentManifestOutputFlag, "content-manifest", "", `Write a manifest of the contents of the layer to the specified file. The manifest uses a custom binary format listing all blobs, nodes, and trees in the layer after deduplication.`)
 	flagSet.StringVar(&defaultMetadataFlag, "default-metadata", "", `JSON-encoded default metadata to apply to all files in the layer. Can include fields like mode, uid, gid, uname, gname, mtime, pax_records, and pax_records_base64.`)
+	flagSet.StringVar(&mappedMetadataFlag, "mapped-metadata", "", "Parameter file of NUL-separated path and JSON pairs, one per line. Overrides layer defaults before --file-metadata.")
 	flagSet.Var(&fileMetadataFlags, "file-metadata", `Per-file metadata override in the format path=json. Can be specified multiple times. Overrides any defaults from --default-metadata.`)
 	flagSet.BoolVar(&createParentDirectoriesFlag, "create-parent-directories", false, `Create parent directory entries in the archive for all files. Default is false.`)
 	flagSet.BoolVar(&tarEndOfArchiveFlag, "tar-end-of-archive", false, `Terminate tar layers with the two zero-filled blocks POSIX requires at the end of a tar archive. Default is false. Has no effect on estargz layers, which write their own archive end, nor on EROFS, ext4, FAT32 and cpio layers.`)
@@ -428,7 +429,7 @@ A line starting with a null byte is a directive of null-separated key=value pair
 	}
 
 	// Parse layer metadata
-	layerMetadata, err := ParseLayerMetadata(defaultMetadataFlag, fileMetadataFlags)
+	layerMetadata, err := parseLayerMetadata(defaultMetadataFlag, fileMetadataFlags, mappedMetadataFlag)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error parsing metadata: %v\n", err)
 		os.Exit(1)
@@ -512,14 +513,24 @@ A line starting with a null byte is a directive of null-separated key=value pair
 		pathsInImageCount[op.PathInImage]++
 	}
 
+	// Package mappings claim exact destinations. Leave collisions at those
+	// paths for the same check that catches conflicts with expanded trees.
+	needsBasename := func(name string) bool {
+		if pathsInImageCount[name] <= 1 {
+			return false
+		}
+		_, mapped := layerMetadata.mappedPath(name)
+		return !mapped
+	}
+
 	// now, we fixup the operations
 	for i, op := range addFiles {
-		if pathsInImageCount[op.PathInImage] > 1 {
+		if needsBasename(op.PathInImage) {
 			addFiles[i].PathInImage = fmt.Sprintf("%s/%s", op.PathInImage, filepath.Base(op.File))
 		}
 	}
 	for i, op := range executableFlags {
-		if pathsInImageCount[op.PathInImage] > 1 {
+		if needsBasename(op.PathInImage) {
 			executableFlags[i].PathInImage = fmt.Sprintf("%s/%s", op.PathInImage, filepath.Base(op.Executable))
 		}
 		// try to match the runfiles parameter file to the executable

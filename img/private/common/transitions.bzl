@@ -124,6 +124,34 @@ compact_image_transition = transition(
     outputs = _compact_image_all_settings,
 )
 
+# A release archive needs a real tar even in a compact build. As for image_dd,
+# restore these settings on inputs so the binaries are built in precisely the
+# configuration used by the offline distdir and prebuilt lockfile.
+_release_settings = {
+    _compact_layers_setting: "disabled",
+    # Favor small release archives and reproducible gzip output across hosts.
+    str(Label("//img/settings:compression_jobs")): "1",
+    str(Label("//img/settings:compression_level")): "9",
+    str(Label("//img/settings:tar_end_of_archive")): "enabled",
+}
+
+def _release_archive_transition_impl(settings, _attr):
+    result = dict(_release_settings)
+    original = json.decode(settings[_original_layer_settings_setting] or "{}")
+    for key, value in result.items():
+        if settings[key] != value:
+            original.setdefault(key, settings[key])
+    result[_original_layer_settings_setting] = json.encode(original) if original else ""
+    return result
+
+release_archive_transition = transition(
+    implementation = _release_archive_transition_impl,
+    inputs = _release_settings.keys() + [_original_layer_settings_setting],
+    outputs = _release_settings.keys() + [_original_layer_settings_setting],
+)
+
+_reset_settings = _compact_image_all_settings + [k for k in _release_settings if k not in _compact_image_all_settings]
+
 def _reset_compact_image_transition_impl(settings, _attr):
     origin = settings[_original_layer_settings_setting]
     if not origin:
@@ -135,11 +163,11 @@ def _reset_compact_image_transition_impl(settings, _attr):
 
 # For the attributes of the rules in an image that are not part of the image: the
 # files and binaries that go into a layer. They are built as they are without the
-# image, with the settings that image_dd(compact = ...) recorded.
+# image, with the settings recorded before the image or archive transition.
 reset_compact_image_transition = transition(
     implementation = _reset_compact_image_transition_impl,
-    inputs = _compact_image_all_settings,
-    outputs = _compact_image_all_settings,
+    inputs = _reset_settings,
+    outputs = _reset_settings,
 )
 
 def _archive_input_transition_impl(settings, attr):
@@ -151,6 +179,6 @@ def _archive_input_transition_impl(settings, attr):
 
 archive_input_transition = transition(
     implementation = _archive_input_transition_impl,
-    inputs = _compact_image_all_settings,
-    outputs = _compact_image_all_settings,
+    inputs = _reset_settings,
+    outputs = _reset_settings,
 )

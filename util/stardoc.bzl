@@ -49,6 +49,14 @@ def update_docs(name = "update", **kwargs):
         **kwargs: Other common named parameters such as `tags` or `visibility`
     """
 
+    # Package only the extracted API protos, independently of what else has
+    # been built in bazel-bin.
+    native.filegroup(
+        name = "doc_extracts",
+        srcs = sorted([r["name"] for r in native.existing_rules().values() if r["kind"] == "starlark_doc_extract"]),
+        visibility = ["//img/private/release:__pkg__"],
+    )
+
     update_files = {}
     for r in native.existing_rules().values():
         if r["generator_function"] == "stardoc_with_diff_test" and r["generator_name"] == r["name"]:
