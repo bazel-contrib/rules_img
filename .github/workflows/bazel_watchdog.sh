@@ -103,69 +103,96 @@ copy_server_logs() {
   return 0
 }
 
+# Prints the pids of the GitHub Actions runner processes.
+runner_pids() {
+  pgrep -f 'Runner\.(Worker|Listener)' 2>/dev/null
+}
+
 # Captures process, memory and Bazel state into a new subdirectory of
-# $diag_dir and prints the interesting parts to the step log.
-#   dump <label> <reason> [pid...]
-# The pids are sampled in addition to all Bazel client processes.
-dump() {
+# $diag_dir and prints that directory. It writes nothing to stdout or stderr
+# itself: if the step's output pipe is not being drained, printing would block
+# the watchdog just like the client.
+#   capture <label> <reason> [pid...]
+# The pids are sampled in addition to all Bazel clients and the runner.
+capture() {
   local label="$1" reason="$2"
   shift 2
   local d
   d="${diag_dir}/$(date -u +%Y%m%dT%H%M%SZ)-${label}"
   mkdir -p "${d}"
-
-  echo "::group::bazel-watchdog: ${label}: ${reason}"
   {
-    date -u
-    echo "reason: ${reason}"
-    uptime
-    sysctl vm.swapusage kern.memorystatus_level 2>/dev/null
-  } | tee "${d}/summary.txt"
-
-  ps -axww -o pid,ppid,pgid,stat,lstart,time,rss,vsz,wchan,command >"${d}/ps.txt" 2>&1
-  echo "--- bazel processes (STAT: R running, S sleeping, U uninterruptible wait, T stopped)"
-  head -1 "${d}/ps.txt"
-  grep -E 'bazel|java|A-server' "${d}/ps.txt" | grep -v -e grep -e bazel_watchdog
-  vm_stat >"${d}/vm_stat.txt" 2>&1
-  df -h >"${d}/df.txt" 2>&1
-  echo "--- free disk"
-  df -h / "${HOME}" 2>/dev/null
-
-  local pids pid
-  pids="$(
     {
-      for pid in "$@"; do echo "${pid}"; done
-      bazel_clients
-    } | sort -un
-  )"
-  for pid in ${pids}; do
-    kill -0 "${pid}" 2>/dev/null || continue
-    lsof -p "${pid}" >"${d}/lsof-${pid}.txt" 2>&1
-    sample "${pid}" 3 -mayDie -file "${d}/sample-${pid}.txt" >/dev/null 2>&1
-    echo "--- open fds of ${pid} ($(ps -o comm= -p "${pid}" 2>/dev/null))"
-    grep -E ' (0|1|2)[urw] ' "${d}/lsof-${pid}.txt"
+      date -u
+      echo "reason: ${reason}"
+      uptime
+      sysctl vm.swapusage kern.memorystatus_level
+    } >"${d}/summary.txt"
+    ps -axww -o pid,ppid,pgid,stat,lstart,time,rss,vsz,wchan,command >"${d}/ps.txt"
+    vm_stat >"${d}/vm_stat.txt"
+    df -h >"${d}/df.txt"
+    # Every pipe endpoint on the machine, to find out who holds the other end
+    # of the client's stdout and stderr and how full those pipes are.
+    lsof -nP 2>/dev/null | awk 'NR == 1 || $5 == "PIPE"' >"${d}/pipes.txt"
+    netstat -an -p tcp >"${d}/netstat.txt"
+
+    local pids pid
+    pids="$(
+      {
+        for pid in "$@"; do echo "${pid}"; done
+        bazel_clients
+        runner_pids
+      } | sort -un
+    )"
+    for pid in ${pids}; do
+      kill -0 "${pid}" 2>/dev/null || continue
+      lsof -nP -p "${pid}" >"${d}/lsof-${pid}.txt"
+      sample "${pid}" 3 -mayDie -file "${d}/sample-${pid}.txt" >/dev/null
+    done
+
+    local ob i=0 server_pid
+    for ob in $(server_output_bases); do
+      remember_output_base "${ob}"
+      i=$((i + 1))
+      # Ask the JVM for a thread dump; it goes to server/jvm.out.
+      server_pid="$(cat "${ob}/server/server.pid.txt" 2>/dev/null)"
+      if [[ -n "${server_pid}" ]] && kill -0 "${server_pid}" 2>/dev/null; then
+        kill -QUIT "${server_pid}"
+        sleep 2
+      fi
+      copy_server_logs "${ob}" "${d}/server-${i}"
+    done
+
+    log show --last 30m --style compact \
+      --predicate 'process == "kernel" AND (eventMessage CONTAINS[c] "memorystatus" OR eventMessage CONTAINS[c] "jetsam" OR eventMessage CONTAINS[c] "swap")' \
+      >"${d}/kernel-memory.log"
+  } </dev/null >>"${d}/capture-errors.txt" 2>&1
+  echo "${d}"
+}
+
+# Prints the interesting parts of a capture directory to the step log.
+report() {
+  local d="$1" f pid
+  echo "::group::bazel-watchdog: $(basename "${d}")"
+  cat "${d}/summary.txt"
+  echo "--- bazel and runner processes (STAT: R running, S sleeping, U uninterruptible wait, T stopped)"
+  head -1 "${d}/ps.txt"
+  grep -E 'bazel|java|A-server|Runner\.' "${d}/ps.txt" | grep -v -e grep -e bazel_watchdog
+  echo "--- free disk"
+  cat "${d}/df.txt"
+  for f in "${d}"/lsof-*.txt; do
+    [[ -e "${f}" ]] || continue
+    pid="${f##*/lsof-}"
+    pid="${pid%.txt}"
+    echo "--- stdio of ${pid}"
+    awk '$4 ~ /^[012][urw]$/' "${f}"
     echo "--- call graph of ${pid}"
-    sed -n '/^Call graph:/,/^Total number in stack/p' "${d}/sample-${pid}.txt" | head -120
+    sed -n '/^Call graph:/,/^Total number in stack/p' "${d}/sample-${pid}.txt" 2>/dev/null | head -120
   done
-
-  local ob i=0 server_pid
-  for ob in $(server_output_bases); do
-    remember_output_base "${ob}"
-    i=$((i + 1))
-    # Ask the JVM for a thread dump; it goes to server/jvm.out.
-    server_pid="$(cat "${ob}/server/server.pid.txt" 2>/dev/null)"
-    if [[ -n "${server_pid}" ]] && kill -0 "${server_pid}" 2>/dev/null; then
-      kill -QUIT "${server_pid}" 2>/dev/null
-      sleep 2
-    fi
-    copy_server_logs "${ob}" "${d}/server-${i}"
-    echo "--- java.log tail (${ob})"
-    tail -n 60 "${d}/server-${i}/java.log" 2>/dev/null
+  for f in "${d}"/server-*/java.log; do
+    [[ -e "${f}" ]] || continue
+    echo "--- java.log tail (${f})"
+    tail -n 60 "${f}"
   done
-
-  log show --last 30m --style compact \
-    --predicate 'process == "kernel" AND (eventMessage CONTAINS[c] "memorystatus" OR eventMessage CONTAINS[c] "jetsam" OR eventMessage CONTAINS[c] "swap")' \
-    >"${d}/kernel-memory.log" 2>&1
   echo "--- kernel memory events (last 30m)"
   tail -n 20 "${d}/kernel-memory.log"
   echo "full diagnostics: ${d}"
@@ -216,10 +243,14 @@ cmd_run() {
       continue
     fi
     if [[ $((now - stuck_since)) -ge "${grace}" ]]; then
-      echo "::error::The Bazel client stopped reading server output (${recvq} bytes unread for $((now - stuck_since))s); killing it (see https://github.com/bazel-contrib/rules_img/issues/935)"
-      dump wedged "client has not read server output for $((now - stuck_since))s (${recvq} bytes queued)" \
-        "${cmd_pid}" $(descendants "${cmd_pid}")
+      # Capture and kill before printing anything: a wedged client may be
+      # blocked on the step's output pipe, and so would we be.
+      local wedge_dir wedge_msg
+      wedge_msg="client has not read server output for $((now - stuck_since))s (${recvq} bytes queued)"
+      wedge_dir="$(capture wedged "${wedge_msg}" "${cmd_pid}" $(descendants "${cmd_pid}") $$)"
       kill -KILL $(descendants "${cmd_pid}") "${cmd_pid}" 2>/dev/null
+      echo "::error::The Bazel client stopped reading server output (${recvq} bytes unread for $((now - stuck_since))s); killed it (see https://github.com/bazel-contrib/rules_img/issues/935)"
+      report "${wedge_dir}"
       killed=1
       break
     fi
@@ -242,7 +273,7 @@ cmd_collect() {
   local clients
   clients="$(bazel_clients | tr '\n' ' ')"
   if [[ -n "${clients// /}" ]]; then
-    dump collect "Bazel processes still alive after the step: ${clients}"
+    report "$(capture collect "Bazel processes still alive after the step: ${clients}")"
   fi
   # Collect the logs of every output base, including servers that already
   # exited (for example after their idle timeout).
