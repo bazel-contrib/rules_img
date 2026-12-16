@@ -92,13 +92,13 @@ jobs:
       timeout-minutes: 75
       # On macOS, bazel_watchdog.sh detects and kills a wedged Bazel client
       # (https://github.com/bazel-contrib/rules_img/issues/935).
-      # macos_hang_repro builds against a fresh remote cache namespace per run
-      # attempt, shared by its jobs, so they do real local work and download
-      # each other's outputs, like the runs that hung.
+      # macos_hang_repro builds against a fresh remote cache namespace per job,
+      # so every one of them builds cold (real local work, like the runs that
+      # hung) no matter when it gets a runner.
       # Its `mode: batch` jobs run Bazel without a client/server split (no
       # localhost gRPC connection), to test whether that connection is what
       # breaks.
-      run: ${{ runner.os == 'macOS' && '"${GITHUB_WORKSPACE}/.github/workflows/bazel_watchdog.sh" run --' || '' }} bazelisk ${{ matrix.mode == 'batch' && '--batch' || '' }} test //... @rules_img_tool//... @rules_img_internal_tools//... ${{ github.job == 'macos_hang_repro' && format('--remote_instance_name=repro-{0}-{1}', github.run_id, github.run_attempt) || '' }}
+      run: ${{ runner.os == 'macOS' && '"${GITHUB_WORKSPACE}/.github/workflows/bazel_watchdog.sh" run --' || '' }} bazelisk ${{ matrix.mode == 'batch' && '--batch' || '' }} test //... @rules_img_tool//... @rules_img_internal_tools//... ${{ github.job == 'macos_hang_repro' && format('--remote_instance_name=repro-{0}-{1}-{2}-{3}', github.run_id, github.run_attempt, matrix.mode, matrix.repeat) || '' }}
     - name: Collect Bazel diagnostics
       # https://github.com/bazel-contrib/rules_img/issues/935: also runs after a
       # step timeout or cancellation, while a wedged client is still alive.
