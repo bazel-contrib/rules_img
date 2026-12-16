@@ -6,11 +6,12 @@
 # never exits, so the step hangs until the job timeout.
 #
 #   bazel_watchdog.sh run -- <command...>
-#       Runs the command. On macOS a watchdog polls the receive queue of the
-#       Bazel client's socket to its server. A client drains it within
-#       milliseconds; when bytes stay queued for a grace period, the client has
-#       stopped relaying output -- the #935 signature -- and the watchdog dumps
-#       diagnostics (client stacks via `sample`, fds,
+#       Runs the command. On macOS a watchdog polls both ends of the Bazel
+#       client's TCP connection to its server (recording them in conn.log).
+#       A healthy client drains its receive queue within milliseconds and both
+#       ends stay ESTABLISHED; when bytes stay queued, or the server's end goes
+#       away while the client's is still ESTABLISHED, for a grace period -- the
+#       #935 signature -- the watchdog captures diagnostics (client stacks via `sample`, fds,
 #       process states, JVM thread dump, logs) and kills the command, so the
 #       job fails promptly instead of hanging until the job timeout. The
 #       command keeps the step's stdout, stderr and process group, so the
@@ -35,6 +36,8 @@ set -u
 diag_dir="${BAZEL_WATCHDOG_DIR:-${RUNNER_TEMP:-/tmp}/bazel-watchdog}"
 grace="${BAZEL_WATCHDOG_GRACE:-60}"
 poll="${BAZEL_WATCHDOG_POLL:-5}"
+# How far back capture() reads the unified log.
+log_window="30m"
 
 log() {
   echo "[bazel-watchdog $(date -u +%H:%M:%S)] $*"
@@ -75,15 +78,37 @@ bazel_clients() {
   done
 }
 
-# Prints the largest receive queue (bytes the client hasn't read yet) of any
-# client connection to the server of an output base, or nothing.
-client_recv_queue() {
+# Prints the server's command port for an output base, or nothing.
+server_port() {
+  sed -E 's/.*:([0-9]+)$/\1/' "$1/server/command_port" 2>/dev/null
+}
+
+# Prints the netstat lines of both ends of every connection to the server of
+# an output base (not the listening socket).
+connection_lines() {
   local port
-  port="$(sed -E 's/.*:([0-9]+)$/\1/' "$1/server/command_port" 2>/dev/null)"
+  port="$(server_port "$1")"
   [[ -n "${port}" ]] || return 0
   netstat -an -p tcp 2>/dev/null |
-    awk -v suffix=".${port}" '$6 == "ESTABLISHED" && substr($5, length($5) - length(suffix) + 1) == suffix { print $2 }' |
-    sort -n | tail -1
+    awk -v s=".${port}" '
+      function ends(x, suf) { return substr(x, length(x) - length(suf) + 1) == suf }
+      $1 ~ /^tcp/ && $6 != "LISTEN" && (ends($4, s) || ends($5, s))'
+}
+
+# For every client connection to the server of an output base, prints
+#   <client Recv-Q> <state of the server's end, or MISSING>
+connection_status() {
+  local port
+  port="$(server_port "$1")"
+  [[ -n "${port}" ]] || return 0
+  netstat -an -p tcp 2>/dev/null |
+    awk -v s=".${port}" '
+      function ends(x, suf) { return substr(x, length(x) - length(suf) + 1) == suf }
+      $1 ~ /^tcp/ && ends($5, s) && $6 == "ESTABLISHED" { client[$4] = $2 }
+      $1 ~ /^tcp/ && ends($4, s) && $6 != "LISTEN" { server[$5] = $6 }
+      END {
+        for (c in client) print client[c], ((c in server) ? server[c] : "MISSING")
+      }'
 }
 
 remember_output_base() {
@@ -134,6 +159,14 @@ capture() {
     # of the client's stdout and stderr and how full those pipes are.
     lsof -nP 2>/dev/null | awk 'NR == 1 || $5 == "PIPE"' >"${d}/pipes.txt"
     netstat -an -p tcp >"${d}/netstat.txt"
+    systemextensionsctl list >"${d}/system-extensions.txt"
+    {
+      sudo -n pfctl -s info
+      echo "--- rules"
+      sudo -n pfctl -s rules
+      echo "--- loopback states"
+      sudo -n pfctl -s states | grep -E '::1|127\.0\.0\.1' | head -200
+    } >"${d}/pf.txt"
 
     local pids pid
     pids="$(
@@ -156,15 +189,23 @@ capture() {
       # Ask the JVM for a thread dump; it goes to server/jvm.out.
       server_pid="$(cat "${ob}/server/server.pid.txt" 2>/dev/null)"
       if [[ -n "${server_pid}" ]] && kill -0 "${server_pid}" 2>/dev/null; then
+        lsof -nP -p "${server_pid}" >"${d}/lsof-server-${server_pid}.txt"
+        connection_lines "${ob}" >"${d}/connection-${i}.txt"
         kill -QUIT "${server_pid}"
         sleep 2
       fi
       copy_server_logs "${ob}" "${d}/server-${i}"
     done
 
-    log show --last 30m --style compact \
+    log show --last "${log_window}" --style compact \
       --predicate 'process == "kernel" AND (eventMessage CONTAINS[c] "memorystatus" OR eventMessage CONTAINS[c] "jetsam" OR eventMessage CONTAINS[c] "swap")' \
       >"${d}/kernel-memory.log"
+    # Anything that could tear down a localhost TCP flow: network policy
+    # (necp), content filters (cfil), flow tracking, pf, and the runner's
+    # provisioning agents.
+    log show --last "${log_window}" --style compact \
+      --predicate '(process == "kernel" AND (eventMessage CONTAINS[c] "necp" OR eventMessage CONTAINS[c] "cfil" OR eventMessage CONTAINS[c] "flow" OR eventMessage CONTAINS[c] "tcp" OR eventMessage CONTAINS[c] "pf")) OR process CONTAINS[c] "provjobd" OR process CONTAINS[c] "hosted-compute" OR process CONTAINS[c] "anka" OR subsystem == "com.apple.network"' \
+      >"${d}/kernel-network.log"
   } </dev/null >>"${d}/capture-errors.txt" 2>&1
   echo "${d}"
 }
@@ -192,9 +233,21 @@ report() {
     [[ -e "${f}" ]] || continue
     echo "--- java.log tail (${f})"
     tail -n 60 "${f}"
+    echo
   done
-  echo "--- kernel memory events (last 30m)"
+  for f in "${d}"/connection-*.txt; do
+    [[ -e "${f}" ]] || continue
+    echo "--- client/server connection (${f##*/})"
+    cat "${f}"
+  done
+  if [[ -e "${diag_dir}/conn.log" ]]; then
+    echo "--- connection timeline (last 40 polls)"
+    tail -n 120 "${diag_dir}/conn.log"
+  fi
+  echo "--- kernel memory events"
   tail -n 20 "${d}/kernel-memory.log"
+  echo "--- network log lines: $(wc -l <"${d}/kernel-network.log")"
+  tail -n 40 "${d}/kernel-network.log"
   echo "full diagnostics: ${d}"
   echo "::endgroup::"
 }
@@ -220,7 +273,7 @@ cmd_run() {
   trap 'kill -INT "${cmd_pid}" 2>/dev/null' INT
   trap 'kill -TERM "${cmd_pid}" 2>/dev/null' TERM
 
-  local ob recvq stuck_since="" killed=0 now
+  local ob recvq halfopen status_lines stuck_since="" killed=0 now
   while kill -0 "${cmd_pid}" 2>/dev/null; do
     sleep "${poll}" &
     wait $! 2>/dev/null
@@ -228,12 +281,20 @@ cmd_run() {
     if [[ -z "${ob}" ]]; then
       ob="$(server_output_bases "${workspace_real}" | head -1)"
     fi
-    recvq=""
+    status_lines=""
     if [[ -n "${ob}" ]]; then
       remember_output_base "${ob}"
-      recvq="$(client_recv_queue "${ob}")"
+      {
+        echo "$(date -u +%H:%M:%S)"
+        connection_lines "${ob}"
+      } >>"${diag_dir}/conn.log"
+      status_lines="$(connection_status "${ob}")"
     fi
-    if [[ -z "${recvq}" || "${recvq}" -eq 0 ]]; then
+    # Wedged: the client hasn't read queued server output, or its server end
+    # of the connection is gone while the client end is still ESTABLISHED.
+    recvq="$(awk '$1 > 0 { print $1 }' <<<"${status_lines}" | sort -n | tail -1)"
+    halfopen="$(awk '$2 != "ESTABLISHED" { print $2 }' <<<"${status_lines}" | head -1)"
+    if [[ -z "${recvq}" && -z "${halfopen}" ]]; then
       stuck_since=""
       continue
     fi
@@ -246,10 +307,14 @@ cmd_run() {
       # Capture and kill before printing anything: a wedged client may be
       # blocked on the step's output pipe, and so would we be.
       local wedge_dir wedge_msg
-      wedge_msg="client has not read server output for $((now - stuck_since))s (${recvq} bytes queued)"
+      if [[ -n "${recvq}" ]]; then
+        wedge_msg="client has not read server output for $((now - stuck_since))s (${recvq} bytes queued)"
+      else
+        wedge_msg="server end of the client connection is ${halfopen} for $((now - stuck_since))s, client end still ESTABLISHED"
+      fi
       wedge_dir="$(capture wedged "${wedge_msg}" "${cmd_pid}" $(descendants "${cmd_pid}") $$)"
       kill -KILL $(descendants "${cmd_pid}") "${cmd_pid}" 2>/dev/null
-      echo "::error::The Bazel client stopped reading server output (${recvq} bytes unread for $((now - stuck_since))s); killed it (see https://github.com/bazel-contrib/rules_img/issues/935)"
+      echo "::error::Wedged Bazel client: ${wedge_msg}; killed it (see https://github.com/bazel-contrib/rules_img/issues/935)"
       report "${wedge_dir}"
       killed=1
       break
@@ -270,10 +335,13 @@ cmd_collect() {
     exit 0
   fi
   mkdir -p "${diag_dir}"
-  local clients
+  # The stall may be up to the step timeout ago.
+  log_window="2h"
+  local clients servers
   clients="$(bazel_clients | tr '\n' ' ')"
-  if [[ -n "${clients// /}" ]]; then
-    report "$(capture collect "Bazel processes still alive after the step: ${clients}")"
+  servers="$(server_output_bases | tr '\n' ' ')"
+  if [[ -n "${clients// /}" || -n "${servers// /}" ]]; then
+    report "$(capture collect "still alive after the step: clients [${clients}] servers [${servers}]")"
   fi
   # Collect the logs of every output base, including servers that already
   # exited (for example after their idle timeout).

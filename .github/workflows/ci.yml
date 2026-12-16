@@ -95,7 +95,10 @@ jobs:
       # macos_hang_repro builds against a fresh remote cache namespace per run
       # attempt, shared by its jobs, so they do real local work and download
       # each other's outputs, like the runs that hung.
-      run: ${{ runner.os == 'macOS' && '"${GITHUB_WORKSPACE}/.github/workflows/bazel_watchdog.sh" run --' || '' }} bazelisk test //... @rules_img_tool//... @rules_img_internal_tools//... ${{ github.job == 'macos_hang_repro' && format('--remote_instance_name=repro-{0}-{1}', github.run_id, github.run_attempt) || '' }}
+      # Its `mode: batch` jobs run Bazel without a client/server split (no
+      # localhost gRPC connection), to test whether that connection is what
+      # breaks.
+      run: ${{ runner.os == 'macOS' && '"${GITHUB_WORKSPACE}/.github/workflows/bazel_watchdog.sh" run --' || '' }} bazelisk ${{ matrix.mode == 'batch' && '--batch' || '' }} test //... @rules_img_tool//... @rules_img_internal_tools//... ${{ github.job == 'macos_hang_repro' && format('--remote_instance_name=repro-{0}-{1}', github.run_id, github.run_attempt) || '' }}
     - name: Collect Bazel diagnostics
       # https://github.com/bazel-contrib/rules_img/issues/935: also runs after a
       # step timeout or cancellation, while a wedged client is still alive.
@@ -113,11 +116,12 @@ jobs:
     # TEMPORARY (https://github.com/bazel-contrib/rules_img/issues/935): runs the
     # macOS tidy_and_test job a few more times, on a cold remote cache (see the
     # Execute Tests step), to reproduce the wedged Bazel client with
-    # diagnostics. Not required by all-tests-passed. Remove once the root cause
+    # diagnostics, and compares it with --batch (no client/server connection). Not required by all-tests-passed. Remove once the root cause
     # is known.
     strategy:
       fail-fast: false
       matrix:
+        mode: [server, batch]
         repeat: [1, 2, 3]
     runs-on: macos-latest
     timeout-minutes: 90
