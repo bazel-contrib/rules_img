@@ -1,5 +1,6 @@
 """Layer rule for building layers in a container image."""
 
+load("//img/private:pkg_mappings.bzl", "MAPPING_PROVIDERS", "collect_mappings")
 load("//img/private/common:build.bzl", "TOOLCHAINS")
 load("//img/private/common:layer_attrs.bzl", "layer_attrs")
 load("//img/private/common:layer_helper.bzl", "history_attr")
@@ -23,16 +24,23 @@ load(
 load("//img/private/common:transitions.bzl", "reset_compact_image_transition")
 load("//img/private/providers:layers_info.bzl", "LayersInfo")
 
-def _symlink_tuple_to_arg(pair):
-    source = pair[0]
-    dest = pair[1]
-    if source.startswith("/"):
-        source = source[1:]
-    return "{}\0{}".format(source, dest)
+def _mapped_file_arg(pair):
+    return "{}\0{}".format(pair[0], files_arg(pair[1]))
 
-def _unwrap(target):
-    """The target of an attribute with a transition, which Bazel passes as a list of one."""
-    return target[0] if type(target) == "list" else target
+def _root_tree_arg(child):
+    return "{}\0{}".format(child.tree_relative_path, files_arg(child))
+
+def _mapped_metadata_arg(entry, expander):
+    path, src, attrs = entry
+    encoded = json.encode(attrs)
+    if src and src.is_directory:
+        # pkg_files attributes describe the files, never the tree directory.
+        prefix = path + "/" if path else ""
+        return ["{}{}\0{}".format(prefix, child.tree_relative_path, encoded) for child in expander.expand(src)]
+    return "{}\0{}".format(path, encoded)
+
+def _symlink_tuple_to_arg(pair):
+    return "{}\0{}".format(pair[0].removeprefix("/"), pair[1])
 
 def _image_layer_impl(ctx):
     settings = resolve_layer_settings(ctx)
@@ -40,25 +48,41 @@ def _image_layer_impl(ctx):
     extra_args = []
     extra_inputs = []
 
+    mappings, ordinary_srcs = collect_mappings(ctx)
     if ctx.attr.default_metadata:
         extra_args.extend(["--default-metadata", ctx.attr.default_metadata])
-    for path, metadata in ctx.attr.file_metadata.items():
-        path = path.removeprefix("/")  # the "/" is not included in the tar file.
-        extra_args.extend(["--file-metadata", "{}={}".format(path, metadata)])
-    for path in ctx.attr.empty_dirs:
+
+    for path, override in ctx.attr.file_metadata.items():
+        extra_args.extend(["--file-metadata", "{}={}".format(path.removeprefix("/"), override)])
+
+    # Expand only at execution time. Keep potentially large trees off argv.
+    mapped_metadata = [(path, mappings.files.get(path), attrs) for path, attrs in mappings.metadata.items()]
+    mapped_metadata.extend([("", tree, attrs) for tree, attrs in mappings.root_trees])
+    if mapped_metadata:
+        metadata_args = ctx.actions.args()
+        metadata_args.set_param_file_format("multiline")
+        metadata_args.use_param_file("--mapped-metadata=%s", use_always = True)
+        metadata_args.add_all(mapped_metadata, map_each = _mapped_metadata_arg)
+        extra_args.append(metadata_args)
+
+    for path in ctx.attr.empty_dirs + mappings.dirs.keys():
         extra_args.extend(["--empty-dir", path])
 
     files_args = ctx.actions.args()
     files_args.set_param_file_format("multiline")
     files_args.use_param_file("--add-from-file=%s", use_always = True)
 
-    for (path_in_image, files) in ctx.attr.srcs.items():
-        files = _unwrap(files)
-        path_in_image = path_in_image.removeprefix("/")  # the "/" is not included in the tar file.
+    for path_in_image, files in ordinary_srcs:
         default_info = files[DefaultInfo]
         files_to_run = default_info.files_to_run
         extra_inputs.append(default_info.files)
         is_executable = is_executable_target(default_info)
+
+        # Only inspect the depset when the key itself overlaps a mapping.
+        # A multi-output key denotes a directory, not a file at that path.
+        origin = mappings.origins.get(path_in_image)
+        if origin and (is_executable or len(default_info.files.to_list()) == 1):
+            fail("Conflicting mappings for /{} from {} and {}".format(path_in_image, origin, files.label))
         if is_executable:
             # This is an executable. Place the executable at path_in_image and any
             # other default outputs relative to it. When include_runfiles is True,
@@ -107,11 +131,19 @@ def _image_layer_impl(ctx):
         # to multi_file_layout when the target produces more than one output.
         place_non_executable_files(ctx, default_info.files, files.label, path_in_image, ctx.attr.multi_file_layout, extra_args, extra_inputs)
 
-    if len(ctx.attr.symlinks) > 0:
+    for tree, _ in mappings.root_trees:
+        extra_inputs.append(depset([tree]))
+        files_args.add_all([tree], map_each = _root_tree_arg)
+    if mappings.files:
+        extra_inputs.append(depset(mappings.files.values()))
+        files_args.add_all(mappings.files.items(), map_each = _mapped_file_arg)
+
+    symlinks = ctx.attr.symlinks | mappings.symlinks
+    if symlinks:
         symlink_args = ctx.actions.args()
         symlink_args.set_param_file_format("multiline")
         symlink_args.use_param_file("--symlinks-from-file=%s", use_always = True)
-        symlink_args.add_all(ctx.attr.symlinks.items(), map_each = _symlink_tuple_to_arg)
+        symlink_args.add_all(symlinks.items(), map_each = _symlink_tuple_to_arg)
         extra_args.append(symlink_args)
     extra_args.append(files_args)
 
@@ -140,6 +172,13 @@ image_layer(
         "/app/bin/server": "//cmd/server",
         "/app/config.json": ":config.json",
     },
+)
+
+# Install a package below /opt/app and overlay other packages at the root.
+image_layer(
+    name = "packaged_layer",
+    srcs = {"/opt/app": ":tools"},
+    root_srcs = [":config", ":assets"],
 )
 
 # Layer with custom permissions
@@ -180,7 +219,11 @@ image_layer(
     attrs = {
         "srcs": attr.string_keyed_label_dict(
             doc = """Files to include in the layer. Keys are paths in the image (e.g., "/app/bin/server"),
-values are labels to files or executables.
+values are labels to files, executables, or rules_pkg mappings.
+
+For a rules_pkg mapping, the key is always a directory prefix, even for a single file.
+The mapping supplies the paths below it, ignoring multi_file_layout and include_runfiles.
+For example, a mapping for /bin/tool under "/opt/app" installs /opt/app/bin/tool.
 
 When a value is an executable, the executable is placed at the path key and its runfiles tree is
 included (unless include_runfiles is set to False). Any additional default outputs of the target
@@ -194,6 +237,14 @@ treated as a directory and the outputs are placed inside it according to `multi_
 key that ends with "/" is always treated as a directory, even when the target produces exactly one
 output.""",
             allow_files = True,
+            cfg = reset_compact_image_transition,
+        ),
+        "root_srcs": attr.label_list(
+            doc = """Install rules_pkg mappings relative to the image root. Accepts pkg_files,
+pkg_mkdirs, pkg_mklink and pkg_filegroup targets using rules_pkg_providers (rules_pkg 2.0).
+Package mode, uid, gid, user and group override layer defaults. Explicit file_metadata
+takes precedence by field. Symlink targets are preserved verbatim.""",
+            providers = MAPPING_PROVIDERS,
             cfg = reset_compact_image_transition,
         ),
         "empty_dirs": attr.string_list(

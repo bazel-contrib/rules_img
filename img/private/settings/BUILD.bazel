@@ -72,7 +72,7 @@ filegroup(
     visibility = ["//img/private/release:__subpackages__"],
 )
 
-# The settings that image_dd(compact = ...) had before it set them, so that they
+# Original settings before an image or release archive transition, so that they
 # can be put back where the build leaves the image (see
 # //img/private/common:transitions.bzl). Empty if there is nothing to put back.
 string_setting(

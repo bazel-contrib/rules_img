@@ -2,9 +2,12 @@ package layer
 
 import (
 	"archive/tar"
+	"bufio"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,12 +29,13 @@ type FileMetadata struct {
 	// (with padding). JSON strings decode to UTF-8, so binary values such as
 	// SCHILY.xattr.security.capability can only arrive this way.
 	PAXRecordsBase64 map[string]string `json:"pax_records_base64,omitempty"`
+	// A package mapping claims its destination, unlike a metadata-only override.
+	mapped bool
 }
 
-// parseFileMetadata decodes one JSON metadata object and folds the base64
+// parseFileMetadata overlays a JSON object on metadata and folds the base64
 // PAX records into PAXRecords.
-func parseFileMetadata(jsonStr string) (*FileMetadata, error) {
-	var metadata FileMetadata
+func parseFileMetadata(jsonStr string, metadata FileMetadata) (*FileMetadata, error) {
 	if err := json.Unmarshal([]byte(jsonStr), &metadata); err != nil {
 		return nil, err
 	}
@@ -67,6 +71,10 @@ type LayerMetadata struct {
 
 // ParseLayerMetadata parses the default metadata and file-specific metadata
 func ParseLayerMetadata(defaultJSON string, fileMetadata map[string]string) (*LayerMetadata, error) {
+	return parseLayerMetadata(defaultJSON, fileMetadata, "")
+}
+
+func parseLayerMetadata(defaultJSON string, fileMetadata map[string]string, mappedMetadata string) (*LayerMetadata, error) {
 	result := &LayerMetadata{
 		FileOverrides: make(map[string]*FileMetadata),
 		usageCounts:   make(map[string]int),
@@ -74,7 +82,7 @@ func ParseLayerMetadata(defaultJSON string, fileMetadata map[string]string) (*La
 
 	// Parse default metadata if provided
 	if defaultJSON != "" {
-		defaults, err := parseFileMetadata(defaultJSON)
+		defaults, err := parseFileMetadata(defaultJSON, FileMetadata{})
 		if err != nil {
 			return nil, fmt.Errorf("invalid default metadata JSON: %w", err)
 		}
@@ -82,25 +90,76 @@ func ParseLayerMetadata(defaultJSON string, fileMetadata map[string]string) (*La
 		result.defaultsWithoutUserXattrs = withoutUserXattrs(defaults)
 	}
 
-	// Parse file-specific metadata
-	for path, jsonStr := range fileMetadata {
-		metadata, err := parseFileMetadata(jsonStr)
-		if err != nil {
-			return nil, fmt.Errorf("invalid metadata JSON for path %s: %w", path, err)
+	// Apply explicit overrides on top of package attributes, using the
+	// same canonical path keys for both sources.
+	if mappedMetadata != "" {
+		if err := result.readMappedMetadata(mappedMetadata); err != nil {
+			return nil, fmt.Errorf("reading mapped metadata: %w", err)
 		}
+	}
+	for path, jsonStr := range fileMetadata {
 		if strings.HasPrefix(path, "/") {
 			return nil, fmt.Errorf("file path %s should not start with a slash", path)
 		}
-		original := path
-		path = basemeta.NormalizePath(path)
-		if _, exists := result.FileOverrides[path]; exists {
-			return nil, fmt.Errorf("file metadata for %s conflicts with another entry for the same path", original)
+		name := basemeta.NormalizePath(path)
+		// Only explicit overrides have usage counters at this point.
+		if _, exists := result.usageCounts[name]; exists {
+			return nil, fmt.Errorf("file metadata for %s conflicts with another entry for the same path", path)
 		}
-		result.FileOverrides[path] = metadata
-		result.usageCounts[path] = 0 // initialize usage counter
+		var base FileMetadata
+		if attrs := result.FileOverrides[name]; attrs != nil {
+			base = *attrs
+		}
+		metadata, err := parseFileMetadata(jsonStr, base)
+		if err != nil {
+			return nil, fmt.Errorf("invalid metadata JSON for path %s: %w", path, err)
+		}
+		result.FileOverrides[name] = metadata
+		result.usageCounts[name] = 0
+	}
+	for name := range result.FileOverrides {
+		result.usageCounts[name] = 0
 	}
 
 	return result, nil
+}
+
+func (lm *LayerMetadata) readMappedMetadata(filename string) error {
+	f, err := os.Open(filename)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		name, data, err := splitParamFileLineKV(scanner.Text())
+		if err != nil {
+			return err
+		}
+		name = basemeta.NormalizePath(name)
+		if _, exists := lm.FileOverrides[name]; exists {
+			return fmt.Errorf("conflicting mappings for %s", name)
+		}
+		metadata, err := parseFileMetadata(data, FileMetadata{})
+		if err != nil {
+			return fmt.Errorf("invalid metadata for %s: %w", name, err)
+		}
+		metadata.mapped = true
+		lm.FileOverrides[name] = metadata
+	}
+	return scanner.Err()
+}
+
+// mappedPath uses the same destination for placement and metadata lookup,
+// even when an ordinary source or symlink spells it as ./dir/file.
+func (lm *LayerMetadata) mappedPath(name string) (string, bool) {
+	if len(lm.FileOverrides) > 0 {
+		canonical := path.Clean(strings.TrimPrefix(name, "/"))
+		if attrs := lm.FileOverrides[canonical]; attrs != nil && attrs.mapped {
+			return canonical, true
+		}
+	}
+	return name, false
 }
 
 // ApplyToHeader applies the metadata to a tar header, with file-specific overrides taking precedence
@@ -117,7 +176,7 @@ func (lm *LayerMetadata) ApplyToHeader(hdr *tar.Header, pathInImage string) erro
 		}
 	}
 
-	// Then apply file-specific overrides
+	pathInImage, _ = lm.mappedPath(pathInImage)
 	if fileMetadata, ok := lm.FileOverrides[pathInImage]; ok {
 		lm.usageCounts[pathInImage]++ // increment usage counter
 		if err := applyFileMetadata(hdr, fileMetadata); err != nil {
@@ -199,13 +258,22 @@ func (lm *LayerMetadata) VerifyAllFileMetadataUsed() error {
 		return nil // no file metadata to verify
 	}
 
-	var unusedPaths []string
+	// Tree children only become visible when the layer action runs. Check
+	// all entries, including deferred links and synthesized directories.
+	var unusedPaths, conflicts []string
 	for path, count := range lm.usageCounts {
+		if count > 1 && lm.FileOverrides[path].mapped {
+			conflicts = append(conflicts, path)
+		}
 		if count == 0 {
 			unusedPaths = append(unusedPaths, path)
 		}
 	}
 
+	if len(conflicts) > 0 {
+		slices.Sort(conflicts)
+		return fmt.Errorf("conflicting layer entries for mapped paths: %s", strings.Join(conflicts, ", "))
+	}
 	if len(unusedPaths) > 0 {
 		slices.Sort(unusedPaths) // sort for consistent error messages
 		if len(unusedPaths) == 1 {

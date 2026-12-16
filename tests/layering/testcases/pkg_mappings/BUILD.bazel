@@ -1,0 +1,180 @@
+load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
+load("@rules_img//img:layer.bzl", "file_metadata", "image_layer")
+load("@rules_pkg//pkg:mappings.bzl", "REMOVE_BASE_DIRECTORY", "pkg_attributes", "pkg_filegroup", "pkg_files", "pkg_mkdirs", "pkg_mklink")
+load("//tests/layering:defs.bzl", "layer_contents_test")
+load(":failures.bzl", "mapping_failure_test")
+
+# gazelle:exclude_from_release
+
+pkg_files(
+    name = "config",
+    srcs = ["//tests/layering/testcases:config_txt"],
+    attributes = pkg_attributes(
+        gid = 42,
+        group = "staff",
+        mode = "0640",
+        uid = 0,
+        user = "app",
+    ),
+    prefix = "/etc",
+    renames = {"//tests/layering/testcases:config_txt": "app.conf"},
+)
+
+pkg_files(
+    name = "data",
+    srcs = ["//tests/layering/testcases:deep_txt"],
+    prefix = "share",
+)
+
+pkg_mkdirs(
+    name = "cache",
+    attributes = pkg_attributes(
+        mode = "0700",
+        uid = 42,
+    ),
+    dirs = ["var/cache"],
+)
+
+pkg_mklink(
+    name = "link",
+    link_name = "current",
+    target = "share/deep.txt",
+)
+
+pkg_mklink(
+    name = "absolute",
+    link_name = "/etc/current",
+    target = "/etc/app.conf",
+)
+
+pkg_filegroup(
+    name = "inner",
+    srcs = [
+        ":cache",
+        ":data",
+        ":link",
+    ],
+)
+
+pkg_filegroup(
+    name = "bundle",
+    srcs = [":inner"],
+    prefix = "app",
+)
+
+pkg_files(
+    name = "tree",
+    srcs = ["//tests/layering/testcases:tree_artifact"],
+    renames = {"//tests/layering/testcases:tree_artifact": "assets"},
+)
+
+pkg_files(
+    name = "root_tree",
+    srcs = ["//tests/layering/testcases:tree_artifact"],
+    attributes = pkg_attributes(
+        mode = "0700",
+        uid = 42,
+    ),
+    renames = {"//tests/layering/testcases:tree_artifact": REMOVE_BASE_DIRECTORY},
+)
+
+# The single-file mapping must keep its destination even without a trailing
+# slash. The same group appears both at the root and under a directory key.
+image_layer(
+    name = "layer",
+    srcs = {
+        # Also in root_srcs. Identical tree mappings install only once.
+        "/": ":root_tree",
+        "/opt": ":config",
+        "/other/": ":bundle",
+        "/plain": "//tests/layering/testcases:script_sh",
+        "/srv": ":tree",
+    },
+    default_metadata = file_metadata(uid = 99),
+    file_metadata = {
+        "./opt/etc/app.conf": file_metadata(mode = "0600"),
+        "/other/app/share/deep.txt": file_metadata(uid = 10),
+        "./sub/beta.txt": file_metadata(mode = "0600"),
+        "/srv/assets/alpha.txt": file_metadata(gid = 37),
+    },
+    multi_file_layout = "flatten",
+    root_srcs = [
+        ":absolute",
+        ":bundle",
+        ":config",
+        ":root_tree",
+    ],
+)
+
+layer_contents_test(
+    name = "test",
+    size = "small",
+    layer = ":layer",
+    manifests = ["expected.ndjson"],
+)
+
+pkg_mkdirs(
+    name = "escape",
+    dirs = ["../escape"],
+)
+
+image_layer(
+    name = "invalid_path",
+    srcs = {"/prefix": ":escape"},
+    tags = ["manual"],
+)
+
+mapping_failure_test(
+    name = "invalid_path_test",
+    size = "small",
+    expected_error = "Invalid package path",
+    target_under_test = ":invalid_path",
+)
+
+image_layer(
+    name = "collision",
+    srcs = {"/etc": ":link"},
+    root_srcs = [":absolute"],
+    tags = ["manual"],
+)
+
+mapping_failure_test(
+    name = "collision_test",
+    size = "small",
+    expected_error = "Conflicting mappings for /etc/current",
+    target_under_test = ":collision",
+)
+
+image_layer(
+    name = "plain_root",
+    root_srcs = ["//tests/layering/testcases:config_txt"],
+    tags = ["manual"],
+)
+
+mapping_failure_test(
+    name = "plain_root_test",
+    size = "small",
+    expected_error = "PackageFilesInfo",
+    target_under_test = ":plain_root",
+)
+
+image_layer(
+    name = "plain_collision",
+    srcs = {"/etc/app.conf": "//tests/layering/testcases:deep_txt"},
+    root_srcs = [":config"],
+    tags = ["manual"],
+)
+
+mapping_failure_test(
+    name = "plain_collision_test",
+    size = "small",
+    expected_error = "Conflicting mappings for /etc/app.conf",
+    target_under_test = ":plain_collision",
+)
+
+bzl_library(
+    name = "failures",
+    srcs = ["failures.bzl"],
+    visibility = ["//visibility:public"],
+    deps = ["@bazel_skylib//lib:unittest"],
+)

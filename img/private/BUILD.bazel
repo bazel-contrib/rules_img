@@ -81,6 +81,7 @@ bzl_library(
     srcs = ["layer.bzl"],
     visibility = ["//img:__subpackages__"],
     deps = [
+        ":pkg_mappings",
         "//img:providers",
         "//img/private/common:build",
         "//img/private/common:layer_attrs",
@@ -567,5 +568,15 @@ bzl_library(
     deps = [
         ":soci_deploy",
         "@sha256.bzl//:sha256",
+    ],
+)
+
+bzl_library(
+    name = "pkg_mappings",
+    srcs = ["pkg_mappings.bzl"],
+    visibility = ["//img:__subpackages__"],
+    deps = [
+        "@bazel_skylib//lib:paths",
+        "@rules_pkg_providers//:all_srcs",
     ],
 )

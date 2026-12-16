@@ -1,7 +1,6 @@
 load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
-load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("//img/private/config:defs.bzl", "version")
-load(":defs.bzl", "offline_bcr", "offline_bundle", "release_files", "source_bundle", "versioned_filename_info")
+load(":defs.bzl", "offline_bcr", "offline_bundle", "release_files", "release_tar", "source_bundle", "versioned_filename_info")
 
 # gazelle:exclude_from_release
 
@@ -9,14 +8,17 @@ package(
     default_visibility = ["//visibility:public"],
 )
 
-pkg_tar(
-    name = "tool_src_tar",
+source_bundle(
+    name = "tool_srcs",
     srcs = ["//:tool_source_files"],
-    out = "rules_img_tool.tar.gz",
-    extension = "tar.gz",
-    mode = "0755",
-    strip_prefix = "/img_tool",
+    strip_prefix = "img_tool/",
     tags = ["manual"],
+)
+
+release_tar(
+    name = "tool_src_tar",
+    out = "rules_img_tool.tar.gz",
+    root_srcs = [":tool_srcs"],
 )
 
 # Points at a prebuilt lockfile produced outside this build, to be packaged
@@ -67,13 +69,17 @@ source_bundle(
     tags = ["manual"],
 )
 
-pkg_tar(
+release_tar(
     name = "src_tar",
-    srcs = [":srcs"],
     out = "rules_img.tar.gz",
-    extension = "tar.gz",
-    mode = "0755",
-    tags = ["manual"],
+    root_srcs = [":srcs"],
+)
+
+release_tar(
+    name = "docs_tar",
+    srcs = {"docs/": "//docs:doc_extracts"},
+    out = "rules_img.docs.tar.gz",
+    mode = "0555",
 )
 
 versioned_filename_info(
@@ -143,13 +149,10 @@ source_bundle(
     tags = ["manual"],
 )
 
-pkg_tar(
+release_tar(
     name = "signer_cosign_src_tar",
-    srcs = [":signer_cosign_srcs"],
     out = "rules_img_signer_cosign.tar.gz",
-    extension = "tar.gz",
-    mode = "0755",
-    tags = ["manual"],
+    root_srcs = [":signer_cosign_srcs"],
 )
 
 source_bundle(
@@ -162,13 +165,10 @@ source_bundle(
     tags = ["manual"],
 )
 
-pkg_tar(
+release_tar(
     name = "signer_notation_src_tar",
-    srcs = [":signer_notation_srcs"],
     out = "rules_img_signer_notation.tar.gz",
-    extension = "tar.gz",
-    mode = "0755",
-    tags = ["manual"],
+    root_srcs = [":signer_notation_srcs"],
 )
 
 versioned_filename_info(
@@ -220,13 +220,10 @@ source_bundle(
     tags = ["manual"],
 )
 
-pkg_tar(
+release_tar(
     name = "sbom_src_tar",
-    srcs = [":sbom_srcs"],
     out = "rules_img_sbom.tar.gz",
-    extension = "tar.gz",
-    mode = "0755",
-    tags = ["manual"],
+    root_srcs = [":sbom_srcs"],
 )
 
 versioned_filename_info(
@@ -249,16 +246,14 @@ offline_bcr(
     ],
 )
 
-pkg_tar(
+release_tar(
     name = "dist_tar",
-    srcs = [
+    out = "rules_img-dist.tar",
+    root_srcs = [
         ":prebuilt_toolchain",
         ":versioned_src_tar",
         ":versioned_tool_tar",
     ],
-    out = "rules_img-dist.tar",
-    mode = "0755",
-    tags = ["manual"],
 )
 
 # Per-plugin release bundles, mirroring dist_tar for the img tool: the prebuilt
@@ -267,46 +262,43 @@ pkg_tar(
 # with the populated prebuilt_lockfile.json baked in). The "Release module"
 # workflow builds one of these, extracts it into dist/, and uploads the
 # contents as the GitHub release assets that publish-to-bcr then consumes.
-pkg_tar(
+release_tar(
     name = "signer_cosign_dist_tar",
-    srcs = [
-        ":versioned_signer_cosign_tar",
-        "@rules_img_internal_tools//release:signer_cosign_prebuilt",
-    ],
     out = "rules_img_signer_cosign-dist.tar",
-    mode = "0755",
-    tags = ["manual"],
+    root_srcs = [
+        "@rules_img_internal_tools//release:signer_cosign_prebuilt",
+        ":versioned_signer_cosign_tar",
+    ],
 )
 
-pkg_tar(
+release_tar(
     name = "signer_notation_dist_tar",
-    srcs = [
-        ":versioned_signer_notation_tar",
-        "@rules_img_internal_tools//release:signer_notation_prebuilt",
-    ],
     out = "rules_img_signer_notation-dist.tar",
-    mode = "0755",
-    tags = ["manual"],
+    root_srcs = [
+        "@rules_img_internal_tools//release:signer_notation_prebuilt",
+        ":versioned_signer_notation_tar",
+    ],
 )
 
 # The same release bundle for rules_img_sbom: rules_img_sbom-v<version>.tar.gz and
 # the prebuilt img-sbom_<os>_<cpu>[.exe] binaries.
-pkg_tar(
+release_tar(
     name = "sbom_dist_tar",
-    srcs = [
-        ":versioned_sbom_tar",
-        "@rules_img_internal_tools//release:sbom_prebuilt",
-    ],
     out = "rules_img_sbom-dist.tar",
-    mode = "0755",
-    tags = ["manual"],
+    root_srcs = [
+        "@rules_img_internal_tools//release:sbom_prebuilt",
+        ":versioned_sbom_tar",
+    ],
 )
 
 bzl_library(
     name = "defs",
     srcs = ["defs.bzl"],
     deps = [
+        "//img:layer",
+        "//img/private/common:transitions",
         "//img/private/config:defs",
         "@rules_img_private//release_platforms:defs",
+        "@rules_pkg_providers//:all_srcs",
     ],
 )

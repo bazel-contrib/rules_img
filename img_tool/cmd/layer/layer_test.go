@@ -209,3 +209,49 @@ func TestHandleLayerStateEndOfArchive(t *testing.T) {
 		t.Fatal("end-of-archive blocks are not zero")
 	}
 }
+
+// Root trees arrive as individual files. Prefixed trees are expanded by
+// the writer. Both must reserve their children's exact destinations.
+func TestMappedTreeConflicts(t *testing.T) {
+	dir := t.TempDir()
+	child := filepath.Join(dir, "alpha.txt")
+	if err := os.WriteFile(child, []byte("data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, prefix := range []string{"", "opt/"} {
+		name := prefix + "alpha.txt"
+		input := addFile{PathInImage: name, File: child, FileType: api.RegularFile}
+		if prefix != "" {
+			input = addFile{PathInImage: "opt", File: dir, FileType: api.Directory}
+		}
+		for _, tc := range []struct {
+			kind  string
+			files addFiles
+			links symlinks
+			base  baseEntries
+		}{
+			{kind: "symlink", links: symlinks{{LinkName: name, Target: "/elsewhere"}}},
+			{kind: "alias", links: symlinks{{LinkName: "./" + name, Target: "/elsewhere"}}},
+			{kind: "directory", base: baseEntries{emptyDirs: []string{name}}},
+			{kind: "file", files: addFiles{{PathInImage: name, File: child, FileType: api.RegularFile}}},
+		} {
+			t.Run(prefix+tc.kind, func(t *testing.T) {
+				mapped := filepath.Join(t.TempDir(), "mapped")
+				if err := os.WriteFile(mapped, []byte(name+"\x00{}\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				metadata, err := parseLayerMetadata("", map[string]string{name: `{"uid":42}`}, mapped)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = handleLayerState(api.TarFormat, erofsSettings{}, api.Uncompressed, compress.TarFormatPlain,
+					append(addFiles{input}, tc.files...), nil, nil, tc.links, nil, tc.base,
+					contentmanifest.NewMultiImporter(nil, api.SHA256), contentmanifest.NopExporter(), io.Discard, metadata,
+					"1", -1, 0, false, "full", false, "", 0)
+				if err == nil || !strings.Contains(err.Error(), "conflicting layer entries for mapped paths: "+name) {
+					t.Fatalf("wanted a conflict at %q, got %v", name, err)
+				}
+			})
+		}
+	}
+}

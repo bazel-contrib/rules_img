@@ -311,6 +311,11 @@ func extractSourceArchive(sourceArchive, destination string, stripPrefix string)
 		return err
 	}
 
+	// image_layer hardlinks duplicates to earlier files. Keep the original
+	// archive names so link targets can only refer to files we extracted,
+	// even when stripping a prefix. Never use Linkname as a filesystem path.
+	extracted := make(map[string]string)
+	stripPrefix = strings.TrimSuffix(stripPrefix, "/")
 	tarReader := tar.NewReader(archiveReader)
 	for {
 		hdr, err := tarReader.Next()
@@ -322,11 +327,12 @@ func extractSourceArchive(sourceArchive, destination string, stripPrefix string)
 		if len(hdr.Name) == 0 || hdr.Name[0] == '.' || hdr.Name[0] == '/' {
 			return fmt.Errorf("invalid file path in archive: %s", hdr.Name)
 		}
+		archiveName := hdr.Name
 		if stripPrefix != "" {
-			if !strings.HasPrefix(hdr.Name, stripPrefix) {
+			if !strings.HasPrefix(hdr.Name, stripPrefix+"/") {
 				continue
 			}
-			hdr.Name = strings.TrimPrefix(hdr.Name[len(stripPrefix):], "/")
+			hdr.Name = strings.TrimPrefix(hdr.Name, stripPrefix+"/")
 		}
 		// Guard against Zip Slip / directory traversal: an entry name may
 		// contain a ".." element that escapes the destination once the joined
@@ -342,6 +348,17 @@ func extractSourceArchive(sourceArchive, destination string, stripPrefix string)
 		if target != destination && !strings.HasPrefix(target, destination+string(os.PathSeparator)) {
 			return fmt.Errorf("invalid file path in archive (escapes destination): %s", hdr.Name)
 		}
+		if hdr.Typeflag == tar.TypeLink {
+			source, ok := extracted[hdr.Linkname]
+			if !ok {
+				return fmt.Errorf("invalid hardlink %q to %q: target was not extracted", archiveName, hdr.Linkname)
+			}
+			if err := os.Link(source, target); err != nil {
+				return fmt.Errorf("extracting hardlink %q: %w", archiveName, err)
+			}
+			extracted[archiveName] = target
+			continue
+		}
 		fInfo := hdr.FileInfo()
 		if fInfo.IsDir() {
 			os.Mkdir(target, fInfo.Mode())
@@ -355,10 +372,14 @@ func extractSourceArchive(sourceArchive, destination string, stripPrefix string)
 			return fmt.Errorf("failed to create file: %v", err)
 		}
 		_, err = io.Copy(file, tarReader)
-		file.Close()
+		closeErr := file.Close()
 		if err != nil {
-			return fmt.Errorf("failed to extract file: %v", err)
+			return fmt.Errorf("failed to extract file: %w", err)
 		}
+		if closeErr != nil {
+			return closeErr
+		}
+		extracted[archiveName] = target
 	}
 	return nil
 }
