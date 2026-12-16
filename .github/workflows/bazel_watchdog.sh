@@ -159,6 +159,10 @@ capture() {
     # of the client's stdout and stderr and how full those pipes are.
     lsof -nP 2>/dev/null | awk 'NR == 1 || $5 == "PIPE"' >"${d}/pipes.txt"
     netstat -an -p tcp >"${d}/netstat.txt"
+    # Network buffer (mbuf) exhaustion and TCP drop/retransmit counters.
+    netstat -m >"${d}/netstat-m.txt"
+    netstat -s -p tcp >"${d}/netstat-s-tcp.txt"
+    sysctl kern.ipc >"${d}/sysctl-kern-ipc.txt"
     systemextensionsctl list >"${d}/system-extensions.txt"
     {
       sudo -n pfctl -s info
@@ -197,13 +201,13 @@ capture() {
       copy_server_logs "${ob}" "${d}/server-${i}"
     done
 
-    log show --last "${log_window}" --style compact \
+    /usr/bin/log show --last "${log_window}" --style compact \
       --predicate 'process == "kernel" AND (eventMessage CONTAINS[c] "memorystatus" OR eventMessage CONTAINS[c] "jetsam" OR eventMessage CONTAINS[c] "swap")' \
       >"${d}/kernel-memory.log"
     # Anything that could tear down a localhost TCP flow: network policy
     # (necp), content filters (cfil), flow tracking, pf, and the runner's
     # provisioning agents.
-    log show --last "${log_window}" --style compact \
+    /usr/bin/log show --last "${log_window}" --style compact \
       --predicate '(process == "kernel" AND (eventMessage CONTAINS[c] "necp" OR eventMessage CONTAINS[c] "cfil" OR eventMessage CONTAINS[c] "flow" OR eventMessage CONTAINS[c] "tcp" OR eventMessage CONTAINS[c] "pf")) OR process CONTAINS[c] "provjobd" OR process CONTAINS[c] "hosted-compute" OR process CONTAINS[c] "anka" OR subsystem == "com.apple.network"' \
       >"${d}/kernel-network.log"
   } </dev/null >>"${d}/capture-errors.txt" 2>&1
@@ -285,7 +289,8 @@ cmd_run() {
     if [[ -n "${ob}" ]]; then
       remember_output_base "${ob}"
       {
-        echo "$(date -u +%H:%M:%S)"
+        echo "$(date -u +%H:%M:%S) load: $(sysctl -n vm.loadavg) memorystatus_level: $(sysctl -n kern.memorystatus_level)"
+        netstat -m 2>/dev/null | sed -n '1p;$p'
         connection_lines "${ob}"
       } >>"${diag_dir}/conn.log"
       status_lines="$(connection_status "${ob}")"
