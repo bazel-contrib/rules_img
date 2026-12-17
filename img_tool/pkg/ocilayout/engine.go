@@ -70,20 +70,28 @@ func readBlobAll(ctx context.Context, b Blob) ([]byte, error) {
 }
 
 func (b *Builder) emit(ctx context.Context, sink Sink) error {
-	if err := b.format.Validate(); err != nil {
-		return err
-	}
-	if b.format.needsRootIndex() && b.rootIndex == nil {
-		return fmt.Errorf("ocilayout: index style requires SetRootIndex")
-	}
-	p, err := b.buildPlan(ctx)
+	p, err := b.validatedPlan(ctx)
 	if err != nil {
 		return err
 	}
-	if len(p.missing) > 0 {
-		return &MissingBlobsError{MissingBlobs: p.missing, OutputGroup: b.missingHint}
-	}
 	return p.write(ctx, sink, b.writeOpts())
+}
+
+func (b *Builder) validatedPlan(ctx context.Context) (*plan, error) {
+	if err := b.format.Validate(); err != nil {
+		return nil, err
+	}
+	if b.format.needsRootIndex() && b.rootIndex == nil {
+		return nil, fmt.Errorf("ocilayout: index style requires SetRootIndex")
+	}
+	p, err := b.buildPlan(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(p.missing) > 0 {
+		return nil, &MissingBlobsError{MissingBlobs: p.missing, OutputGroup: b.missingHint}
+	}
+	return p, nil
 }
 
 func (b *Builder) writeOpts() WriteBlobOptions {

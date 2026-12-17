@@ -5,7 +5,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -232,5 +235,84 @@ func TestMultiRootDockerStorageAliases(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestWriteTarDockerStorageAliases(t *testing.T) {
+	ctx := context.Background()
+	first, _ := goldenImage("amd64", []byte("first"), []byte("A"))
+	second, _ := goldenImage("amd64", []byte("second"), []byte("B"))
+	builder := func(other ManifestInput) *Builder {
+		return New(DockerSave().WithIndexStyle(IndexMultiRoot)).
+			AddRoot(rootInputFromManifest(first, []string{"demo:dev"})).
+			AddRoot(rootInputFromManifest(other, []string{"docker.io/library/demo:dev"}))
+	}
+	sentinel := []byte("archive to preserve")
+	for _, tc := range []struct {
+		name   string
+		exists bool
+	}{
+		{"preserve existing file on conflict", true},
+		{"leave absent path on conflict", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "image.tar")
+			if tc.exists {
+				if err := os.WriteFile(path, sentinel, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := builder(second).WriteTar(ctx, path)
+			if err == nil || !strings.Contains(err.Error(), `conflicting Docker name "docker.io/library/demo:dev"`) {
+				t.Fatalf("expected canonical Docker name conflict, got %v", err)
+			}
+			if tc.exists {
+				got, err := os.ReadFile(path)
+				if err != nil || !bytes.Equal(got, sentinel) {
+					t.Fatalf("existing archive changed: bytes=%q error=%v", got, err)
+				}
+			} else if _, err := os.Lstat(path); !os.IsNotExist(err) {
+				t.Fatalf("archive path must stay absent, got %v", err)
+			}
+		})
+	}
+	t.Run("replace existing file for same digest aliases", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "image.tar")
+		if err := os.WriteFile(path, bytes.Repeat(sentinel, 10000), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var want bytes.Buffer
+		if err := builder(first).WriteToWriter(ctx, &want); err != nil {
+			t.Fatal(err)
+		}
+		if err := builder(first).WriteTar(ctx, path); err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, want.Bytes()) {
+			t.Fatalf("expected complete replacement with Docker-save tar: got %d bytes, want %d", len(got), want.Len())
+		}
+	})
+}
+
+func TestWriteTarCleansUpAfterWriteFailure(t *testing.T) {
+	mi, _ := goldenImage("amd64", []byte("layer"), []byte("other layer"))
+	streamErr := errors.New("synthetic blob stream failure")
+	mi.Layers[0].Blob = Blob{
+		Size: mi.Layers[0].Descriptor.Size,
+		Open: func(context.Context) (io.ReadCloser, int64, error) {
+			return nil, 0, streamErr
+		},
+	}
+	path := filepath.Join(t.TempDir(), "image.tar")
+	err := New(DockerSave()).AddManifest(mi).WriteTar(context.Background(), path)
+	if !errors.Is(err, streamErr) {
+		t.Fatalf("expected blob write error, got %v", err)
+	}
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Fatalf("partial archive must be removed, got %v", err)
 	}
 }
