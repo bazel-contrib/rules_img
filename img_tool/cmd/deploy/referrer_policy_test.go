@@ -2,17 +2,21 @@ package deploy
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/registry"
 	registryv1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/empty"
+	"github.com/google/go-containerregistry/pkg/v1/layout"
 	"github.com/google/go-containerregistry/pkg/v1/mutate"
 	"github.com/google/go-containerregistry/pkg/v1/random"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
@@ -21,6 +25,7 @@ import (
 
 	"github.com/bazel-contrib/rules_img/img_tool/pkg/api"
 	"github.com/bazel-contrib/rules_img/img_tool/pkg/referrers"
+	"github.com/bazel-contrib/rules_img/img_tool/pkg/registryopts"
 )
 
 const (
@@ -299,5 +304,98 @@ func TestWorkerRejectsReferrerFlags(t *testing.T) {
 		if err := rejectWorkerReferrerFlags([]string{"--jobs=4", arg}); err == nil {
 			t.Errorf("rejectWorkerReferrerFlags(%q) succeeded, want an error", arg)
 		}
+	}
+}
+
+// A deterministic local error must not interrupt replacement between removal
+// and publication of the new signatures, even when the push is otherwise valid.
+func TestLoadConflictPreservesReferrers(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		policy referrerPolicy
+	}{
+		{"clear", referrerPolicy{clear: true}},
+		{"replace", referrerPolicy{replaceSameType: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Force the Docker stream path without discovering or using a real daemon.
+			t.Setenv("DOCKER_HOST", "tcp://docker.invalid:2376")
+			t.Setenv("DOCKER_CONFIG", t.TempDir())
+			t.Setenv("LOADER_BINARY", "no-such-test-loader")
+			for _, key := range []string{"IMG_REGISTRY_GATEWAY", "IMG_REGISTRY_PUSH_GATEWAY", "IMG_REGISTRY_PULL_GATEWAY"} {
+				t.Setenv(key, "")
+			}
+			f := newReferrerFixture(t)
+			before := f.listed(t, f.image)
+			var writes atomic.Int32
+			original := remote.DefaultTransport
+			if registryopts.Insecure() {
+				// Use the test transport even if the process cached another one.
+				registryopts.SetInsecure(false)
+				t.Cleanup(func() { registryopts.SetInsecure(true) })
+			}
+			remote.DefaultTransport = handlerRoundTripper{handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet && r.Method != http.MethodHead {
+					writes.Add(1)
+				}
+				f.handler.ServeHTTP(w, r)
+			})}
+			t.Cleanup(func() { remote.DefaultTransport = original })
+
+			// Deploy the fixture's already-generated replacement as a referrer.
+			// Use two independent load roots that collide after Docker qualification.
+			dirs, dm, _ := buildSharedLayerLayouts(t, "reg.example.com", 2, 0)
+			dm.Settings.LoadStrategy = "eager"
+			for i, tag := range []string{"team/demo:dev", "docker.io/team/demo:dev"} {
+				var op api.PushDeployOperation
+				if err := json.Unmarshal(dm.Operations[i], &op); err != nil {
+					t.Fatal(err)
+				}
+				op.Command = "load"
+				b, err := json.Marshal(api.LoadDeployOperation{BaseCommandOperation: op.BaseCommandOperation, Daemon: "docker", Tags: []string{tag}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				dm.Operations[i] = b
+			}
+			dir := t.TempDir()
+			lp, err := layout.Write(dir, empty.Index)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sig := f.signed[0].imgs[0]
+			if err := lp.AppendImage(sig); err != nil {
+				t.Fatal(err)
+			}
+			manifest, err := sig.Manifest()
+			if err != nil {
+				t.Fatal(err)
+			}
+			root := apiDescriptor(f.newSignature)
+			push, err := json.Marshal(api.PushDeployOperation{
+				BaseCommandOperation: api.BaseCommandOperation{Command: "push", RootKind: "manifest", Root: root, Manifests: []api.ManifestDeployInfo{{
+					Descriptor: root, Config: apiDescriptor(manifest.Config), LayerBlobs: []api.LayerBlob{{Descriptor: apiDescriptor(manifest.Layers[0])}},
+				}}},
+				PushTarget: api.PushTarget{Registry: f.repo.RegistryStr(), Repository: f.repo.RepositoryStr()}, Referrer: true,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			dm.Operations = append(dm.Operations, push)
+			raw, err := json.Marshal(dm)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = DeployWithExtras(context.Background(), raw, DeployOptions{Jobs: 1, OCILayouts: append(dirs, dir), Referrers: tc.policy})
+			if err == nil || !strings.Contains(err.Error(), "conflicting containerd name") {
+				t.Errorf("expected a load conflict, got %v", err)
+			}
+			if got := f.listed(t, f.image); !slices.Equal(got, before) {
+				t.Errorf("referrers changed after rejected load: got %v, want %v", got, before)
+			}
+			if n := writes.Load(); n != 0 {
+				t.Errorf("registry mutations before conflict: %d", n)
+			}
+		})
 	}
 }

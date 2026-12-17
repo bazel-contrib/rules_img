@@ -231,21 +231,22 @@ func (s *recordingImageService) Update(_ context.Context, img containerd.Image, 
 func TestContainerdKeepsRequestedDaemonNames(t *testing.T) {
 	vfs := newTestVFS(t)
 	l := NewBuilder(vfs).Build()
+	tasks := newTaskSet(vfs, nil)
 	for _, daemon := range []string{"docker", "containerd"} {
 		op := indexedLoadOp("", "", []string{"demo:dev"})
 		op.Daemon = daemon
 		op.RootKind = "manifest"
 		op.Root = api.Descriptor{Digest: vfs.manifestHash.String()}
-		if err := l.taskSet.addOperation(op, true); err != nil {
+		if err := tasks.addOperation(op, true); err != nil {
 			t.Fatal(err)
 		}
 	}
 	// Both operations share one transfer of the manifest, config and layer.
-	if n := len(l.taskSet.blobs("containerd")); n != 3 {
+	if n := len(tasks.blobs("containerd")); n != 3 {
 		t.Fatalf("got %d blobs, want 3", n)
 	}
 	service := &recordingImageService{}
-	for _, op := range l.taskSet.operations("containerd") {
+	for _, op := range tasks.operations("containerd") {
 		tags, err := l.loadContainerd(context.Background(), service, op)
 		if err != nil {
 			t.Fatal(err)

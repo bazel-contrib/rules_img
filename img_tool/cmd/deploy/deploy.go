@@ -489,6 +489,23 @@ func DeployWithExtras(ctx context.Context, rawRequest []byte, opts DeployOptions
 	// registryopts.EnvLogConcurrency), including on the failure paths below.
 	defer registryopts.LogConcurrencySummary(os.Stderr)
 
+	// Check local names before removing old referrers or staging registry
+	// content. A mixed Docker/containerd batch can only be checked after the
+	// loader has determined which operations share a store.
+	var loads *load.PreparedLoad
+	if len(loadOperations) > 0 {
+		loads, err = load.NewBuilder(vfs).
+			WithPlatforms(opts.PlatformList).
+			WithExtraTags(opts.AdditionalTags).
+			WithOverrideRegistry(opts.OverrideRegistry).
+			WithOverrideRepository(opts.OverrideRepository).
+			Build().Prepare(ctx, loadOperations)
+		if err != nil {
+			return fmt.Errorf("preparing local loads: %w", err)
+		}
+		defer loads.Close()
+	}
+
 	signOpts := signOptions{
 		settingFiles:       opts.SignSettingFiles,
 		defaultSetting:     opts.DefaultSignSetting,
@@ -620,25 +637,10 @@ func DeployWithExtras(ctx context.Context, rawRequest []byte, opts DeployOptions
 			return nil
 		})
 	}
-	if len(loadOperations) > 0 {
+	if loads != nil {
 		g.Go(func() error {
-			builder := load.NewBuilder(vfs)
-			if len(opts.PlatformList) > 0 {
-				builder = builder.WithPlatforms(opts.PlatformList)
-			}
-			if len(opts.AdditionalTags) > 0 {
-				builder = builder.WithExtraTags(opts.AdditionalTags)
-			}
-			// Overrides apply only to split-mode load ops (non-empty
-			// registry/repository); the loader leaves the rules_oci fallback alone.
-			if opts.OverrideRegistry != "" {
-				builder = builder.WithOverrideRegistry(opts.OverrideRegistry)
-			}
-			if opts.OverrideRepository != "" {
-				builder = builder.WithOverrideRepository(opts.OverrideRepository)
-			}
-			// LoadAll prints the loaded tags itself, so we discard the return value
-			_, err := builder.Build().LoadAll(groupCtx, loadOperations)
+			// Run prints the loaded tags itself.
+			_, err := loads.Run(groupCtx)
 			return err
 		})
 	}

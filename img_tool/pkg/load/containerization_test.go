@@ -747,3 +747,66 @@ func TestContainerizationLoadIndexDefaultsToAllPlatforms(t *testing.T) {
 		t.Fatalf("ingested %v, want every platform %v", d.ingested, want)
 	}
 }
+
+// Preparing a batch may acquire a client, but it must not import anything.
+// An error elsewhere in a deployment can prevent Run from being called.
+func TestPreparedLoadLifecycle(t *testing.T) {
+	unsetLoaderBinary(t)
+	t.Setenv("DOCKER_HOST", "tcp://docker.invalid:2376")
+	v := newMemVFS()
+	a := v.addImage(t, testImage(t, "arm64", "a"))
+	b := v.addImage(t, testImage(t, "arm64", "b"))
+	op := v.loadOp(t, a, "demo:dev")
+	for _, mode := range []string{"conflict", "abort", "run"} {
+		t.Run(mode, func(t *testing.T) {
+			d := newFakeDaemon(t)
+			l := newContainerizationLoader(v, d)
+			connects := 0
+			l.connectContainerization = func(ctx context.Context) (containerizationStore, error) {
+				connects++
+				return d.connect(ctx)
+			}
+			ops := []api.IndexedLoadDeployOperation{op}
+			if mode == "conflict" {
+				first, second := v.loadOp(t, a, "team/app:dev"), v.loadOp(t, b, "docker.io/team/app:dev")
+				first.Daemon, second.Daemon = "docker", "docker"
+				ops = append(ops, first, second)
+			}
+			plan, err := l.Prepare(t.Context(), ops)
+			if d.loads != 0 || len(d.ingested) != 0 || connects != 1 {
+				t.Fatalf("preparation: %d loads, %d ingests, %d connections", d.loads, len(d.ingested), connects)
+			}
+			if mode == "conflict" {
+				if err == nil || !strings.Contains(err.Error(), "conflicting containerd name") || plan != nil || !d.closed {
+					t.Fatalf("failed preparation: err=%v, plan=%v, closed=%t", err, plan, d.closed)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer plan.Close()
+			if d.closed {
+				t.Fatal("client closed before the deployment")
+			}
+			if mode == "run" {
+				if _, err := plan.Run(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := plan.Run(t.Context()); err == nil {
+					t.Fatal("ran twice")
+				}
+				if d.loads != 1 || connects != 1 {
+					t.Fatalf("got %d loads and %d connections", d.loads, connects)
+				}
+			}
+			plan.Close()
+			if !d.closed {
+				t.Fatal("client not released")
+			}
+			if _, err := plan.Run(t.Context()); err == nil {
+				t.Fatal("ran after close")
+			}
+		})
+	}
+}
