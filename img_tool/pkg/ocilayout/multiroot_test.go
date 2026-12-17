@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"strings"
 	"testing"
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
@@ -199,5 +200,37 @@ func TestGoldensUnchangedSanity(t *testing.T) {
 	}
 	if got := sha256hex(buf.Bytes()); got != "20993216aafbb2f710cf56af33afdc0bd75ea0e14687dfb4feca5e661dcf1c5c" {
 		t.Errorf("OCILayout single golden changed: %s", got)
+	}
+}
+
+func TestMultiRootDockerStorageAliases(t *testing.T) {
+	a, _ := goldenImage("amd64", []byte("first"), []byte("A"))
+	b, _ := goldenImage("amd64", []byte("second"), []byte("B"))
+	for _, tc := range []struct {
+		name                string
+		format              Format
+		second              ManifestInput
+		firstRef, secondRef string
+		conflict            bool
+	}{
+		{"different Docker roots", DockerSave(), b, "demo:dev", "docker.io/library/demo:dev", true},
+		{"same Docker root", DockerSave(), a, "demo:dev", "docker.io/library/demo:dev", false},
+		{"literal OCI references", OCILayout(), b, "demo:dev", "docker.io/library/demo:dev", false},
+		{"digest-only repository fallback", DockerSave(), b, "reg.example:5000/app", "reg.example:5000/app", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			err := New(tc.format.WithIndexStyle(IndexMultiRoot)).
+				AddRoot(rootInputFromManifest(a, []string{tc.firstRef})).
+				AddRoot(rootInputFromManifest(tc.second, []string{tc.secondRef})).
+				WriteToWriter(context.Background(), &buf)
+			if tc.conflict {
+				if err == nil || !strings.Contains(err.Error(), "docker.io/library/demo:dev") || buf.Len() != 0 {
+					t.Fatalf("want name conflict before output, got %v after %d bytes", err, buf.Len())
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

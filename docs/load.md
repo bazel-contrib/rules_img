@@ -88,6 +88,11 @@ When loading directly into Docker's containerd store, `image_load` uses the
 same qualified key. Explicit `daemon = "containerd"` loads and streams to
 non-Docker daemons keep the configured names instead.
 
+In a batch, `my-app:dev` and `docker.io/library/my-app:dev` name the same
+Docker image. If they refer to different roots, loading into the same store
+or writing a combined Docker-save archive fails rather than silently letting
+one overwrite the other.
+
 ## Platform Selection
 
 When running the load target, you can use the `--platform` flag to filter which platforms to load from multi-platform images:

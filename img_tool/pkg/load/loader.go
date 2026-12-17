@@ -124,6 +124,50 @@ func (l *loader) tags(op api.IndexedLoadDeployOperation) ([]string, error) {
 	return deduplicateAndSort(allTags), nil
 }
 
+func containerdImageName(daemon, tag string) string {
+	if daemon == "docker" {
+		return api.DockerStorageName(tag)
+	}
+	return tag
+}
+
+// Docker and explicit containerd operations can share one store. Resolve
+// overrides and names before writing anything: updating a single key twice
+// would report both images as loaded even though only the last one survived.
+func (l *loader) validateContainerdBindings(ops []api.IndexedLoadDeployOperation) error {
+	if len(ops) < 2 {
+		return nil
+	}
+	type binding struct{ tag, digest string }
+	// Collect Docker claims first, so mixed batches are order-independent
+	// without changing how explicit containerd-only updates are handled.
+	dockerNames := make(map[string]binding)
+	for _, daemon := range []string{"docker", "containerd"} {
+		if daemon == "containerd" && len(dockerNames) == 0 {
+			break
+		}
+		for _, op := range ops {
+			if op.Daemon != daemon {
+				continue
+			}
+			tags, err := l.tags(op)
+			if err != nil {
+				return err
+			}
+			for _, tag := range tags {
+				key := containerdImageName(daemon, tag)
+				if prev, ok := dockerNames[key]; ok && prev.digest != op.Root.Digest {
+					return fmt.Errorf("conflicting containerd name %q: %q (%s) and %q (%s)", key, prev.tag, prev.digest, tag, op.Root.Digest)
+				}
+				if daemon == "docker" {
+					dockerNames[key] = binding{tag, op.Root.Digest}
+				}
+			}
+		}
+	}
+	return nil
+}
+
 func (l *loader) LoadAll(ctx context.Context, ops []api.IndexedLoadDeployOperation) ([]string, error) {
 	ctx = containerd.WithNamespace(ctx, "moby")
 	var pushedTags []string
@@ -184,6 +228,14 @@ func (l *loader) LoadAll(ctx context.Context, ops []api.IndexedLoadDeployOperati
 	for _, op := range ops {
 		if err := l.taskSet.addOperation(op, l.haveContainerd && upgradeDockerLoads); err != nil {
 			return nil, fmt.Errorf("adding operation for daemon %s: %w", op.Daemon, err)
+		}
+	}
+
+	// Direct writes share the containerd queue. Docker CLI streams go to
+	// the selected Docker daemon, which may be a different store.
+	for _, transport := range []string{"containerd", "docker"} {
+		if err := l.validateContainerdBindings(l.taskSet.operations(transport)); err != nil {
+			return nil, err
 		}
 	}
 
@@ -307,11 +359,8 @@ func (l *loader) loadContainerd(ctx context.Context, imageService containerd.Ima
 	}
 	for _, tag := range allTags {
 		img := containerd.Image{
-			Name:   tag,
+			Name:   containerdImageName(op.Daemon, tag),
 			Target: target,
-		}
-		if op.Daemon == "docker" {
-			img.Name = api.DockerStorageName(tag)
 		}
 		_, err = imageService.Create(ctx, img)
 		if err != nil && containerd.IsAlreadyExists(err) {

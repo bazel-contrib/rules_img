@@ -8,6 +8,7 @@ import (
 	"os"
 	"sort"
 
+	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 
@@ -201,10 +202,23 @@ func (b *Builder) buildPlan(ctx context.Context) (*plan, error) {
 		// referenced by their own digest. Descriptors are deduplicated on
 		// (digest, ref.name) so re-adding the same root/tag is a no-op.
 		seen := make(map[string]struct{})
+		dockerNames := make(map[string]v1.Hash)
 		descs := make([]v1.Descriptor, 0, len(b.roots))
 		for _, r := range b.roots {
 			rootDigest := hashBytes(r.ManifestData)
 			for _, d := range b.format.descriptorsForTags(r.OCITags, r.MediaType, r.ManifestData, rootDigest, r.ArtifactType) {
+				// Distinct familiar references may now claim the same Docker
+				// storage key. Never emit an ambiguous binding in a combined tar.
+				if b.format.dockerStorageNames && len(r.OCITags) > 0 {
+					key := d.Annotations[api.AnnotationContainerdImageName]
+					if prev, ok := dockerNames[key]; ok && prev != d.Digest {
+						// Digest-only pushes can share a repository-only annotation.
+						if tag, err := name.NewTag(key, name.WithDefaultTag("")); err == nil && tag.TagStr() != "" {
+							return nil, fmt.Errorf("ocilayout: conflicting Docker name %q for %s and %s", key, prev, d.Digest)
+						}
+					}
+					dockerNames[key] = d.Digest
+				}
 				key := d.Digest.String() + "|" + refName(d)
 				if _, ok := seen[key]; ok {
 					continue
