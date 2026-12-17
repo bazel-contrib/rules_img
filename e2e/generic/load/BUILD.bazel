@@ -81,9 +81,8 @@ image_load(
     visibility = ["//visibility:public"],
 )
 
-# Legacy (rules_oci-compatible) mode: a single full reference with no
-# registry/repository. The name is used verbatim, so this loads an image
-# literally called funny_name:sideloaded (no docker.io/library/ prefix).
+# The loader reports funny_name:sideloaded. Docker's containerd store uses
+# docker.io/library/funny_name:sideloaded for the same image.
 image_load(
     name = "load_bare_name",
     image = ":index",
@@ -189,8 +188,8 @@ image_load(
     visibility = ["//visibility:public"],
 )
 
-# Backwards-compatible mode on the same scratch image: a full-reference tag with
-# no registry/repository must be preserved verbatim (network-free regression).
+# The rules_oci-compatible short name stays in RepoTags even when the
+# Docker-save index uses a qualified containerd name (network-free regression).
 image_load(
     name = "load_scratch_compat",
     image = ":scratch_image",

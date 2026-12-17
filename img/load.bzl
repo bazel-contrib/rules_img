@@ -34,9 +34,7 @@ image_load(
     tag = "latest",
 )
 
-# The rules_oci-compatible form still works: when loading into a daemon the image
-# name is just a string, so a single fully-qualified tag (with no
-# registry/repository) is used verbatim.
+# Without registry/repository, pass the entire reference in tag (as in rules_oci).
 image_load(
     name = "load_legacy",
     image = ":my_image",
@@ -60,10 +58,7 @@ image_load(
 )
 ```
 
-Splitting the name into `registry` / `repository` / `tag` is optional and does
-not change what a local daemon sees; it just keeps the load target aligned with
-a matching `image_push`, making it easy to push the same image to a registry
-later.
+Use the split form to share the same registry and repository with `image_push`.
 
 Then run:
 ```bash
@@ -73,20 +68,23 @@ bazel run //:load
 
 ## Image names
 
-The loaded image name is exactly the name you configure. `rules_img` does not
-apply Docker's reference normalization: nothing is prepended to the name, and
-the `library/` namespace of Docker Hub official images is never added, so
-`tag = "my-app:latest"` loads an image literally called `my-app:latest`. The one
-thing filled in is the tag: a reference written without one is loaded as
-`:latest`, because an untagged name is not something `docker load` accepts. A
-name that cannot be a valid image reference fails the build rather than being
-silently rewritten.
+`image_load` keeps short names such as `my-app:dev` in its output and in
+`manifest.json`'s `RepoTags`. A name without a tag defaults to `:latest`.
+Invalid image references fail the build.
 
-Note that a short name like `my-app:latest` is not a fully-qualified reference.
-Tools that insist on one — most notably `docker` with the containerd image
-store, which hides images whose name is not canonical — need a name that
-includes a registry, e.g. `docker.io/library/my-app:latest` or the
-`registry`/`repository` split above.
+Docker looks up images in its containerd store by a fully qualified name.
+For example, Docker looks up `my-app:dev` as `docker.io/library/my-app:dev`
+and `team/sub/my-app:dev` as `docker.io/team/sub/my-app:dev`. This is a local
+storage key, not a request to contact Docker Hub.
+
+The `tarball` output group, the `docker-save` sink, `daemon = "tar"` and the
+stream sent to `docker image load` use that key for `io.containerd.image.name`
+in `index.json`. This does not change `org.opencontainers.image.ref.name`
+(which honors `oci_ref_name`) or `com.apple.containerization.image.name`.
+
+When loading directly into Docker's containerd store, `image_load` uses the
+same qualified key. Explicit `daemon = "containerd"` loads and streams to
+non-Docker daemons keep the configured names instead.
 
 ## Platform Selection
 

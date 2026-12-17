@@ -274,18 +274,13 @@ Key features:
 
 The rule produces an executable that can be run with `bazel run`.
 
-Image names: when loading into a local daemon the image name is ultimately just
-a string, so a single fully-qualified `tag` (the rules_oci-compatible form) is
-all a daemon needs. The rule also accepts the same `registry` / `repository` /
-`tag` split as `image_push`; the loaded name is simply reconstructed as
-`{registry}/{repository}:{tag}` (a `registry` may include a port). Splitting it
-out is purely a convenience: it keeps the load target aligned with a matching
-`image_push` so the same image is easy to push to a registry later.
+Image names: pass a reference in `tag` (the `rules_oci`-compatible form), or
+use the same `registry` / `repository` / `tag` split as `image_push`. The split
+form constructs `{registry}/{repository}:{tag}` and supports registry ports.
 
-The resulting name is used verbatim: nothing is prepended to it and no
-`library/` namespace is inserted, so `tag = "my-app:latest"` really loads
-`my-app:latest`. Only a missing tag is filled in with `:latest`; a name that is
-not a valid image reference fails the build.
+Short names such as `my-app:dev` stay short in the loader output and `RepoTags`.
+Docker's containerd store uses `docker.io/library/my-app:dev` instead. See
+[Image names](#image-names) for archive annotations and other daemons.
 
 When the registry and repository are only known at build time, `destination_file`
 takes their place: a file containing `{registry}/{repository}`, which puts the
@@ -324,8 +319,7 @@ image_load(
     daemon = "containerd",  # Explicitly use containerd
 )
 
-# The rules_oci-compatible form still works: a single fully-qualified tag with no
-# registry/repository is used verbatim as the loaded image name.
+# Without registry/repository, pass the entire reference in tag (as in rules_oci).
 image_load(
     name = "load_legacy",
     image = ":my_app",
