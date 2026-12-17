@@ -207,13 +207,13 @@ func pullFromRegistry(ctx context.Context, registry, repository, tag, digest str
 	subjects := []string{desc.Descriptor.Digest.String()}
 	// The root index, whose entries name the BuildKit attestations of its children.
 	var rootIndex []byte
-	var layers []registryv1.Layer
+	var candidates []layerTransfer
 	if desc.Descriptor.MediaType.IsImage() {
 		image, err := desc.Image()
 		if err != nil {
 			return fmt.Errorf("getting image from descriptor: %w", err)
 		}
-		layers, err = downloadImage(image, store)
+		candidates, err = downloadImage(image, store)
 		if err != nil {
 			return fmt.Errorf("downloading image: %w", err)
 		}
@@ -222,7 +222,7 @@ func pullFromRegistry(ctx context.Context, registry, repository, tag, digest str
 		if err != nil {
 			return fmt.Errorf("getting index from descriptor: %w", err)
 		}
-		layers, err = downloadIndex(ctx, index, store, concurrency, platformFilters)
+		candidates, err = downloadIndex(ctx, index, store, concurrency, platformFilters)
 		if err != nil {
 			return fmt.Errorf("downloading index: %w", err)
 		}
@@ -248,10 +248,9 @@ func pullFromRegistry(ctx context.Context, registry, repository, tag, digest str
 	if err != nil {
 		return fmt.Errorf("downloading referrers: %w", err)
 	}
-	if layerHandling != "eager" {
-		layers = referrerLayers
-	} else {
-		layers = append(layers, referrerLayers...)
+	layers := referrerLayers
+	if layerHandling == "eager" {
+		layers = append(eagerLayers(candidates), referrerLayers...)
 	}
 	if len(layers) == 0 {
 		return nil
@@ -290,6 +289,46 @@ func pullFromRegistry(ctx context.Context, registry, repository, tag, digest str
 	return nil
 }
 
+type layerTransfer struct {
+	layer  registryv1.Layer
+	digest registryv1.Hash
+	size   int64 // Zero means keep every occurrence of this digest.
+}
+
+func newLayerTransfer(layer registryv1.Layer, d registryv1.Descriptor, config registryv1.Hash) layerTransfer {
+	c := layerTransfer{layer: layer, digest: d.Digest}
+	if d.Digest.Algorithm == "sha256" && len(d.Digest.Hex) == 2*sha256.Size && d.Digest != config &&
+		d.MediaType.IsLayer() && len(d.URLs) == 0 && d.Data == nil && d.Size > 0 {
+		c.size = d.Size
+	}
+	return c
+}
+
+// Deduplicate registry transfers, never manifest entries. Inspect every occurrence
+// before scheduling: a later exception or size conflict rules out the whole digest.
+func eagerLayers(candidates []layerTransfer) []registryv1.Layer {
+	sizes := make(map[registryv1.Hash]int64, len(candidates))
+	for _, c := range candidates {
+		if size, seen := sizes[c.digest]; !seen {
+			sizes[c.digest] = c.size
+		} else if size != c.size {
+			sizes[c.digest] = 0
+		}
+	}
+	layers := make([]registryv1.Layer, 0, len(candidates))
+	for _, c := range candidates {
+		size, pending := sizes[c.digest]
+		if !pending {
+			continue
+		}
+		layers = append(layers, c.layer)
+		if size > 0 {
+			delete(sizes, c.digest)
+		}
+	}
+	return layers
+}
+
 type manifestJob struct {
 	index registryv1.ImageIndex
 	desc  registryv1.Descriptor
@@ -298,7 +337,7 @@ type manifestJob struct {
 }
 
 type manifestResult struct {
-	layers []registryv1.Layer
+	layers []layerTransfer
 	err    error
 }
 
@@ -366,7 +405,7 @@ func filterManifests(descriptors []registryv1.Descriptor, filters []platformFilt
 	return filtered
 }
 
-func downloadIndex(ctx context.Context, index registryv1.ImageIndex, store *blobstore.Store, concurrency int, platformFilters []platformFilter) ([]registryv1.Layer, error) {
+func downloadIndex(ctx context.Context, index registryv1.ImageIndex, store *blobstore.Store, concurrency int, platformFilters []platformFilter) ([]layerTransfer, error) {
 	indexManifest, err := index.IndexManifest()
 	if err != nil {
 		return nil, fmt.Errorf("getting index manifest: %w", err)
@@ -409,7 +448,7 @@ func downloadIndex(ctx context.Context, index registryv1.ImageIndex, store *blob
 		close(results)
 	}()
 
-	var allLayers []registryv1.Layer
+	var allLayers []layerTransfer
 	for result := range results {
 		if result.err != nil {
 			return nil, result.err
@@ -420,7 +459,7 @@ func downloadIndex(ctx context.Context, index registryv1.ImageIndex, store *blob
 	return allLayers, nil
 }
 
-func processManifest(index registryv1.ImageIndex, desc registryv1.Descriptor, store *blobstore.Store, i int) ([]registryv1.Layer, error) {
+func processManifest(index registryv1.ImageIndex, desc registryv1.Descriptor, store *blobstore.Store, i int) ([]layerTransfer, error) {
 	image, err := index.Image(desc.Digest)
 	if err != nil {
 		return nil, fmt.Errorf("getting image %d from index: %w", i, err)
@@ -444,7 +483,7 @@ func processManifest(index registryv1.ImageIndex, desc registryv1.Descriptor, st
 	return imageLayers, nil
 }
 
-func downloadImage(image registryv1.Image, store *blobstore.Store) ([]registryv1.Layer, error) {
+func downloadImage(image registryv1.Image, store *blobstore.Store) ([]layerTransfer, error) {
 	// download the config
 	configHash, err := image.ConfigName()
 	if err != nil {
@@ -462,7 +501,21 @@ func downloadImage(image registryv1.Image, store *blobstore.Store) ([]registryv1
 		return nil, fmt.Errorf("writing config file: %w", err)
 	}
 
-	return image.Layers()
+	// Mirror the remote image's Layers method, retaining each descriptor.
+	// Looking up metadata by digest alone would see only the first match.
+	manifest, err := image.Manifest()
+	if err != nil {
+		return nil, err
+	}
+	layers := make([]layerTransfer, 0, len(manifest.Layers))
+	for _, d := range manifest.Layers {
+		layer, err := image.LayerByDigest(d.Digest)
+		if err != nil {
+			return nil, err
+		}
+		layers = append(layers, newLayerTransfer(layer, d, manifest.Config.Digest))
+	}
+	return layers, nil
 }
 
 // downloadReferrers stores each referrer manifest and its config, and returns
