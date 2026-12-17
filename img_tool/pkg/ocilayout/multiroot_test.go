@@ -316,3 +316,42 @@ func TestWriteTarCleansUpAfterWriteFailure(t *testing.T) {
 		t.Fatalf("partial archive must be removed, got %v", err)
 	}
 }
+
+// An untagged root can still supply a storage name through its manifest.
+func TestMultiRootInheritedDockerName(t *testing.T) {
+	const key = "docker.io/library/demo:dev"
+	a, _ := goldenImage("amd64", []byte("first"), []byte("A"))
+	b, _ := goldenImage("amd64", []byte("second"), []byte("B"))
+	a.Manifest.Annotations = map[string]string{"io.containerd.image.name": key}
+	var err error
+	a.ManifestData, err = json.Marshal(a.Manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inherited := rootInputFromManifest(a, nil)
+	tagged := rootInputFromManifest(b, []string{"demo:dev"})
+	for _, tc := range []struct {
+		name          string
+		first, second RootInput
+		conflict      bool
+	}{
+		{"inherited first", inherited, tagged, true},
+		{"inherited last", tagged, inherited, true},
+		{"same digest", inherited, rootInputFromManifest(a, []string{"demo:dev"}), false},
+		{"name overridden", rootInputFromManifest(a, []string{"different:dev"}), tagged, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			err := New(DockerSave().WithIndexStyle(IndexMultiRoot)).
+				AddRoot(tc.first).AddRoot(tc.second).
+				WriteToWriter(t.Context(), &buf)
+			if tc.conflict {
+				if err == nil || !strings.Contains(err.Error(), key) || buf.Len() != 0 {
+					t.Fatalf("want conflict before output, got %v after %d bytes", err, buf.Len())
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

@@ -215,10 +215,14 @@ func (b *Builder) buildPlan(ctx context.Context) (*plan, error) {
 		for _, r := range b.roots {
 			rootDigest := hashBytes(r.ManifestData)
 			for _, d := range b.format.descriptorsForTags(r.OCITags, r.MediaType, r.ManifestData, rootDigest, r.ArtifactType) {
-				// Distinct familiar references may now claim the same Docker
-				// storage key. Never emit an ambiguous binding in a combined tar.
-				if b.format.dockerStorageNames && len(r.OCITags) > 0 {
-					key := d.Annotations[api.AnnotationContainerdImageName]
+				refKey := d.Digest.String() + "|" + refName(d)
+				if _, ok := seen[refKey]; ok {
+					continue
+				}
+				seen[refKey] = struct{}{}
+				// Check the actual storage key, including names inherited
+				// from an untagged root's annotations.
+				if key := d.Annotations[api.AnnotationContainerdImageName]; b.format.dockerStorageNames && key != "" {
 					if prev, ok := dockerNames[key]; ok && prev != d.Digest {
 						// Digest-only pushes can share a repository-only annotation.
 						if tag, err := name.NewTag(key, name.WithDefaultTag("")); err == nil && tag.TagStr() != "" {
@@ -227,11 +231,6 @@ func (b *Builder) buildPlan(ctx context.Context) (*plan, error) {
 					}
 					dockerNames[key] = d.Digest
 				}
-				key := d.Digest.String() + "|" + refName(d)
-				if _, ok := seen[key]; ok {
-					continue
-				}
-				seen[key] = struct{}{}
 				descs = append(descs, d)
 			}
 			if r.IsIndex {
