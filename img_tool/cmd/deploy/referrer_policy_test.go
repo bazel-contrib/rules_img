@@ -46,6 +46,8 @@ func (h handlerRoundTripper) RoundTrip(req *http.Request) (*http.Response, error
 	if served.Body == nil {
 		served.Body = http.NoBody
 	}
+	// RoundTrippers must close the request body, including file-backed blob uploads.
+	defer served.Body.Close()
 	rec := httptest.NewRecorder()
 	h.handler.ServeHTTP(rec, served)
 	resp := rec.Result()
