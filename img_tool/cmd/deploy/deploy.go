@@ -543,6 +543,15 @@ func DeployWithExtras(ctx context.Context, rawRequest []byte, opts DeployOptions
 			if referrerWriter, err = newReferrerWriter(pushTransport, opts.Jobs); err != nil {
 				return err
 			}
+			// Even a prepared daemon can become unavailable. Finish the load
+			// before deleting referrers so a local failure cannot prevent
+			// their replacement. Keep ordinary pushes and loads concurrent.
+			if loads != nil && len(plan.kinds) != 0 {
+				if _, err := loads.Run(ctx); err != nil {
+					return fmt.Errorf("loading images before referrer removal: %w", err)
+				}
+				loads = nil // already run; the deferred Close still owns the plan
+			}
 			if err := plan.removeExisting(ctx, referrerWriter, opts.Referrers, opts.Jobs, os.Stderr); err != nil {
 				return err
 			}

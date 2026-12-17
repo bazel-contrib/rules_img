@@ -7,6 +7,8 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -307,21 +309,58 @@ func TestWorkerRejectsReferrerFlags(t *testing.T) {
 	}
 }
 
-// A deterministic local error must not interrupt replacement between removal
-// and publication of the new signatures, even when the push is otherwise valid.
-func TestLoadConflictPreservesReferrers(t *testing.T) {
+// Act as the Docker CLI on all platforms. Save one input stream per invocation.
+func TestMain(m *testing.M) {
+	if dir := os.Getenv("RULES_IMG_TEST_LOAD_DIR"); dir != "" {
+		if !slices.Equal(os.Args[1:], []string{"image", "load"}) {
+			os.Exit(2)
+		}
+		f, err := os.CreateTemp(dir, "load-*")
+		if err != nil {
+			os.Exit(3)
+		}
+		_, err = io.Copy(f, os.Stdin)
+		if f.Close() != nil || err != nil {
+			os.Exit(4)
+		}
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+// Neither preparation nor execution of a local load should interrupt replacement
+// between removal and publication of the new referrer.
+func TestLoadBeforeReferrerRemoval(t *testing.T) {
+	const conflict = "conflicting containerd name"
+	const missingLoader = "no-such-test-loader"
+	clear := referrerPolicy{clear: true}
+	replace := referrerPolicy{replaceSameType: true}
 	for _, tc := range []struct {
-		name   string
-		policy referrerPolicy
+		name    string
+		policy  referrerPolicy
+		wantErr string
 	}{
-		{"clear", referrerPolicy{clear: true}},
-		{"replace", referrerPolicy{replaceSameType: true}},
+		{"clear/conflict", clear, conflict},
+		{"replace/conflict", replace, conflict},
+		{"clear/loader failure", clear, missingLoader},
+		{"replace/loader failure", replace, missingLoader},
+		{"clear/success", clear, ""},
+		{"replace/success", replace, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// Force the Docker stream path without discovering or using a real daemon.
 			t.Setenv("DOCKER_HOST", "tcp://docker.invalid:2376")
 			t.Setenv("DOCKER_CONFIG", t.TempDir())
-			t.Setenv("LOADER_BINARY", "no-such-test-loader")
+			loads := t.TempDir()
+			t.Setenv("LOADER_BINARY", filepath.Join(loads, missingLoader))
+			if tc.wantErr == "" {
+				self, err := os.Executable()
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("LOADER_BINARY", self)
+				t.Setenv("RULES_IMG_TEST_LOAD_DIR", loads)
+			}
 			for _, key := range []string{"IMG_REGISTRY_GATEWAY", "IMG_REGISTRY_PUSH_GATEWAY", "IMG_REGISTRY_PULL_GATEWAY"} {
 				t.Setenv(key, "")
 			}
@@ -343,10 +382,14 @@ func TestLoadConflictPreservesReferrers(t *testing.T) {
 			t.Cleanup(func() { remote.DefaultTransport = original })
 
 			// Deploy the fixture's already-generated replacement as a referrer.
-			// Use two independent load roots that collide after Docker qualification.
+			// Only the preflight cases collide after Docker qualification.
 			dirs, dm, _ := buildSharedLayerLayouts(t, "reg.example.com", 2, 0)
 			dm.Settings.LoadStrategy = "eager"
-			for i, tag := range []string{"team/demo:dev", "docker.io/team/demo:dev"} {
+			tags := []string{"team/demo:dev", "team/demo:other"}
+			if tc.wantErr == conflict {
+				tags[1] = "docker.io/team/demo:dev"
+			}
+			for i, tag := range tags {
 				var op api.PushDeployOperation
 				if err := json.Unmarshal(dm.Operations[i], &op); err != nil {
 					t.Fatal(err)
@@ -387,15 +430,55 @@ func TestLoadConflictPreservesReferrers(t *testing.T) {
 				t.Fatal(err)
 			}
 			err = DeployWithExtras(context.Background(), raw, DeployOptions{Jobs: 1, OCILayouts: append(dirs, dir), Referrers: tc.policy})
-			if err == nil || !strings.Contains(err.Error(), "conflicting containerd name") {
-				t.Errorf("expected a load conflict, got %v", err)
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				checkLoadedTags(t, loads, tags)
+				want := digestList(f.newSignature)
+				if tc.policy.replaceSameType {
+					want = digestList(f.newSignature, f.oldSBOM, f.sameSBOM, f.oldOther)
+				}
+				if got := f.listed(t, f.image); !slices.Equal(got, want) {
+					t.Errorf("referrers after successful load: got %v, want %v", got, want)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Errorf("expected %q, got %v", tc.wantErr, err)
+			} else if tc.wantErr == missingLoader && !strings.Contains(err.Error(), "loading image via docker") {
+				t.Errorf("expected stream execution failure after preparation, got %v", err)
 			}
 			if got := f.listed(t, f.image); !slices.Equal(got, before) {
 				t.Errorf("referrers changed after rejected load: got %v, want %v", got, before)
 			}
 			if n := writes.Load(); n != 0 {
-				t.Errorf("registry mutations before conflict: %d", n)
+				t.Errorf("registry mutations despite load failure: %d", n)
 			}
 		})
+	}
+}
+
+func checkLoadedTags(t *testing.T, dir string, want []string) {
+	t.Helper()
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, file := range files {
+		data, err := os.ReadFile(filepath.Join(dir, file.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var entries []struct{ RepoTags []string }
+		if err := json.Unmarshal(tarFile(t, data, "manifest.json"), &entries); err != nil || len(entries) != 1 || len(entries[0].RepoTags) != 1 {
+			t.Fatalf("expected one tagged image per load, got %v: %v", entries, err)
+		}
+		got = append(got, entries[0].RepoTags[0])
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("loader invocations = %v, want exactly one per tag %v", got, want)
 	}
 }
