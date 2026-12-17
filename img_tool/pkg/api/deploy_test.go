@@ -258,3 +258,25 @@ func TestLoadDeployOperationOmitsEmptyDestination(t *testing.T) {
 		t.Fatalf("ImageNames() = %v", got)
 	}
 }
+
+func TestDockerStorageName(t *testing.T) {
+	const digest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	for ref, want := range map[string]string{
+		"demo:dev":                  "docker.io/library/demo:dev",
+		"a:1":                       "docker.io/library/a:1",
+		"team/sub/demo:dev":         "docker.io/team/sub/demo:dev",
+		"index.docker.io/demo:dev":  "docker.io/library/demo:dev",
+		"docker.io/demo:dev":        "docker.io/library/demo:dev",
+		"docker.io/team/demo:dev":   "docker.io/team/demo:dev",
+		"localhost/demo:dev":        "localhost/demo:dev",
+		"example.org:5000/demo:dev": "example.org:5000/demo:dev",
+		"[::1]:5000/demo:dev":       "[::1]:5000/demo:dev",
+		"team/demo":                 "team/demo",
+		"demo@" + digest:            "demo@" + digest,
+		"demo:dev@" + digest:        "demo:dev@" + digest,
+	} {
+		if got := DockerStorageName(ref); got != want {
+			t.Errorf("DockerStorageName(%q) = %q, want %q", ref, got, want)
+		}
+	}
+}

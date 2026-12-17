@@ -39,6 +39,18 @@ type SparseLayerDescriptor struct {
 	Annotations map[string]string `json:"annotations,omitempty"`
 }
 
+// Docker save uses the familiar spelling in manifest.json but the qualified
+// name for containerd. Do not rewrite inherited annotations on untagged images.
+func (f Format) descriptorsForTags(tags []string, mediaType types.MediaType, data []byte, digest v1.Hash, artifactType string) []v1.Descriptor {
+	descs := DescriptorsForTags(tags, mediaType, data, digest, artifactType, f.tagOnly())
+	if f.dockerStorageNames {
+		for i, tag := range tags {
+			descs[i].Annotations[api.AnnotationContainerdImageName] = api.DockerStorageName(tag)
+		}
+	}
+	return descs
+}
+
 // DescriptorsForTags generates descriptors for the given content and tags.
 // Tooling that ingests OCI layouts (containerd load, docker image load,
 // container load, ...) recovers image names from the root index descriptors

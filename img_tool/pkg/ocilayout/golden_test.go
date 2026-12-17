@@ -148,7 +148,7 @@ func TestGoldenDockerSaveSingle(t *testing.T) {
 		"blobs/sha256/9d99a75171aea000c711b34c0e5e3f28d3d537dd99d110eafbfbc2bd8e52c2bf",
 		"blobs/sha256/b71a61ac32fda57eb383c5680ebfa3c6f7a8f6a3697089a3b6bf6c6c9d9de1e7",
 		"blobs/sha256/e6f512c37cfc7dd2ad75879d145bb97d19e741f4167a73d07befaceae7b61bb1",
-	}, "a06fa8454741962a363c86ec829dad9d90ecb2213f25c43211f9b3a613c55ae0")
+	}, "dc927e870ea277a2b9de28f6ac143628bf9cfd57e9b8afe1163c1a73aacdb161")
 }
 
 func TestGoldenDockerSaveIndex(t *testing.T) {
@@ -178,7 +178,7 @@ func TestGoldenDockerSaveIndex(t *testing.T) {
 		"blobs/sha256/d8a71b73f625ed08354bca4bdd7fa8d0e957b0b9ab8f385e42ddee00d5a60358",
 		"blobs/sha256/e79587156ac9da223079eaea3799dfe2d147b599528f772fc0c331ba170765a4",
 		"blobs/sha256/f2eab175268c0a9100190111a71471dc4db7a71a768a984944776d528b787bf8",
-	}, "df5df185012bfb680773d1fee717ac323623bfc13d4aac9da80e37479516591d")
+	}, "1e4c3a297cc617dbf8fe25f9228df017b2ffaeecf908d04fc36b24d5ee0a6e6b")
 }
 
 func TestGoldenOCILayoutSingle(t *testing.T) {

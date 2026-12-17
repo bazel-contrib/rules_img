@@ -375,6 +375,9 @@ func (l *loader) streamDockerTar(ctx context.Context, op api.IndexedLoadDeployOp
 		return nil, err
 	}
 
+	// Podman, generic and Apple loaders also use this archive format but
+	// do not opt in to Docker's containerd storage convention.
+	format := ocilayout.DockerSave().WithDockerStorageNames(op.Daemon == "docker" || op.Daemon == "tar")
 	blobSource := &vfsBlobSource{vfs: l.vfs}
 	progressFn := func(ctx context.Context, size int64, name string) io.Writer {
 		pw, err := progress.Writer(ctx, size, name)
@@ -402,7 +405,7 @@ func (l *loader) streamDockerTar(ctx context.Context, op api.IndexedLoadDeployOp
 			return nil, err
 		}
 
-		b := ocilayout.New(ocilayout.DockerSave().WithIndexStyle(ocilayout.IndexWrapping)).
+		b := ocilayout.New(format.WithIndexStyle(ocilayout.IndexWrapping)).
 			WithTags(tags).
 			WithOCITags(tags).
 			WithProgress(progressFn).
@@ -449,7 +452,7 @@ func (l *loader) streamDockerTar(ctx context.Context, op api.IndexedLoadDeployOp
 		if err != nil {
 			return nil, err
 		}
-		b := ocilayout.New(ocilayout.DockerSave()).
+		b := ocilayout.New(format).
 			WithTags(tags).
 			WithOCITags(tags).
 			WithProgress(progressFn).

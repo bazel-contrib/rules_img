@@ -386,8 +386,8 @@ func QualifyLoadTags(registry, repository string, tags []string) []string {
 	return names
 }
 
-// NormalizeLoadReference validates a load image reference and returns the name
-// that is handed to the daemon (or written to a docker-save tarball).
+// NormalizeLoadReference validates a load image reference and returns the
+// user-facing name (including RepoTags in Docker-save archives).
 //
 // Unlike Docker's own reference normalization it never invents a registry and
 // never inserts the "library/" namespace: a load target's image name is exactly
@@ -409,6 +409,19 @@ func NormalizeLoadReference(ref string) (string, error) {
 		return ref + ":" + name.DefaultTag, nil
 	}
 	return ref, nil
+}
+
+// DockerStorageName returns the key Docker looks up in its containerd image
+// store. Keep the configured name for display, RepoTags and other runtimes.
+// A repository-only fallback or digest reference must not acquire a tag.
+func DockerStorageName(ref string) string {
+	tag, err := name.NewTag(ref, name.WithDefaultTag(""))
+	if err != nil || tag.TagStr() == "" || tag.RegistryStr() != name.DefaultRegistry {
+		return ref
+	}
+	// go-containerregistry uses index.docker.io for Docker Hub; Docker's
+	// storage domain is docker.io. RepositoryStr adds library/ if needed.
+	return "docker.io/" + tag.RepositoryStr() + ":" + tag.TagStr()
 }
 
 // NormalizeLoadReferences applies NormalizeLoadReference to every reference,

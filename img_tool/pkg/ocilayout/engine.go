@@ -142,7 +142,7 @@ func (b *Builder) buildPlan(ctx context.Context) (*plan, error) {
 
 	case IndexAnnotated:
 		m := b.manifests[0]
-		descs := DescriptorsForTags(b.ociTags, api.ImageManifestMediaType(m.Manifest.MediaType), m.ManifestData, hashBytes(m.ManifestData), artifactTypeOf(m.Manifest), b.format.tagOnly())
+		descs := b.format.descriptorsForTags(b.ociTags, api.ImageManifestMediaType(m.Manifest.MediaType), m.ManifestData, hashBytes(m.ManifestData), artifactTypeOf(m.Manifest))
 		data, err := marshalIndent(v1.IndexManifest{SchemaVersion: 2, MediaType: mediaTypeOCIImageIndex, Manifests: descs})
 		if err != nil {
 			return nil, err
@@ -158,7 +158,7 @@ func (b *Builder) buildPlan(ctx context.Context) (*plan, error) {
 
 	case IndexWrapping:
 		indexDigest := hashBytes(rootBytes)
-		descs := DescriptorsForTags(b.ociTags, types.OCIImageIndex, rootBytes, indexDigest, "", b.format.tagOnly())
+		descs := b.format.descriptorsForTags(b.ociTags, types.OCIImageIndex, rootBytes, indexDigest, "")
 		data, err := marshalIndent(v1.IndexManifest{SchemaVersion: 2, MediaType: mediaTypeOCIImageIndex, Manifests: descs})
 		if err != nil {
 			return nil, err
@@ -204,7 +204,7 @@ func (b *Builder) buildPlan(ctx context.Context) (*plan, error) {
 		descs := make([]v1.Descriptor, 0, len(b.roots))
 		for _, r := range b.roots {
 			rootDigest := hashBytes(r.ManifestData)
-			for _, d := range DescriptorsForTags(r.OCITags, r.MediaType, r.ManifestData, rootDigest, r.ArtifactType, b.format.tagOnly()) {
+			for _, d := range b.format.descriptorsForTags(r.OCITags, r.MediaType, r.ManifestData, rootDigest, r.ArtifactType) {
 				key := d.Digest.String() + "|" + refName(d)
 				if _, ok := seen[key]; ok {
 					continue
