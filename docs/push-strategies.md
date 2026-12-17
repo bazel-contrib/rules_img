@@ -2,6 +2,16 @@
 
 rules_img supports multiple push strategies optimized for different scenarios. Each strategy offers unique trade-offs between performance, infrastructure requirements, and use cases.
 
+## Explicit registry destinations
+
+For `img deploy`, use a dotted registry name (such as `registry.example`), a
+host with a port (`registry:5000`), or `localhost`. A bare host such as
+`registry` in `registry/team/app` would be parsed as a Docker Hub namespace.
+The deploy command rejects this ambiguity for pushes and registry tags after
+applying `--registry` and `--repository` overrides. The same check applies to
+worker requests and local sinks. Use a dotted placeholder for sink-only tests.
+Local image loads can still use unqualified names.
+
 ## Eager Push
 
 ### Overview

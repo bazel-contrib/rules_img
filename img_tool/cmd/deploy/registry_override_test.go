@@ -19,6 +19,7 @@ import (
 
 	"github.com/bazel-contrib/rules_img/img_tool/pkg/api"
 	"github.com/bazel-contrib/rules_img/img_tool/pkg/persistentworker"
+	"github.com/bazel-contrib/rules_img/img_tool/pkg/registryopts"
 )
 
 // Exercise both entry points against a registry that requires source pull scope
@@ -164,5 +165,146 @@ func TestDeployRegistryOverrideCrossMount(t *testing.T) {
 				destination.assertMountsCarryNoOrigin(t)
 			})
 		}
+	}
+}
+
+// A valid first operation must not reach even a local sink if a later
+// destination would be interpreted as a repository on Docker Hub.
+func TestDeployExplicitRegistry(t *testing.T) {
+	for _, key := range []string{"IMG_REGISTRY_GATEWAY", "IMG_REGISTRY_PUSH_GATEWAY", "IMG_REGISTRY_PULL_GATEWAY", "IMG_REAPI_ENDPOINT", "IMG_DISK_CACHE", "IMG_CAS_CACHE"} {
+		t.Setenv(key, "")
+	}
+	t.Setenv("DOCKER_CONFIG", t.TempDir())
+	layout, dm := buildLayoutAndManifest(t, "registry.example", "team/first", []string{"first"})
+	var op api.PushDeployOperation
+	if err := json.Unmarshal(dm.Operations[0], &op); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, command, registry, repository  string
+		overrideRegistry, overrideRepository string
+		afterPush, reject                    bool
+	}{
+		{"later push", "push", "registry", "team/app", "", "", true, true},
+		{"later tag", "registry_tag", "registry", "app", "", "", true, true},
+		{"push override", "push", "registry.example", "app", "mirror", "", false, true},
+		{"tag override", "registry_tag", "registry.example", "app", "mirror", "", false, true},
+		{"missing host", "push", "", "app", "", "", false, true},
+		{"path in host", "push", "registry.example/team", "app", "", "", false, true},
+		{"missing repository", "push", "registry.example", "", "", "", false, true},
+		{"invalid repository override", "push", "registry.example", "app", "", "app:tag", false, true},
+		{"valid override", "push", "registry", "bad:tag", "mirror:5000", "team/app", false, false},
+		{"valid tag override", "registry_tag", "registry", "team/app", "localhost", "", true, false},
+		{"uppercase bare host", "push", "Registry", "team/app", "", "", false, true},
+		{"localhost", "push", "localhost", "app", "", "", false, false},
+		{"port", "push", "registry:5000", "app", "", "", false, false},
+		{"hub", "push", "docker.io", "app", "", "", false, false},
+		{"hub canonical", "push", "index.docker.io", "library/app", "", "", false, false},
+		{"dotted path", "push", "registry.example", "team.example/app", "", "", false, false},
+		{"local name", "load", "local", "app", "", "", false, false},
+		{"local override", "load", "registry.example", "app", "local", "", false, false},
+		{"verbatim load", "load", "", "", "local", "", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := dm
+			target := op
+			target.Command = tc.command
+			target.PushTarget = api.PushTarget{Registry: tc.registry, Repository: tc.repository, Tags: []string{"second"}}
+			data, err := json.Marshal(target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Operations = []json.RawMessage{data}
+			if tc.afterPush {
+				req.Operations = []json.RawMessage{dm.Operations[0], data}
+				req.Settings.BlobRepository = "team/staging"
+			}
+			raw, err := json.Marshal(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			file := filepath.Join(t.TempDir(), "deploy.json")
+			if err := os.WriteFile(file, raw, 0600); err != nil {
+				t.Fatal(err)
+			}
+			want := fmt.Sprintf("%s operation %d", tc.command, len(req.Operations)-1)
+			if tc.afterPush && tc.reject {
+				t.Run("before registry I/O", func(t *testing.T) {
+					// Exercise the non-sink path with staging and referrer removal enabled.
+					previous := remote.DefaultTransport
+					t.Cleanup(func() { remote.DefaultTransport = previous })
+					if registryopts.Insecure() {
+						// Use the test transport rather than a cached TLS transport.
+						registryopts.SetInsecure(false)
+						t.Cleanup(func() { registryopts.SetInsecure(true) })
+					}
+					remote.DefaultTransport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+						t.Error("unexpected registry request")
+						return nil, fmt.Errorf("unexpected registry request")
+					})
+					err := DeployWithExtras(t.Context(), raw, DeployOptions{Jobs: 1, OCILayouts: []string{layout}, Referrers: referrerPolicy{clear: true}})
+					if err == nil || !strings.Contains(err.Error(), want) {
+						t.Errorf("got %v, want error for %s", err, want)
+					}
+					h, err := newDeployWorkerHandler(t.Context(), 1, "", dedupFlags{}, "none")
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer h.Close()
+					_, err = h.processRequest(t.Context(), persistentworker.WorkRequest{Arguments: []string{"--request-file=" + file, "--oci-layout=" + layout}})
+					if err == nil || !strings.Contains(err.Error(), want) {
+						t.Errorf("worker got %v, want error for %s", err, want)
+					}
+				})
+			}
+			for _, mode := range []string{"one-shot", "worker", "global"} {
+				t.Run(mode, func(t *testing.T) {
+					out := filepath.Join(t.TempDir(), "out")
+					var err error
+					if mode == "one-shot" {
+						err = DeployWithExtras(t.Context(), raw, DeployOptions{Jobs: 1, OCILayouts: []string{layout},
+							OverrideRegistry: tc.overrideRegistry, OverrideRepository: tc.overrideRepository, Sink: "oci-tar:" + out})
+					} else {
+						args := []string{"--request-file=" + file, "--oci-layout=" + layout, "--registry=" + tc.overrideRegistry, "--repository=" + tc.overrideRepository}
+						var global string
+						if mode == "global" {
+							global = "distribution:" + out
+						} else {
+							args = append(args, "--sink=oci-tar:"+out)
+						}
+						h, initErr := newDeployWorkerHandler(t.Context(), 1, global, dedupFlags{}, "none")
+						if initErr != nil {
+							t.Fatal(initErr)
+						}
+						defer h.Close()
+						_, err = h.processRequest(t.Context(), persistentworker.WorkRequest{Arguments: args})
+					}
+					_, statErr := os.Stat(out)
+					if !tc.reject {
+						if err != nil || statErr != nil {
+							t.Fatalf("deploy: %v; sink: %v", err, statErr)
+						}
+						if mode == "global" && tc.command != "load" && tc.overrideRegistry != "" {
+							// The fixed-up destination, not the configured one, must be used.
+							repo := tc.repository
+							if tc.overrideRepository != "" {
+								repo = tc.overrideRepository
+							}
+							tag := filepath.Join(out, tc.overrideRegistry, "v2", repo, "manifests", "second")
+							if _, err := os.Stat(tag); err != nil {
+								t.Errorf("missing overridden destination: %v", err)
+							}
+						}
+						return
+					}
+					if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "registry") {
+						t.Errorf("got %v, want registry error for %s", err, want)
+					}
+					if !os.IsNotExist(statErr) {
+						t.Errorf("invalid request reached sink: stat error = %v", statErr)
+					}
+				})
+			}
+		})
 	}
 }

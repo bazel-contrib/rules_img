@@ -329,6 +329,62 @@ func (f dedupFlags) or(fallback dedupFlags) dedupFlags {
 	return f
 }
 
+type deployOperations struct {
+	pushes []api.IndexedPushDeployOperation
+	loads  []api.IndexedLoadDeployOperation
+	tags   []api.IndexedRegistryTagDeployOperation
+}
+
+// Check the entire request before routing any operation. A later bad destination
+// must not leave an earlier push, referrer deletion, or sink write behind.
+func parseDeployOperations(dm api.DeployManifest, overrideRegistry, overrideRepository string) (deployOperations, error) {
+	pushes, err := dm.PushOperations()
+	if err != nil {
+		return deployOperations{}, err
+	}
+	loads, err := dm.LoadOperations()
+	if err != nil {
+		return deployOperations{}, err
+	}
+	tags, err := dm.RegistryTagOperations()
+	if err != nil {
+		return deployOperations{}, err
+	}
+	// Load names may intentionally be local and unqualified.
+	check := func(target api.PushTarget) error {
+		return validateRegistryDestination(overrideOr(target.Registry, overrideRegistry), overrideOr(target.Repository, overrideRepository))
+	}
+	for _, op := range pushes {
+		if err := check(op.PushTarget); err != nil {
+			return deployOperations{}, fmt.Errorf("push operation %d: %w", op.I, err)
+		}
+	}
+	for _, op := range tags {
+		if err := check(op.PushTarget); err != nil {
+			return deployOperations{}, fmt.Errorf("registry_tag operation %d: %w", op.I, err)
+		}
+	}
+	return deployOperations{pushes: pushes, loads: loads, tags: tags}, nil
+}
+
+// A bare host can be a valid registry in isolation but become part of the
+// repository when parsed as a reference. Compare parsed hosts, not raw names:
+// docker.io aliases index.docker.io and a Hub repository may imply library/.
+func validateRegistryDestination(registry, repository string) error {
+	host, err := name.NewRegistry(registry, registryopts.NameOptions(name.StrictValidation)...)
+	if err != nil {
+		return fmt.Errorf("invalid registry: %w", err)
+	}
+	dest, err := name.NewRepository(registry+"/"+repository, registryopts.NameOptions()...)
+	if err != nil {
+		return fmt.Errorf("invalid registry destination: %w", err)
+	}
+	if dest.RegistryStr() != host.RegistryStr() {
+		return fmt.Errorf("registry %q would be treated as a repository path on %q; use a fully qualified host, host:port, or localhost", registry, dest.RegistryStr())
+	}
+	return nil
+}
+
 func DeployWithExtras(ctx context.Context, rawRequest []byte, opts DeployOptions) error {
 	// --jobs is the ceiling on requests in flight to the destination registry.
 	registryopts.LimitConcurrencyToJobs(opts.Jobs)
@@ -339,6 +395,11 @@ func DeployWithExtras(ctx context.Context, rawRequest []byte, opts DeployOptions
 	if err := decoder.Decode(&req); err != nil {
 		return fmt.Errorf("unmarshalling deploy manifest file: %w", err)
 	}
+	ops, err := parseDeployOperations(req, opts.OverrideRegistry, opts.OverrideRepository)
+	if err != nil {
+		return err
+	}
+	pushOperations, loadOperations, registryTagOperations := ops.pushes, ops.loads, ops.tags
 	applyToolSettings(req.Settings.Tool, os.Stderr)
 
 	// Resolve the push strategy before the VFS is built: the deduplicated strategy
@@ -398,19 +459,6 @@ func DeployWithExtras(ctx context.Context, rawRequest []byte, opts DeployOptions
 	for _, spec := range opts.Layers {
 		vfsBuilder = vfsBuilder.WithLayer(spec)
 	}
-	pushOperations, err := req.PushOperations()
-	if err != nil {
-		return err
-	}
-	loadOperations, err := req.LoadOperations()
-	if err != nil {
-		return err
-	}
-	registryTagOperations, err := req.RegistryTagOperations()
-	if err != nil {
-		return err
-	}
-
 	// Blob-staging repository: layer blobs are pushed to req.Settings.BlobRepository
 	// and cross-mounted from there when the manifests are pushed to their real
 	// repositories. Register the cross-mount sources before building the VFS so

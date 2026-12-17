@@ -216,6 +216,11 @@ func (h *deployWorkerHandler) processRequest(ctx context.Context, req persistent
 		return "", fmt.Errorf("unmarshalling deploy manifest: %w", err)
 	}
 
+	ops, err := parseDeployOperations(dm, opts.overrideRegistry, opts.overrideRepository)
+	if err != nil {
+		return "", err
+	}
+
 	// The tool settings recorded in the deploy manifest are process-wide (they are
 	// read from the environment), so they are applied once, from the first request
 	// that carries them. Every request of one build agrees on them: they come from
@@ -272,23 +277,15 @@ func (h *deployWorkerHandler) processRequest(ctx context.Context, req persistent
 		if opts.sink != "" {
 			return "", fmt.Errorf("--sink cannot be set in a work request when img deploy was started with a global --sink")
 		}
-		return h.routeGlobalSink(ctx, vfs, dm, opts, printSelection)
+		return h.routeGlobalSink(ctx, vfs, dm.Settings, ops, opts, printSelection)
 	}
 	if opts.sink != "" {
-		return h.routePerRequestSink(ctx, vfs, dm, opts, printSelection)
+		return h.routePerRequestSink(ctx, vfs, dm.Settings, ops, opts, printSelection)
 	}
 
 	var output strings.Builder
 
-	pushOps, err := dm.PushOperations()
-	if err != nil {
-		return "", err
-	}
-	registryTagOps, err := dm.RegistryTagOperations()
-	if err != nil {
-		return "", err
-	}
-
+	pushOps, registryTagOps := ops.pushes, ops.tags
 	// dedupVFS is how the operations that opted into the deduplicated push see the
 	// blobs: one view per destination registry, planned across all of them together.
 	// Operations that did not opt in keep the plain VFS (see DeployWithExtras).
@@ -351,11 +348,7 @@ func (h *deployWorkerHandler) processRequest(ctx context.Context, req persistent
 		printSelection.printRefs(&output, printKindTag, tags)
 	}
 
-	loadOps, err := dm.LoadOperations()
-	if err != nil {
-		return "", err
-	}
-	if len(loadOps) > 0 {
+	if len(ops.loads) > 0 {
 		builder := load.NewBuilder(vfs)
 		if len(opts.platforms) > 0 {
 			builder = builder.WithPlatforms(opts.platforms)
@@ -368,7 +361,7 @@ func (h *deployWorkerHandler) processRequest(ctx context.Context, req persistent
 		if opts.overrideRepository != "" {
 			builder = builder.WithOverrideRepository(opts.overrideRepository)
 		}
-		if _, err := builder.Build().LoadAll(ctx, loadOps); err != nil {
+		if _, err := builder.Build().LoadAll(ctx, ops.loads); err != nil {
 			return "", fmt.Errorf("load: %w", err)
 		}
 	}
@@ -380,36 +373,14 @@ func (h *deployWorkerHandler) processRequest(ctx context.Context, req persistent
 	return output.String(), nil
 }
 
-// sinkOperations extracts the push, load and registry_tag operations from a
-// deploy manifest.
-func sinkOperations(dm api.DeployManifest) ([]api.IndexedPushDeployOperation, []api.IndexedLoadDeployOperation, []api.IndexedRegistryTagDeployOperation, error) {
-	pushOps, err := dm.PushOperations()
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	loadOps, err := dm.LoadOperations()
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	tagOps, err := dm.RegistryTagOperations()
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	return pushOps, loadOps, tagOps, nil
-}
-
 // routeGlobalSink captures a request's operations into the shared global sink.
 // Access is serialized because the incremental dir sinks are not concurrency-
 // safe, and the sink is flushed after each request so its on-disk state stays
 // valid between requests.
-func (h *deployWorkerHandler) routeGlobalSink(ctx context.Context, vfs *deployvfs.VFS, dm api.DeployManifest, opts *workerOpts, printSelection printFilter) (string, error) {
-	pushOps, loadOps, tagOps, err := sinkOperations(dm)
-	if err != nil {
-		return "", err
-	}
+func (h *deployWorkerHandler) routeGlobalSink(ctx context.Context, vfs *deployvfs.VFS, settings api.DeploySettings, ops deployOperations, opts *workerOpts, printSelection printFilter) (string, error) {
 	h.sinkMu.Lock()
 	defer h.sinkMu.Unlock()
-	refs, err := routeToSink(ctx, h.globalSink, vfs, pushOps, loadOps, tagOps, sinkRouteOptions{
+	refs, err := routeToSink(ctx, h.globalSink, vfs, ops.pushes, ops.loads, ops.tags, sinkRouteOptions{
 		overrideRegistry:   opts.overrideRegistry,
 		overrideRepository: opts.overrideRepository,
 	})
@@ -420,7 +391,7 @@ func (h *deployWorkerHandler) routeGlobalSink(ctx context.Context, vfs *deployvf
 	// included in the sink and (for distribution) in the referrers listings.
 	// Runtime sign overrides are command-line only; the worker signs per the
 	// manifest's per-operation Sign config discovered from runfiles.
-	if err := signIntoSink(ctx, h.globalSink, pushOps, dm.Settings, signOptions{
+	if err := signIntoSink(ctx, h.globalSink, ops.pushes, settings, signOptions{
 		overrideRegistry:   opts.overrideRegistry,
 		overrideRepository: opts.overrideRepository,
 		artifacts:          vfs,
@@ -435,7 +406,7 @@ func (h *deployWorkerHandler) routeGlobalSink(ctx context.Context, vfs *deployvf
 
 // routePerRequestSink captures a request's operations into an isolated,
 // request-scoped oci-tar/docker-save sink.
-func (h *deployWorkerHandler) routePerRequestSink(ctx context.Context, vfs *deployvfs.VFS, dm api.DeployManifest, opts *workerOpts, printSelection printFilter) (string, error) {
+func (h *deployWorkerHandler) routePerRequestSink(ctx context.Context, vfs *deployvfs.VFS, settings api.DeploySettings, ops deployOperations, opts *workerOpts, printSelection printFilter) (string, error) {
 	kind, path, err := parseSink(opts.sink)
 	if err != nil {
 		return "", err
@@ -444,11 +415,7 @@ func (h *deployWorkerHandler) routePerRequestSink(ctx context.Context, vfs *depl
 	if err != nil {
 		return "", fmt.Errorf("creating sink: %w", err)
 	}
-	pushOps, loadOps, tagOps, err := sinkOperations(dm)
-	if err != nil {
-		return "", err
-	}
-	refs, err := routeToSink(ctx, s, vfs, pushOps, loadOps, tagOps, sinkRouteOptions{
+	refs, err := routeToSink(ctx, s, vfs, ops.pushes, ops.loads, ops.tags, sinkRouteOptions{
 		overrideRegistry:   opts.overrideRegistry,
 		overrideRepository: opts.overrideRepository,
 	})
@@ -457,7 +424,7 @@ func (h *deployWorkerHandler) routePerRequestSink(ctx context.Context, vfs *depl
 		return "", err
 	}
 	// Capture signatures into the sink before finalizing (see routeGlobalSink).
-	if err := signIntoSink(ctx, s, pushOps, dm.Settings, signOptions{
+	if err := signIntoSink(ctx, s, ops.pushes, settings, signOptions{
 		overrideRegistry:   opts.overrideRegistry,
 		overrideRepository: opts.overrideRepository,
 		artifacts:          vfs,
