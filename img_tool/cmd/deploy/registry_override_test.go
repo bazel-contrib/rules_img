@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 
 	"github.com/bazel-contrib/rules_img/img_tool/pkg/api"
@@ -268,7 +270,8 @@ func TestDeployExplicitRegistry(t *testing.T) {
 						args := []string{"--request-file=" + file, "--oci-layout=" + layout, "--registry=" + tc.overrideRegistry, "--repository=" + tc.overrideRepository}
 						var global string
 						if mode == "global" {
-							global = "distribution:" + out
+							// The distribution sink uses host:port as a directory, invalid on Windows.
+							global = "oci:" + out
 						} else {
 							args = append(args, "--sink=oci-tar:"+out)
 						}
@@ -279,32 +282,59 @@ func TestDeployExplicitRegistry(t *testing.T) {
 						defer h.Close()
 						_, err = h.processRequest(t.Context(), persistentworker.WorkRequest{Arguments: args})
 					}
-					_, statErr := os.Stat(out)
-					if !tc.reject {
-						if err != nil || statErr != nil {
-							t.Fatalf("deploy: %v; sink: %v", err, statErr)
+					if tc.reject {
+						if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "registry") {
+							t.Errorf("got %v, want registry error for %s", err, want)
 						}
-						if mode == "global" && tc.command != "load" && tc.overrideRegistry != "" {
-							// The fixed-up destination, not the configured one, must be used.
-							repo := tc.repository
-							if tc.overrideRepository != "" {
-								repo = tc.overrideRepository
-							}
-							tag := filepath.Join(out, tc.overrideRegistry, "v2", repo, "manifests", "second")
-							if _, err := os.Stat(tag); err != nil {
-								t.Errorf("missing overridden destination: %v", err)
-							}
+					} else if err != nil {
+						t.Fatal(err)
+					}
+					if mode != "global" {
+						_, err := os.Stat(out)
+						if (tc.reject && !os.IsNotExist(err)) || (!tc.reject && err != nil) {
+							t.Errorf("stat tar sink (reject=%v): %v", tc.reject, err)
 						}
 						return
 					}
-					if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "registry") {
-						t.Errorf("got %v, want registry error for %s", err, want)
+
+					if tc.reject {
+						checkRegistryIndex(t, out, "")
+						return
 					}
-					if !os.IsNotExist(statErr) {
-						t.Errorf("invalid request reached sink: stat error = %v", statErr)
+					registry := cmp.Or(tc.overrideRegistry, tc.registry)
+					repo := cmp.Or(tc.overrideRepository, tc.repository)
+					wantRef := "second:latest" // a verbatim load without a tag
+					if registry != "" && repo != "" {
+						wantRef = registry + "/" + repo + ":second"
 					}
+					checkRegistryIndex(t, out, wantRef)
 				})
 			}
 		})
+	}
+}
+
+func checkRegistryIndex(t *testing.T, out, wantRef string) {
+	t.Helper()
+	// A global OCI sink creates an empty layout at worker startup.
+	data, err := os.ReadFile(filepath.Join(out, "index.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var index v1.IndexManifest
+	if err := json.Unmarshal(data, &index); err != nil {
+		t.Fatal(err)
+	}
+	if wantRef == "" {
+		blobs, err := os.ReadDir(filepath.Join(out, "blobs", "sha256"))
+		if err != nil || len(blobs) != 0 || len(index.Manifests) != 0 {
+			t.Errorf("want empty sink, got %d blobs, %d manifests: %v", len(blobs), len(index.Manifests), err)
+		}
+		return
+	}
+	if !slices.ContainsFunc(index.Manifests, func(d v1.Descriptor) bool {
+		return d.Annotations[api.AnnotationOCIImageRefName] == wantRef
+	}) {
+		t.Errorf("missing destination %q in OCI index", wantRef)
 	}
 }
