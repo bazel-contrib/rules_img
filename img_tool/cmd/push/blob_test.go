@@ -306,3 +306,46 @@ func TestReadConfigurationRequiresADestination(t *testing.T) {
 		t.Error("readConfiguration succeeded, want an error")
 	}
 }
+
+type blobSourceTransport struct{ request string }
+
+func (s *blobSourceTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Path != "/v2/" {
+		s.request = r.Method + " " + r.URL.Host + r.URL.Path
+	}
+	return &http.Response{Request: r, StatusCode: http.StatusOK, Body: http.NoBody}, nil
+}
+
+func TestLayerForBlobSingleLabelRegistry(t *testing.T) {
+	for _, key := range []string{
+		"IMG_CREDENTIAL_HELPER", "IMG_CREDENTIAL_HELPER_OCI_REGISTRY", "IMG_USE_HOST_DOCKER_CONFIG",
+		"IMG_REGISTRY_AUTH_HOST", "IMG_REGISTRY_AUTH_USERNAME", "IMG_REGISTRY_AUTH_PASSWORD", "IMG_REGISTRY_AUTH_BEARER_TOKEN",
+	} {
+		t.Setenv(key, "")
+	}
+	t.Setenv("IMG_DOCKER_CONFIG_INLINE", `{"auths":{"registry":{"username":"test"},"https://index.docker.io/v1/":{"username":"test"}}}`)
+	sum := sha256.Sum256(nil)
+	digest := "sha256:" + hex.EncodeToString(sum[:])
+	rt := &blobSourceTransport{}
+	layer, err := layerForBlob(context.Background(), api.Descriptor{Digest: digest}, "", "", "", []string{"registry/team/base"}, rt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mount, ok := layer.(*remote.MountableLayer)
+	if !ok {
+		t.Fatalf("got %T, want mountable layer", layer)
+	}
+	ref := mount.Reference
+	if ref.Context().RegistryStr() != "registry" || ref.Context().RepositoryStr() != "team/base" || ref.Identifier() != digest {
+		t.Fatalf("unexpected mount source: %v", ref)
+	}
+	// The fallback fetch must use the same source as the mount.
+	body, err := layer.Compressed()
+	if err != nil {
+		t.Fatal(err)
+	}
+	body.Close()
+	if want := "GET registry/v2/team/base/blobs/" + digest; rt.request != want {
+		t.Errorf("got %q, want %q", rt.request, want)
+	}
+}

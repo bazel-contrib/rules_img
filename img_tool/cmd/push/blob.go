@@ -9,8 +9,8 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strings"
 
-	"github.com/google/go-containerregistry/pkg/name"
 	registryv1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 
@@ -125,7 +125,7 @@ func pushBlob(ctx context.Context, registryStr, targetRepository string, desc ap
 		return fmt.Errorf("configuring pull transport: %w", err)
 	}
 
-	repoRef, err := name.NewRepository(registryStr+"/"+targetRepository, registryopts.NameOptions()...)
+	repoRef, err := registryopts.NewRepository(registryStr, targetRepository)
 	if err != nil {
 		return fmt.Errorf("parsing target repository %s/%s: %w", registryStr, targetRepository, err)
 	}
@@ -178,7 +178,8 @@ func layerForBlob(ctx context.Context, desc api.Descriptor, blobPath, compactStr
 		// MountableLayer so that, if the target is in the same registry, the
 		// upload becomes a cross-repo mount instead of a byte transfer.
 		src := sources[0]
-		ref, err := name.NewDigest(src+"@"+desc.Digest, registryopts.NameOptions()...)
+		registry, repository, _ := strings.Cut(src, "/")
+		ref, err := registryopts.NewDigest(registry, repository, desc.Digest)
 		if err != nil {
 			return nil, fmt.Errorf("parsing source reference %s@%s: %w", src, desc.Digest, err)
 		}

@@ -711,3 +711,39 @@ func TestPushAllRestoresReferrerMissingFromTag(t *testing.T) {
 		t.Errorf("after pushing again, the referrers tag lists %v, want [%s]", got, referrerDigest)
 	}
 }
+
+func TestPushExplicitRegistry(t *testing.T) {
+	digest := registryv1.Hash{Algorithm: "sha256", Hex: strings.Repeat("a", 64)}
+	op := pushOps("registry", "team/app", digest, "v1")[0]
+	refs, err := NewBuilder(nil).Build().tags(op)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(refs) != 2 {
+		t.Fatalf("got %d references, want a digest and a tag", len(refs))
+	}
+	for _, ref := range refs {
+		if repo := ref.Context(); repo.RegistryStr() != "registry" || repo.RepositoryStr() != "team/app" {
+			t.Errorf("misrouted reference %v", ref)
+		}
+	}
+}
+
+// Canonicalizing the transport must not change --print output.
+func TestPushKeepsConfiguredHubSpelling(t *testing.T) {
+	_, opts := newTestRegistry(t)
+	digest, err := empty.Image.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	vfs := imageVFS{digest: empty.Image}
+	uploader := NewBuilder(vfs).WithJobs(1).WithRemoteOptions(opts).WithOverrideRegistry("docker.io").Build()
+	got, err := uploader.PushAll(t.Context(), pushOps("registry", "example", digest, "v1"), "eager")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []PushedReference{{Ref: "docker.io/example@" + digest.String()}, {Ref: "docker.io/example:v1", Tag: true}}
+	if !slices.Equal(got, want) {
+		t.Errorf("reported %v, want %v", got, want)
+	}
+}

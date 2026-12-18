@@ -1,6 +1,7 @@
 package push
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -189,9 +190,17 @@ func (u *uploader) PushAll(ctx context.Context, ops []api.IndexedPushDeployOpera
 		// A manifest put by tag is also stored under its digest, so with tags the
 		// put by digest is redundant: one more manifest write per operation.
 		tagged := len(refs) > 1
+		// Report the configured spelling. The typed reference may canonicalize
+		// docker.io/app to index.docker.io/library/app for registry I/O.
+		host, path := u.destination(op)
 		for _, ref := range refs {
 			_, isTag := ref.(name.Tag)
-			allRefs = append(allRefs, PushedReference{Ref: ref.String(), Tag: isTag, Referrer: op.Referrer})
+			sep := "@"
+			if isTag {
+				sep = ":"
+			}
+			display := host + "/" + path + sep + ref.Identifier()
+			allRefs = append(allRefs, PushedReference{Ref: display, Tag: isTag, Referrer: op.Referrer})
 			if tagged && !isTag {
 				continue
 			}
@@ -383,31 +392,19 @@ func (u *uploader) vfsFor(op api.IndexedPushDeployOperation) VFS {
 	return u.vfs
 }
 
-// tags returns the references of the given operation: its digest, then its tags,
-// applying any overrides and extra tags.
+func (u *uploader) destination(op api.IndexedPushDeployOperation) (string, string) {
+	return cmp.Or(u.overrideRegistry, op.Registry), cmp.Or(u.overrideRepository, op.Repository)
+}
+
+// tags returns the digest and tag references used for registry I/O.
 func (u *uploader) tags(op api.IndexedPushDeployOperation) ([]name.Reference, error) {
-	registry := op.Registry
-	if u.overrideRegistry != "" {
-		registry = u.overrideRegistry
-	}
-	repository := op.Repository
-	if u.overrideRepository != "" {
-		repository = u.overrideRepository
-	}
-	baseRef := registry + "/" + repository
-
-	// the digest comes first, followed by any tags from the operation and any extra tags
-	var refs []name.Reference
-	h, err := registryv1.NewHash(op.Root.Digest)
+	registry, repository := u.destination(op)
+	// The digest comes first, followed by the operation and extra tags.
+	digestRef, err := registryopts.NewDigest(registry, repository, op.Root.Digest)
 	if err != nil {
 		return nil, err
 	}
-
-	digestRef, err := name.NewDigest(baseRef+"@"+h.String(), registryopts.NameOptions()...)
-	if err != nil {
-		return nil, err
-	}
-	refs = append(refs, digestRef)
+	refs := []name.Reference{digestRef}
 
 	// Extra tags name the image, not its referrers: a referrer only gets the
 	// tags of its own operation (such as cosign's legacy tags).
@@ -417,7 +414,7 @@ func (u *uploader) tags(op api.IndexedPushDeployOperation) ([]name.Reference, er
 	}
 	allTags = deduplicateAndSort(allTags)
 	for _, tag := range allTags {
-		tagRef, err := name.NewTag(baseRef+":"+tag, registryopts.NameOptions()...)
+		tagRef, err := registryopts.NewTag(registry, repository, tag)
 		if err != nil {
 			return nil, err
 		}
