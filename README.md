@@ -43,11 +43,10 @@ bazel_dep(name = "rules_img", version = "0.3.28")
 # The compression algorithm to use ("gzip" or "zstd")
 common --@rules_img//img/settings:compress=zstd
 
-# Number of parallel compression workers (gzip only)
-# "1" uses single-threaded stdlib gzip, "auto" uses compilation mode defaults,
-# "nproc" uses all available CPUs, or specify a number (e.g., "4").
-# Any number above 1 uses pgzip, which results in slightly larger files,
-# but is otherwise fully compatible with the gzip format.
+# For plain gzip, "auto" uses 1 worker in opt and 2 in fastbuild and dbg.
+# 1 selects stdlib gzip; higher counts select pgzip. Set a fixed number
+# to tune parallelism. Explicit "nproc" uses the available CPUs and can
+# produce different gzip bytes on single- and multi-CPU hosts.
 common --@rules_img//img/settings:compression_jobs=auto
 
 # Compression level

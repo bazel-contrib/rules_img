@@ -1,4 +1,4 @@
-"""Analysis tests for the compression_level fallback and zstd_window_log."""
+"""Analysis tests for compression level, jobs, and zstd window tuning."""
 
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
@@ -6,6 +6,9 @@ load("//img/private:layer.bzl", "image_layer")
 
 # buildifier: disable=canonical-repository
 _COMPRESS_SETTING = "@@//img/settings:compress"
+
+# buildifier: disable=canonical-repository
+_JOBS_SETTING = "@@//img/settings:compression_jobs"
 
 # buildifier: disable=canonical-repository
 _LEVEL_SETTING = "@@//img/settings:compression_level"
@@ -21,6 +24,28 @@ def _flag_value(env, flag):
                 if arg == flag:
                     return argv[i + 1]
     return None
+
+def _gzip_jobs_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    asserts.equals(env, ctx.attr.expected_jobs, _flag_value(env, "--compressor-jobs"))
+    return analysistest.end(env)
+
+def _gzip_jobs_test(mode, jobs, expected):
+    return analysistest.make(
+        _gzip_jobs_test_impl,
+        attrs = {"expected_jobs": attr.string(default = expected)},
+        config_settings = {
+            "//command_line_option:compilation_mode": mode,
+            _COMPRESS_SETTING: "gzip",
+            _JOBS_SETTING: jobs,
+        },
+    )
+
+_gzip_jobs_fastbuild_test = _gzip_jobs_test("fastbuild", "auto", "2")
+_gzip_jobs_opt_test = _gzip_jobs_test("opt", "auto", "1")
+_gzip_jobs_nproc_test = _gzip_jobs_test("fastbuild", "nproc", "nproc")
+_gzip_jobs_one_test = _gzip_jobs_test("fastbuild", "1", "1")
+_gzip_jobs_four_test = _gzip_jobs_test("opt", "4", "4")
 
 def _gzip_level_on_zstd_test_impl(ctx):
     env = analysistest.begin(ctx)
@@ -100,10 +125,18 @@ def compression_tuning_test_suite(name):
     image_layer(
         name = subject,
         srcs = {"/app/hello.txt": ":" + content},
+        estargz = "disabled",
+        format = "tar",
         tags = ["manual"],
+        zstd_chunked = "disabled",
     )
 
     tests = {
+        "gzip_jobs_fastbuild": _gzip_jobs_fastbuild_test,
+        "gzip_jobs_opt": _gzip_jobs_opt_test,
+        "gzip_jobs_nproc": _gzip_jobs_nproc_test,
+        "gzip_jobs_one": _gzip_jobs_one_test,
+        "gzip_jobs_four": _gzip_jobs_four_test,
         "gzip_level_on_zstd": _gzip_level_on_zstd_test,
         "gzip_level_kept": _gzip_level_kept_test,
         "zstd_window_log": _zstd_window_log_test,

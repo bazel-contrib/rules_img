@@ -241,7 +241,11 @@ def compression_tuning_args(ctx, compression, tar_format):
 
     # Start with mode-based defaults
     mode = ctx.var.get("COMPILATION_MODE", "fastbuild")
-    jobs = "nproc" if mode != "opt" else "1"
+
+    # Keep the gzip encoder independent of the execution host. With nproc,
+    # one CPU selects stdlib gzip while multiple CPUs select pgzip, producing
+    # different blobs for the same action. Explicit nproc remains available.
+    jobs = "1" if mode == "opt" else "2"
     jobs_explicit = False
     default_level = "-1"  # default compression (no flag set)
     max_level = "9" if compression == "gzip" else "4"
