@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	registry "github.com/bazel-contrib/rules_img/img_tool/pkg/registry"
-	"github.com/google/go-containerregistry/pkg/name"
 	registryv1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 
@@ -26,7 +25,7 @@ func New(registryURL string) *UpstreamBlobHandler {
 }
 
 func (h *UpstreamBlobHandler) Get(ctx context.Context, repo string, hash registryv1.Hash) (io.ReadCloser, error) {
-	ref, err := name.NewDigest(fmt.Sprintf("%s/%s@%s", h.registryURL, repo, hash.String()), registryopts.NameOptions()...)
+	ref, err := registryopts.NewDigest(h.registryURL, repo, hash.String())
 	if err != nil {
 		return nil, fmt.Errorf("creating blob reference: %w", err)
 	}
@@ -52,7 +51,7 @@ func (h *UpstreamBlobHandler) Get(ctx context.Context, repo string, hash registr
 }
 
 func (h *UpstreamBlobHandler) Stat(ctx context.Context, repo string, hash registryv1.Hash) (int64, error) {
-	ref, err := name.NewDigest(fmt.Sprintf("%s/%s@%s", h.registryURL, repo, hash.String()), registryopts.NameOptions()...)
+	ref, err := registryopts.NewDigest(h.registryURL, repo, hash.String())
 	if err != nil {
 		return 0, fmt.Errorf("creating blob reference: %w", err)
 	}
