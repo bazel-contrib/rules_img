@@ -475,7 +475,7 @@ func downloadReferrers(registry, repository string, digests []string, store *blo
 	if len(digests) == 0 {
 		return nil, nil
 	}
-	repo, err := name.NewRepository(fmt.Sprintf("%s/%s", registry, repository), registryopts.NameOptions()...)
+	repo, err := registryopts.NewRepository(registry, repository)
 	if err != nil {
 		return nil, fmt.Errorf("creating repository reference: %w", err)
 	}
@@ -517,7 +517,7 @@ func discoverReferrers(ctx context.Context, registry, repository string, subject
 	if len(discovery.artifactTypes) == 0 && discovery.outputPath == "" {
 		return referrers, nil
 	}
-	repo, err := name.NewRepository(fmt.Sprintf("%s/%s", registry, repository), registryopts.NameOptions()...)
+	repo, err := registryopts.NewRepository(registry, repository)
 	if err != nil {
 		return nil, fmt.Errorf("creating repository reference: %w", err)
 	}
@@ -585,13 +585,13 @@ func downloadManifest(registry, repository, tag, digest string, store *blobstore
 	var ref name.Reference
 	if len(digest) > 0 {
 		var err error
-		ref, err = name.NewDigest(fmt.Sprintf("%s/%s@%s", registry, repository, digest), registryopts.NameOptions()...)
+		ref, err = registryopts.NewDigest(registry, repository, digest)
 		if err != nil {
 			return nil, fmt.Errorf("creating manifest reference with digest: %w", err)
 		}
 	} else {
 		var err error
-		ref, err = name.NewTag(fmt.Sprintf("%s/%s:%s", registry, repository, tag), registryopts.NameOptions()...)
+		ref, err = registryopts.NewTag(registry, repository, tag)
 		if err != nil {
 			return nil, fmt.Errorf("creating manifest reference: %w", err)
 		}

@@ -26,7 +26,7 @@ func SourceRepository(source string) (name.Repository, error) {
 		return name.Repository{}, fmt.Errorf("invalid source %q, want repository@registry", source)
 	}
 	repository, registry := source[:i], source[i+1:]
-	repo, err := name.NewRepository(fmt.Sprintf("%s/%s", registry, repository), registryopts.NameOptions()...)
+	repo, err := registryopts.NewRepository(registry, repository)
 	if err != nil {
 		return name.Repository{}, fmt.Errorf("invalid source %q: %w", source, err)
 	}
