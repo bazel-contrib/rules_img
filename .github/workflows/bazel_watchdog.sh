@@ -208,7 +208,7 @@ capture() {
     # (necp), content filters (cfil), flow tracking, pf, and the runner's
     # provisioning agents.
     /usr/bin/log show --last "${log_window}" --style compact \
-      --predicate '(process == "kernel" AND (eventMessage CONTAINS[c] "necp" OR eventMessage CONTAINS[c] "cfil" OR eventMessage CONTAINS[c] "flow" OR eventMessage CONTAINS[c] "tcp" OR eventMessage CONTAINS[c] "pf")) OR process CONTAINS[c] "provjobd" OR process CONTAINS[c] "hosted-compute" OR process CONTAINS[c] "anka" OR subsystem == "com.apple.network"' \
+      --predicate '(process == "kernel" AND (eventMessage CONTAINS[c] "necp" OR eventMessage CONTAINS[c] "cfil" OR eventMessage CONTAINS[c] "flow" OR eventMessage CONTAINS[c] "tcp" OR eventMessage CONTAINS[c] "pf")) OR process CONTAINS[c] "provjobd" OR process CONTAINS[c] "hosted-compute" OR process CONTAINS[c] "anka"' \
       >"${d}/kernel-network.log"
   } </dev/null >>"${d}/capture-errors.txt" 2>&1
   echo "${d}"

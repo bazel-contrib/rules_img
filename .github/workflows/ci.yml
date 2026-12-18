@@ -94,11 +94,9 @@ jobs:
       # (https://github.com/bazel-contrib/rules_img/issues/935).
       # macos_hang_repro builds against a fresh remote cache namespace per job,
       # so every one of them builds cold (real local work, like the runs that
-      # hung) no matter when it gets a runner.
-      # Its `mode: batch` jobs run Bazel without a client/server split (no
-      # localhost gRPC connection), to test whether that connection is what
-      # breaks.
-      run: ${{ runner.os == 'macOS' && '"${GITHUB_WORKSPACE}/.github/workflows/bazel_watchdog.sh" run --' || '' }} bazelisk ${{ matrix.mode == 'batch' && '--batch' || '' }} test //... @rules_img_tool//... @rules_img_internal_tools//... ${{ github.job == 'macos_hang_repro' && format('--remote_instance_name=repro-{0}-{1}-{2}-{3}', github.run_id, github.run_attempt, matrix.mode, matrix.repeat) || '' }}
+      # hung) no matter when it gets a runner, and adds its variant's startup
+      # flags and build flags (see its matrix).
+      run: ${{ runner.os == 'macOS' && '"${GITHUB_WORKSPACE}/.github/workflows/bazel_watchdog.sh" run --' || '' }} bazelisk ${{ matrix.startup_flags }} test //... @rules_img_tool//... @rules_img_internal_tools//... ${{ matrix.extra_flags }} ${{ github.job == 'macos_hang_repro' && format('--remote_instance_name=repro-{0}-{1}-{2}-{3}', github.run_id, github.run_attempt, matrix.variant, matrix.repeat) || '' }}
     - name: Collect Bazel diagnostics
       # https://github.com/bazel-contrib/rules_img/issues/935: also runs after a
       # step timeout or cancellation, while a wedged client is still alive.
@@ -114,17 +112,31 @@ jobs:
         if-no-files-found: ignore
   macos_hang_repro:
     # TEMPORARY (https://github.com/bazel-contrib/rules_img/issues/935): runs the
-    # macOS tidy_and_test job a few more times, on a cold remote cache (see the
-    # Execute Tests step), to reproduce the wedged Bazel client with
-    # diagnostics, and compares it with --batch (no client/server connection). Not required by all-tests-passed. Remove once the root cause
-    # is known.
+    # macOS tidy_and_test job a few more times, each on its own cold remote
+    # cache (see the Execute Tests step), to reproduce the wedged Bazel client
+    # with diagnostics and compare variants:
+    # - control: as in tidy_and_test_matrix (Bazel from .bazelversion)
+    # - bazel-9.1.1: the last Bazel version without any hang. Its lockfile
+    #   format is older, so the lockfile is ignored.
+    # - ipv4: the client/server connection over IPv4 instead of IPv6 loopback
+    #   (the broken connections were all on [::1]).
+    # Not required by all-tests-passed. Remove once the root cause is known.
     strategy:
       fail-fast: false
       matrix:
-        mode: [server, batch]
+        variant: [control, bazel-9.1.1, ipv4]
         repeat: [1, 2, 3]
+        include:
+        - variant: bazel-9.1.1
+          bazel_version: 9.1.1
+          extra_flags: --lockfile_mode=off
+        - variant: ipv4
+          startup_flags: --host_jvm_args=-Djava.net.preferIPv4Stack=true
     runs-on: macos-latest
     timeout-minutes: 90
+    env:
+      # Empty for the other variants, which then use .bazelversion.
+      USE_BAZEL_VERSION: ${{ matrix.bazel_version }}
     steps: *tidy_and_test_steps
   module_test_matrix:
     # The independently released modules under modules/ (the signer plugins and
