@@ -1,4 +1,5 @@
 load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
+load("@rules_go//go:def.bzl", "go_test")
 load("//img/private/config:defs.bzl", "version")
 load(":defs.bzl", "offline_bcr", "offline_bundle", "release_files", "release_tar", "source_bundle", "versioned_filename_info")
 
@@ -6,6 +7,15 @@ load(":defs.bzl", "offline_bcr", "offline_bundle", "release_files", "release_tar
 
 package(
     default_visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "registry_reference_guard_test",
+    size = "small",
+    srcs = ["registry_reference_guard_test.go"],
+    data = ["//:tool_source_files"],
+    visibility = ["//visibility:private"],
+    deps = ["@rules_go//go/runfiles"],
 )
 
 source_bundle(
