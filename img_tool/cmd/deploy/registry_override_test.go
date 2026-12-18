@@ -170,9 +170,9 @@ func TestDeployRegistryOverrideCrossMount(t *testing.T) {
 	}
 }
 
-// A valid first operation must not reach even a local sink if a later
-// destination would be interpreted as a repository on Docker Hub.
-func TestDeployExplicitRegistry(t *testing.T) {
+// Explicit single-label hosts are valid for registry I/O, but not for sinks:
+// there the same spelling could be read as a Docker Hub namespace.
+func TestDeploySerializedRegistry(t *testing.T) {
 	for _, key := range []string{"IMG_REGISTRY_GATEWAY", "IMG_REGISTRY_PUSH_GATEWAY", "IMG_REGISTRY_PULL_GATEWAY", "IMG_REAPI_ENDPOINT", "IMG_DISK_CACHE", "IMG_CAS_CACHE"} {
 		t.Setenv(key, "")
 	}
@@ -187,12 +187,15 @@ func TestDeployExplicitRegistry(t *testing.T) {
 		overrideRegistry, overrideRepository string
 		afterPush, reject                    bool
 	}{
+		{"invalid later load", "load", "", "", "", "", true, true},
+		{"invalid later push", "push", "bad host", "app", "", "", true, true},
+		{"invalid later tag", "registry_tag", "registry.example", "bad:path", "", "", true, true},
 		{"later push", "push", "registry", "team/app", "", "", true, true},
 		{"later tag", "registry_tag", "registry", "app", "", "", true, true},
 		{"push override", "push", "registry.example", "app", "mirror", "", false, true},
 		{"tag override", "registry_tag", "registry.example", "app", "mirror", "", false, true},
 		{"missing host", "push", "", "app", "", "", false, true},
-		{"path in host", "push", "registry.example/team", "app", "", "", false, true},
+		{"registry prefix", "push", "registry.example/team", "app", "", "", false, false},
 		{"missing repository", "push", "registry.example", "", "", "", false, true},
 		{"invalid repository override", "push", "registry.example", "app", "", "app:tag", false, true},
 		{"valid override", "push", "registry", "bad:tag", "mirror:5000", "team/app", false, false},
@@ -203,8 +206,8 @@ func TestDeployExplicitRegistry(t *testing.T) {
 		{"hub", "push", "docker.io", "app", "", "", false, false},
 		{"hub canonical", "push", "index.docker.io", "library/app", "", "", false, false},
 		{"dotted path", "push", "registry.example", "team.example/app", "", "", false, false},
-		{"local name", "load", "local", "app", "", "", false, false},
-		{"local override", "load", "registry.example", "app", "local", "", false, false},
+		{"local name", "load", "local", "app", "", "", false, true},
+		{"local override", "load", "registry.example", "app", "local", "", false, true},
 		{"verbatim load", "load", "", "", "local", "", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -212,6 +215,9 @@ func TestDeployExplicitRegistry(t *testing.T) {
 			target := op
 			target.Command = tc.command
 			target.PushTarget = api.PushTarget{Registry: tc.registry, Repository: tc.repository, Tags: []string{"second"}}
+			if tc.name == "invalid later load" {
+				target.Tags = []string{"bad name:dev"}
+			}
 			data, err := json.Marshal(target)
 			if err != nil {
 				t.Fatal(err)
@@ -230,7 +236,7 @@ func TestDeployExplicitRegistry(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := fmt.Sprintf("%s operation %d", tc.command, len(req.Operations)-1)
-			if tc.afterPush && tc.reject {
+			if strings.HasPrefix(tc.name, "invalid later") {
 				t.Run("before registry I/O", func(t *testing.T) {
 					// Exercise the non-sink path with staging and referrer removal enabled.
 					previous := remote.DefaultTransport
@@ -283,8 +289,8 @@ func TestDeployExplicitRegistry(t *testing.T) {
 						_, err = h.processRequest(t.Context(), persistentworker.WorkRequest{Arguments: args})
 					}
 					if tc.reject {
-						if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "registry") {
-							t.Errorf("got %v, want registry error for %s", err, want)
+						if err == nil || !strings.Contains(err.Error(), want) || (tc.command != "load" && !strings.Contains(err.Error(), "registry")) {
+							t.Errorf("got %v, want validation error for %s", err, want)
 						}
 					} else if err != nil {
 						t.Fatal(err)
@@ -336,5 +342,72 @@ func checkRegistryIndex(t *testing.T, out, wantRef string) {
 		return d.Annotations[api.AnnotationOCIImageRefName] == wantRef
 	}) {
 		t.Errorf("missing destination %q in OCI index", wantRef)
+	}
+}
+
+// A registry destination is not a serialized Docker reference. The same host
+// that is ambiguous in a sink must work for both pushes and registry_tag ops.
+func TestDeployExplicitRegistry(t *testing.T) {
+	for _, key := range []string{"IMG_REGISTRY_GATEWAY", "IMG_REGISTRY_PUSH_GATEWAY", "IMG_REGISTRY_PULL_GATEWAY", "IMG_REAPI_ENDPOINT", "IMG_DISK_CACHE", "IMG_CAS_CACHE", "REGISTRY_AUTH_FILE"} {
+		t.Setenv(key, "")
+	}
+	t.Setenv("DOCKER_CONFIG", t.TempDir())
+	prev := remote.DefaultTransport
+	t.Cleanup(func() { remote.DefaultTransport = prev })
+	if registryopts.Insecure() {
+		registryopts.SetInsecure(false)
+		t.Cleanup(func() { registryopts.SetInsecure(true) })
+	}
+	for _, worker := range []bool{false, true} {
+		for _, override := range []bool{false, true} {
+			t.Run(fmt.Sprintf("worker=%t/override=%t", worker, override), func(t *testing.T) {
+				const host = "registry"
+				const repo = "team/app"
+				registry := newNaiveRegistry()
+				remote.DefaultTransport = registryFleet{host: registry}.transport()
+				configured, path, hostOverride, pathOverride := host, repo, "", ""
+				if override {
+					configured, path, hostOverride, pathOverride = "unused.example", "wrong:tag", host, repo
+				}
+				dir, dm := buildLayoutAndManifest(t, configured, path, []string{"first"})
+				var tag api.RegistryTagDeployOperation
+				if err := json.Unmarshal(dm.Operations[0], &tag); err != nil {
+					t.Fatal(err)
+				}
+				tag.Command = "registry_tag"
+				tag.Tags = []string{"second"}
+				data, err := json.Marshal(tag)
+				if err != nil {
+					t.Fatal(err)
+				}
+				dm.Operations = append(dm.Operations, data)
+				raw, err := json.Marshal(dm)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if worker {
+					req := filepath.Join(t.TempDir(), "request.json")
+					if err := os.WriteFile(req, raw, 0600); err != nil {
+						t.Fatal(err)
+					}
+					h, err := newDeployWorkerHandler(t.Context(), 1, "", dedupFlags{}, "none")
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer h.Close()
+					_, err = h.processRequest(t.Context(), persistentworker.WorkRequest{Arguments: []string{"--request-file=" + req, "--oci-layout=" + dir, "--registry=" + hostOverride, "--repository=" + pathOverride}})
+					if err != nil {
+						t.Fatal(err)
+					}
+				} else if err := DeployWithExtras(t.Context(), raw, DeployOptions{Jobs: 1, OCILayouts: []string{dir}, OverrideRegistry: hostOverride, OverrideRepository: pathOverride}); err != nil {
+					t.Fatal(err)
+				}
+				for _, key := range []string{"first", "second"} {
+					if got, ok := registry.storedManifestFor(repo, key); !ok || got.digest != tag.Root.Digest {
+						t.Errorf("missing %s/%s:%s at %s", host, repo, key, tag.Root.Digest)
+					}
+				}
+			})
+		}
 	}
 }

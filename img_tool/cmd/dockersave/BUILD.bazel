@@ -12,6 +12,7 @@ go_library(
         "//pkg/api",
         "//pkg/destination",
         "//pkg/ocilayout",
+        "//pkg/registryopts",
         "@com_github_google_go_containerregistry//pkg/v1:pkg",
     ],
 )

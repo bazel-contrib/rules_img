@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -219,5 +220,29 @@ func TestResolveRepoTagsNoConfigFile(t *testing.T) {
 	}
 	if want := []string{"my/image:latest"}; !reflect.DeepEqual(repoTags, want) || !reflect.DeepEqual(ociTags, want) {
 		t.Fatalf("resolveRepoTags() = %v, %v; want %v", repoTags, ociTags, want)
+	}
+}
+
+func TestExplicitRegistryMustRoundTripInRepoTags(t *testing.T) {
+	dir := t.TempDir()
+	cfg, dest := filepath.Join(dir, "config.json"), filepath.Join(dir, "destination")
+	if err := os.WriteFile(dest, []byte("registry/team/app"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ config, destination string }{
+		{`{"registry":"registry","repository":"team/app","tags":["dev"]}`, ""},
+		{`{"tags":["dev"]}`, dest},
+	} {
+		if err := os.WriteFile(cfg, []byte(tc.config), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := resolveRepoTags(nil, cfg, tc.destination); err == nil || !strings.Contains(err.Error(), "round-trip") {
+			t.Errorf("expected ambiguous registry error, got %v", err)
+		}
+	}
+	// The same spelling as an explicitly supplied full tag remains verbatim.
+	tags := []string{"registry/team/app:dev"}
+	if got, _, err := resolveRepoTags(tags, cfg, dest); err != nil || !reflect.DeepEqual(tags, got) {
+		t.Errorf("verbatim tags: %v, %v", got, err)
 	}
 }

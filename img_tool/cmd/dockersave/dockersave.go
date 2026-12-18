@@ -12,6 +12,7 @@ import (
 	"github.com/bazel-contrib/rules_img/img_tool/pkg/api"
 	"github.com/bazel-contrib/rules_img/img_tool/pkg/destination"
 	"github.com/bazel-contrib/rules_img/img_tool/pkg/ocilayout"
+	"github.com/bazel-contrib/rules_img/img_tool/pkg/registryopts"
 )
 
 // readTagsFromConfigFile reads registry/repository/tags from a load
@@ -61,6 +62,20 @@ func readTagsFromConfigFile(configPath, destinationPath string) ([]string, error
 		registry, repository = reg, repo
 	} else if err := api.ValidateLoadDestination(registry, repository); err != nil {
 		return nil, err
+	}
+	if registry != "" {
+		repo, err := registryopts.NewRepository(registry, repository)
+		if err != nil {
+			return nil, err
+		}
+		if err := registryopts.CheckRoundTrip(repo, registry+"/"+repository); err != nil {
+			return nil, err
+		}
+		for _, tag := range tags {
+			if _, err := registryopts.NewTag(registry, repository, tag); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return api.QualifyLoadTags(registry, repository, tags), nil
 }

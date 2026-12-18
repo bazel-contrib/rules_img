@@ -216,7 +216,7 @@ func (h *deployWorkerHandler) processRequest(ctx context.Context, req persistent
 		return "", fmt.Errorf("unmarshalling deploy manifest: %w", err)
 	}
 
-	ops, err := parseDeployOperations(dm, opts.overrideRegistry, opts.overrideRepository)
+	ops, err := parseDeployOperations(dm, opts.overrideRegistry, opts.overrideRepository, nil, opts.sink != "" || h.globalSink != nil)
 	if err != nil {
 		return "", err
 	}
@@ -491,7 +491,6 @@ func (h *deployWorkerHandler) registryTagOps(ctx context.Context, vfsForOperatio
 		if opts.overrideRepository != "" {
 			opRepository = opts.overrideRepository
 		}
-		baseRef := opRegistry + "/" + opRepository
 
 		rootHash, err := registryv1.NewHash(op.Root.Digest)
 		if err != nil {
@@ -502,12 +501,12 @@ func (h *deployWorkerHandler) registryTagOps(ctx context.Context, vfsForOperatio
 			return nil, fmt.Errorf("locating manifest %s for registry_tag: %w", op.Root.Digest, err)
 		}
 		for _, tag := range op.Tags {
-			ref, err := name.NewTag(baseRef+":"+tag, registryopts.NameOptions()...)
+			ref, err := registryopts.NewTag(opRegistry, opRepository, tag)
 			if err != nil {
 				return nil, fmt.Errorf("creating registry_tag ref %q: %w", tag, err)
 			}
 			items = append(items, pushItem{ref: ref, taggable: taggable})
-			tagNames = append(tagNames, ref.String())
+			tagNames = append(tagNames, opRegistry+"/"+opRepository+":"+tag)
 		}
 	}
 	if len(items) == 0 {

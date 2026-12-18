@@ -13,6 +13,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -337,7 +338,7 @@ type deployOperations struct {
 
 // Check the entire request before routing any operation. A later bad destination
 // must not leave an earlier push, referrer deletion, or sink write behind.
-func parseDeployOperations(dm api.DeployManifest, overrideRegistry, overrideRepository string) (deployOperations, error) {
+func parseDeployOperations(dm api.DeployManifest, overrideRegistry, overrideRepository string, extraTags []string, sink bool) (deployOperations, error) {
 	pushes, err := dm.PushOperations()
 	if err != nil {
 		return deployOperations{}, err
@@ -350,39 +351,62 @@ func parseDeployOperations(dm api.DeployManifest, overrideRegistry, overrideRepo
 	if err != nil {
 		return deployOperations{}, err
 	}
-	// Load names may intentionally be local and unqualified.
-	check := func(target api.PushTarget) error {
-		return validateRegistryDestination(overrideOr(target.Registry, overrideRegistry), overrideOr(target.Repository, overrideRepository))
+	// Only serialized destinations have to round-trip through Docker's name
+	// parser. Registry operations keep their explicit host all the way to I/O.
+	check := func(target api.PushTarget, digest string, extra []string, serialize bool) error {
+		host := overrideOr(target.Registry, overrideRegistry)
+		path := overrideOr(target.Repository, overrideRepository)
+		ref, err := registryopts.NewDigest(host, path, digest)
+		if err != nil {
+			return err
+		}
+		for _, tags := range [][]string{target.Tags, extra} {
+			for _, tag := range tags {
+				if _, err := registryopts.NewTag(host, path, tag); err != nil {
+					return err
+				}
+			}
+		}
+		if serialize {
+			return registryopts.CheckRoundTrip(ref.Context(), host+"/"+path)
+		}
+		return nil
 	}
 	for _, op := range pushes {
-		if err := check(op.PushTarget); err != nil {
-			return deployOperations{}, fmt.Errorf("push operation %d: %w", op.I, err)
+		extra := extraTags
+		if op.Referrer && !sink {
+			extra = nil
+		}
+		if err := check(op.PushTarget, op.Root.Digest, extra, sink); err != nil {
+			return deployOperations{}, fmt.Errorf("push operation %d: invalid registry destination: %w", op.I, err)
 		}
 	}
 	for _, op := range tags {
-		if err := check(op.PushTarget); err != nil {
-			return deployOperations{}, fmt.Errorf("registry_tag operation %d: %w", op.I, err)
+		if err := check(op.PushTarget, op.Root.Digest, nil, sink); err != nil {
+			return deployOperations{}, fmt.Errorf("registry_tag operation %d: invalid registry destination: %w", op.I, err)
+		}
+	}
+	for _, op := range loads {
+		if err := api.ValidateLoadDestination(op.Registry, op.Repository); err != nil {
+			return deployOperations{}, fmt.Errorf("load operation %d: %w", op.I, err)
+		}
+		if op.Registry != "" {
+			target := api.PushTarget{Registry: op.Registry, Repository: op.Repository, Tags: op.Tags}
+			if err := check(target, op.Root.Digest, nil, true); err != nil {
+				return deployOperations{}, fmt.Errorf("load operation %d: invalid registry destination: %w", op.I, err)
+			}
+		}
+		// Extra load tags and verbatim names are complete references, not
+		// bare tags. They are unaffected by registry/repository overrides.
+		names := extraTags
+		if op.Registry == "" {
+			names = slices.Concat(op.Tags, extraTags)
+		}
+		if _, err := api.NormalizeLoadReferences(names); err != nil {
+			return deployOperations{}, fmt.Errorf("load operation %d: %w", op.I, err)
 		}
 	}
 	return deployOperations{pushes: pushes, loads: loads, tags: tags}, nil
-}
-
-// A bare host can be a valid registry in isolation but become part of the
-// repository when parsed as a reference. Compare parsed hosts, not raw names:
-// docker.io aliases index.docker.io and a Hub repository may imply library/.
-func validateRegistryDestination(registry, repository string) error {
-	host, err := name.NewRegistry(registry, registryopts.NameOptions(name.StrictValidation)...)
-	if err != nil {
-		return fmt.Errorf("invalid registry: %w", err)
-	}
-	dest, err := name.NewRepository(registry+"/"+repository, registryopts.NameOptions()...)
-	if err != nil {
-		return fmt.Errorf("invalid registry destination: %w", err)
-	}
-	if dest.RegistryStr() != host.RegistryStr() {
-		return fmt.Errorf("registry %q would be treated as a repository path on %q; use a fully qualified host, host:port, or localhost", registry, dest.RegistryStr())
-	}
-	return nil
 }
 
 func DeployWithExtras(ctx context.Context, rawRequest []byte, opts DeployOptions) error {
@@ -395,7 +419,7 @@ func DeployWithExtras(ctx context.Context, rawRequest []byte, opts DeployOptions
 	if err := decoder.Decode(&req); err != nil {
 		return fmt.Errorf("unmarshalling deploy manifest file: %w", err)
 	}
-	ops, err := parseDeployOperations(req, opts.OverrideRegistry, opts.OverrideRepository)
+	ops, err := parseDeployOperations(req, opts.OverrideRegistry, opts.OverrideRepository, opts.AdditionalTags, opts.Sink != "")
 	if err != nil {
 		return err
 	}
@@ -763,12 +787,12 @@ func applyRegistryTagOperations(ctx context.Context, vfsForOperation func(string
 			return nil, fmt.Errorf("locating manifest %s for registry_tag on %s: %w", op.Root.Digest, baseRef, err)
 		}
 		for _, tag := range op.Tags {
-			ref, err := name.NewTag(baseRef+":"+tag, registryopts.NameOptions()...)
+			ref, err := registryopts.NewTag(opRegistry, opRepository, tag)
 			if err != nil {
 				return nil, fmt.Errorf("creating registry_tag ref %q: %w", tag, err)
 			}
 			items = append(items, pushItem{ref: ref, taggable: taggable})
-			tagNames = append(tagNames, ref.String())
+			tagNames = append(tagNames, baseRef+":"+tag)
 		}
 	}
 	if len(items) == 0 {
@@ -819,7 +843,7 @@ func preUploadStagingBlobs(ctx context.Context, vfs *deployvfs.VFS, ops []api.In
 		if overrideRegistry != "" {
 			reg = overrideRegistry
 		}
-		repo, err := name.NewRepository(reg+"/"+blobRepository, registryopts.NameOptions()...)
+		repo, err := registryopts.NewRepository(reg, blobRepository)
 		if err != nil {
 			return fmt.Errorf("parsing staging repository %s/%s: %w", reg, blobRepository, err)
 		}

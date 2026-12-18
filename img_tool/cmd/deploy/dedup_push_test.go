@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -76,7 +77,7 @@ func planWith(t *testing.T, locations *blobLocations, ops ...api.IndexedPushDepl
 // does, so a test can play out the requests that come after it.
 func promoteUploads(plan *dedupPlan, locations *blobLocations) {
 	for _, target := range plan.uploadRepositories() {
-		registry, repository, _ := strings.Cut(target, "/")
+		registry, repository := target.registry, target.repository
 		for _, digest := range plan.uploads[target] {
 			locations.promote(blobKey{registry: registry, digest: digest.String()}, repository)
 		}
@@ -186,7 +187,8 @@ func TestPlanDedupPushSeedsTheCacheFromPresentManifests(t *testing.T) {
 // repository ("<registry>/<repository>"), as strings.
 func uploadedDigests(plan *dedupPlan, repository string) []string {
 	var digests []string
-	for _, hash := range plan.uploads[repository] {
+	host, path, _ := strings.Cut(repository, "/")
+	for _, hash := range plan.uploads[repositoryRef{host, path}] {
 		digests = append(digests, hash.String())
 	}
 	return digests
@@ -566,9 +568,8 @@ func TestPlanDedupPushNeverCrossesRegistries(t *testing.T) {
 	}
 	// Every upload target is in the registry it is planned for, too.
 	for target := range plan.uploads {
-		registry, _, found := strings.Cut(target, "/")
-		if !found || plan.sources[registry] == nil {
-			t.Errorf("upload target %q is not in a registry the plan mounts in", target)
+		if plan.sources[target.registry] == nil {
+			t.Errorf("upload target %v is not in a registry the plan mounts in", target)
 		}
 	}
 }
@@ -1085,14 +1086,12 @@ func TestUpstreamRepository(t *testing.T) {
 // TestDedupPlanUploadRepositoriesIsSorted keeps the upload order deterministic
 // across runs.
 func TestDedupPlanUploadRepositoriesIsSorted(t *testing.T) {
-	plan := &dedupPlan{uploads: map[string][]registryv1.Hash{
-		"reg.example.com/team/c": nil,
-		"reg.example.com/team/a": nil,
-		"reg.example.com/team/b": nil,
-	}}
-	got := strings.Join(plan.uploadRepositories(), ",")
-	if got != "reg.example.com/team/a,reg.example.com/team/b,reg.example.com/team/c" {
-		t.Errorf("uploadRepositories = %s, want them sorted", got)
+	a := repositoryRef{"reg.example.com", "team/a"}
+	b := repositoryRef{"reg.example.com", "team/b"}
+	c := repositoryRef{"registry", "team/c"}
+	plan := &dedupPlan{uploads: map[repositoryRef][]registryv1.Hash{c: nil, a: nil, b: nil}}
+	if got := plan.uploadRepositories(); !slices.Equal(got, []repositoryRef{a, b, c}) {
+		t.Errorf("uploadRepositories = %v, want them sorted", got)
 	}
 }
 
