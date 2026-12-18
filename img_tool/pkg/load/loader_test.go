@@ -1,11 +1,15 @@
 package load
 
 import (
+	"context"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/bazel-contrib/rules_img/img_tool/pkg/api"
+	"github.com/bazel-contrib/rules_img/img_tool/pkg/containerd"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func indexedLoadOp(registry, repository string, tags []string) api.IndexedLoadDeployOperation {
@@ -206,5 +210,52 @@ func TestLoaderTagsWithOverrides(t *testing.T) {
 				t.Fatalf("tags() = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+type recordingImageService struct {
+	created []string
+	updated []string
+}
+
+func (s *recordingImageService) Create(_ context.Context, img containerd.Image) (containerd.Image, error) {
+	s.created = append(s.created, img.Name)
+	return containerd.Image{}, status.Error(codes.AlreadyExists, "exists")
+}
+
+func (s *recordingImageService) Update(_ context.Context, img containerd.Image, _ ...string) (containerd.Image, error) {
+	s.updated = append(s.updated, img.Name)
+	return img, nil
+}
+
+func TestContainerdKeepsRequestedDaemonNames(t *testing.T) {
+	vfs := newTestVFS(t)
+	l := NewBuilder(vfs).Build()
+	for _, daemon := range []string{"docker", "containerd"} {
+		op := indexedLoadOp("", "", []string{"demo:dev"})
+		op.Daemon = daemon
+		op.RootKind = "manifest"
+		op.Root = api.Descriptor{Digest: vfs.manifestHash.String()}
+		if err := l.taskSet.addOperation(op, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Both operations share one transfer of the manifest, config and layer.
+	if n := len(l.taskSet.blobs("containerd")); n != 3 {
+		t.Fatalf("got %d blobs, want 3", n)
+	}
+	service := &recordingImageService{}
+	for _, op := range l.taskSet.operations("containerd") {
+		tags, err := l.loadContainerd(context.Background(), service, op)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(tags, []string{"demo:dev"}) {
+			t.Errorf("returned tags = %v", tags)
+		}
+	}
+	want := []string{"docker.io/library/demo:dev", "demo:dev"}
+	if !reflect.DeepEqual(service.created, want) || !reflect.DeepEqual(service.updated, want) {
+		t.Errorf("Create = %v, Update = %v, want %v", service.created, service.updated, want)
 	}
 }

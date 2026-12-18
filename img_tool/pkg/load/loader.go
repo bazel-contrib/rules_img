@@ -175,18 +175,14 @@ func (l *loader) LoadAll(ctx context.Context, ops []api.IndexedLoadDeployOperati
 	needsContainerd := hasContainerd || upgradeDockerLoads
 	if needsContainerd {
 		var err error
-		client, err = l.connect(ctx, "containerd", upgradeDockerLoads)
+		client, err = l.connect(ctx, upgradeDockerLoads)
 		if err == nil {
 			defer client.Close()
 		}
 	}
 
 	for _, op := range ops {
-		if l.haveContainerd && upgradeDockerLoads && op.Daemon == "docker" {
-			// upgrade docker loads to containerd loads if possible
-			op.Daemon = "containerd"
-		}
-		if err := l.taskSet.addOperation(op); err != nil {
+		if err := l.taskSet.addOperation(op, l.haveContainerd && upgradeDockerLoads); err != nil {
 			return nil, fmt.Errorf("adding operation for daemon %s: %w", op.Daemon, err)
 		}
 	}
@@ -235,8 +231,9 @@ func (l *loader) LoadAll(ctx context.Context, ops []api.IndexedLoadDeployOperati
 			}
 
 			// ...then all images
+			imageService := client.ImageService()
 			for _, op := range ops {
-				loadedTags, err := l.loadContainerd(ctx, op)
+				loadedTags, err := l.loadContainerd(ctx, imageService, op)
 				if err != nil {
 					return nil, fmt.Errorf("loading image via containerd: %w", err)
 				}
@@ -284,14 +281,18 @@ func (l *loader) LoadAll(ctx context.Context, ops []api.IndexedLoadDeployOperati
 	return pushedTags, nil
 }
 
+// containerdImageName uses Docker's storage key only for an operation that
+// requested Docker, even when both daemons share one transfer.
+func containerdImageName(requestedDaemon, tag string) string {
+	if requestedDaemon == "docker" {
+		return api.DockerStorageName(tag)
+	}
+	return tag
+}
+
 // loadContainerd loads an image into containerd
 // Assumes blobs are already uploaded
-func (l *loader) loadContainerd(ctx context.Context, op api.IndexedLoadDeployOperation) ([]string, error) {
-	client, err := l.connect(ctx, op.Daemon, false)
-	if err != nil {
-		return nil, fmt.Errorf("connecting to containerd: %w", err)
-	}
-
+func (l *loader) loadContainerd(ctx context.Context, imageService containerd.ImageService, op api.IndexedLoadDeployOperation) ([]string, error) {
 	ctx = containerd.WithNamespace(ctx, "moby")
 
 	ociDigest, err := ocidigest.Parse(op.Root.Digest)
@@ -299,7 +300,6 @@ func (l *loader) loadContainerd(ctx context.Context, op api.IndexedLoadDeployOpe
 		return nil, fmt.Errorf("parsing root digest %s: %w", op.Root.Digest, err)
 	}
 
-	imageService := client.ImageService()
 	target := ocispec.Descriptor{
 		MediaType: op.Root.MediaType,
 		Digest:    ociDigest,
@@ -316,7 +316,7 @@ func (l *loader) loadContainerd(ctx context.Context, op api.IndexedLoadDeployOpe
 	}
 	for _, tag := range allTags {
 		img := containerd.Image{
-			Name:   tag,
+			Name:   containerdImageName(op.Daemon, tag),
 			Target: target,
 		}
 		_, err = imageService.Create(ctx, img)
@@ -375,6 +375,9 @@ func (l *loader) streamDockerTar(ctx context.Context, op api.IndexedLoadDeployOp
 		return nil, err
 	}
 
+	// Podman, generic and Apple loaders also use this archive format but
+	// do not opt in to Docker's containerd storage convention.
+	format := ocilayout.DockerSave().WithDockerStorageNames(op.Daemon == "docker" || op.Daemon == "tar")
 	blobSource := &vfsBlobSource{vfs: l.vfs}
 	progressFn := func(ctx context.Context, size int64, name string) io.Writer {
 		pw, err := progress.Writer(ctx, size, name)
@@ -402,7 +405,7 @@ func (l *loader) streamDockerTar(ctx context.Context, op api.IndexedLoadDeployOp
 			return nil, err
 		}
 
-		b := ocilayout.New(ocilayout.DockerSave().WithIndexStyle(ocilayout.IndexWrapping)).
+		b := ocilayout.New(format.WithIndexStyle(ocilayout.IndexWrapping)).
 			WithTags(tags).
 			WithOCITags(tags).
 			WithProgress(progressFn).
@@ -449,7 +452,7 @@ func (l *loader) streamDockerTar(ctx context.Context, op api.IndexedLoadDeployOp
 		if err != nil {
 			return nil, err
 		}
-		b := ocilayout.New(ocilayout.DockerSave()).
+		b := ocilayout.New(format).
 			WithTags(tags).
 			WithOCITags(tags).
 			WithProgress(progressFn).
@@ -514,7 +517,7 @@ func (l *loader) streamToStdout(ctx context.Context, op api.IndexedLoadDeployOpe
 	return tags, nil
 }
 
-func (l *loader) connect(ctx context.Context, daemon string, showDockerWarnings bool) (*containerd.Client, error) {
+func (l *loader) connect(ctx context.Context, showDockerWarnings bool) (*containerd.Client, error) {
 	if l.clientConn != nil {
 		return l.clientConn, nil
 	}
@@ -580,10 +583,16 @@ func newTaskSet(vfs vfs, platforms []string) *taskSet {
 	return ts
 }
 
-func (ts *taskSet) addOperation(op api.IndexedLoadDeployOperation) error {
-	ts.operationsForDaemon[op.Daemon] = append(ts.operationsForDaemon[op.Daemon], op)
-	if _, exists := ts.blobsForDaemon[op.Daemon]; !exists {
-		ts.blobsForDaemon[op.Daemon] = make(map[string]blobWorkItem)
+func (ts *taskSet) addOperation(op api.IndexedLoadDeployOperation, upgradeDocker bool) error {
+	// Group transfers by transport, but keep the requested daemon on each
+	// operation: only Docker needs qualified containerd storage names.
+	transport := op.Daemon
+	if upgradeDocker && transport == "docker" {
+		transport = "containerd"
+	}
+	ts.operationsForDaemon[transport] = append(ts.operationsForDaemon[transport], op)
+	if _, exists := ts.blobsForDaemon[transport]; !exists {
+		ts.blobsForDaemon[transport] = make(map[string]blobWorkItem)
 	}
 	workItems, err := ts.collectBlobs(op)
 	if err != nil {
@@ -594,7 +603,7 @@ func (ts *taskSet) addOperation(op api.IndexedLoadDeployOperation) error {
 		if err != nil {
 			return fmt.Errorf("getting digest of blob: %w", err)
 		}
-		ts.blobsForDaemon[op.Daemon][digest.String()] = item
+		ts.blobsForDaemon[transport][digest.String()] = item
 	}
 	return nil
 }

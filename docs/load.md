@@ -36,9 +36,7 @@ image_load(
     tag = "latest",
 )
 
-# The rules_oci-compatible form still works: when loading into a daemon the image
-# name is just a string, so a single fully-qualified tag (with no
-# registry/repository) is used verbatim.
+# Without registry/repository, pass the entire reference in tag (as in rules_oci).
 image_load(
     name = "load_legacy",
     image = ":my_image",
@@ -62,10 +60,7 @@ image_load(
 )
 ```
 
-Splitting the name into `registry` / `repository` / `tag` is optional and does
-not change what a local daemon sees; it just keeps the load target aligned with
-a matching `image_push`, making it easy to push the same image to a registry
-later.
+Use the split form to share the same registry and repository with `image_push`.
 
 Then run:
 ```bash
@@ -75,20 +70,32 @@ bazel run //:load
 
 ## Image names
 
-The loaded image name is exactly the name you configure. `rules_img` does not
-apply Docker's reference normalization: nothing is prepended to the name, and
-the `library/` namespace of Docker Hub official images is never added, so
-`tag = "my-app:latest"` loads an image literally called `my-app:latest`. The one
-thing filled in is the tag: a reference written without one is loaded as
-`:latest`, because an untagged name is not something `docker load` accepts. A
-name that cannot be a valid image reference fails the build rather than being
-silently rewritten.
+`image_load` keeps short names such as `my-app:dev` in its output and in
+`manifest.json`'s `RepoTags`. A name without a tag defaults to `:latest`.
+Invalid image references fail the build.
 
-Note that a short name like `my-app:latest` is not a fully-qualified reference.
-Tools that insist on one — most notably `docker` with the containerd image
-store, which hides images whose name is not canonical — need a name that
-includes a registry, e.g. `docker.io/library/my-app:latest` or the
-`registry`/`repository` split above.
+Docker looks up images in its containerd store by a fully qualified name.
+For example, Docker looks up `my-app:dev` as `docker.io/library/my-app:dev`
+and `team/sub/my-app:dev` as `docker.io/team/sub/my-app:dev`. This is a local
+storage key, not a request to contact Docker Hub.
+
+The `tarball` output group, the `docker-save` sink, `daemon = "tar"` and the
+stream sent to `docker image load` use that key for `io.containerd.image.name`
+in `index.json`. This does not change `org.opencontainers.image.ref.name`
+(which honors `oci_ref_name`) or `com.apple.containerization.image.name`.
+Docker-save archives keep that qualified annotation even if a non-Docker
+consumer reads the TAR file. Consumers using `RepoTags` or the OCI ref-name
+annotation still see those fields as before; a consumer using
+`io.containerd.image.name` sees the qualified storage key. This is distinct
+from streaming directly to a non-Docker daemon.
+
+Qualification applies to tagged names only. Digest references, including
+`my-app:dev@sha256:…`, keep their spelling; they are not converted into a tag
+alias. This does not guarantee a daemon will accept them as load names.
+
+When loading directly into Docker's containerd store, `image_load` uses the
+same qualified key. Explicit `daemon = "containerd"` loads and streams to
+non-Docker daemons keep the configured names instead.
 
 ## Platform Selection
 
@@ -129,18 +136,13 @@ Key features:
 
 The rule produces an executable that can be run with `bazel run`.
 
-Image names: when loading into a local daemon the image name is ultimately just
-a string, so a single fully-qualified `tag` (the rules_oci-compatible form) is
-all a daemon needs. The rule also accepts the same `registry` / `repository` /
-`tag` split as `image_push`; the loaded name is simply reconstructed as
-`{registry}/{repository}:{tag}` (a `registry` may include a port). Splitting it
-out is purely a convenience: it keeps the load target aligned with a matching
-`image_push` so the same image is easy to push to a registry later.
+Image names: pass a reference in `tag` (the `rules_oci`-compatible form), or
+use the same `registry` / `repository` / `tag` split as `image_push`. The split
+form constructs `{registry}/{repository}:{tag}` and supports registry ports.
 
-The resulting name is used verbatim: nothing is prepended to it and no
-`library/` namespace is inserted, so `tag = "my-app:latest"` really loads
-`my-app:latest`. Only a missing tag is filled in with `:latest`; a name that is
-not a valid image reference fails the build.
+Short names such as `my-app:dev` stay short in the loader output and `RepoTags`.
+Docker's containerd store uses `docker.io/library/my-app:dev` instead. See
+[Image names](#image-names) for archive annotations and other daemons.
 
 When the registry and repository are only known at build time, `destination_file`
 takes their place: a file containing `{registry}/{repository}`, which puts the
@@ -179,8 +181,7 @@ image_load(
     daemon = "containerd",  # Explicitly use containerd
 )
 
-# The rules_oci-compatible form still works: a single fully-qualified tag with no
-# registry/repository is used verbatim as the loaded image name.
+# Without registry/repository, pass the entire reference in tag (as in rules_oci).
 image_load(
     name = "load_legacy",
     image = ":my_app",
@@ -253,7 +254,7 @@ Performance notes:
 | <a id="image_load-deploy_tool"></a>deploy_tool |  Optional label of a deploy tool target providing `DeployToolInfo` (created with `img_deploy_tool` from `@rules_img//img:deploy_tool.bzl`). When set, overrides `tool_cfg`.   | <a href="https://bazel.build/concepts/labels">Label</a> | optional |  `None`  |
 | <a id="image_load-destination_file"></a>destination_file |  File containing the registry and repository as `{registry}/{repository}`.<br><br>An alternative to the `registry` / `repository` attributes for cases where the destination is only known at build time (e.g. written by another rule). The file should contain a single line with the registry and repository separated by the first `/`. For example: `gcr.io/my-project/my-app`.<br><br>The content is read as a literal string without Go template expansion. Trailing newlines and whitespace are stripped.<br><br>Setting it puts the load target in the split form, exactly as if `registry` and `repository` had been set: each entry in `tag` / `tag_list` / `tag_file` is a bare tag and the loaded image name is `{registry}/{repository}:{tag}`.<br><br>Cannot be used together with `registry` or `repository` attributes.   | <a href="https://bazel.build/concepts/labels">Label</a> | optional |  `None`  |
 | <a id="image_load-image"></a>image |  Image to load. Should provide ImageManifestInfo or ImageIndexInfo.   | <a href="https://bazel.build/concepts/labels">Label</a> | required |  |
-| <a id="image_load-registry"></a>registry |  Registry component of the image name to load.<br><br>Optional. When set, `repository` must also be set, and each entry in `tag` / `tag_list` / `tag_file` is treated as a bare tag: the loaded image name is reconstructed as `{registry}/{repository}:{tag}` (mirroring `image_push`). May include a port (e.g. `docker.mycompany.tld:1234`).<br><br>When omitted but `repository` is set, the global `--@rules_img//img/settings:destination_registry` flag is used as a fallback (again mirroring `image_push`).<br><br>When omitted together with `repository`, the tags are used verbatim as full image references, preserving the `rules_oci`-compatible behavior. In this mode the `destination_registry` fallback does not apply.<br><br>Cannot be used together with `destination_file`, which names both components in a file instead.<br><br>Whichever way the name is put together, it is then used as written: it never goes through Docker's reference normalization (which would add `index.docker.io` and the `library/` namespace), and a name that is not a valid image reference fails the build.<br><br>Subject to [template expansion](/docs/templating.md).   | String | optional |  `""`  |
+| <a id="image_load-registry"></a>registry |  Registry component of the image name to load.<br><br>Optional. When set, `repository` must also be set, and each entry in `tag` / `tag_list` / `tag_file` is treated as a bare tag: the loaded image name is reconstructed as `{registry}/{repository}:{tag}` (mirroring `image_push`). May include a port (e.g. `docker.mycompany.tld:1234`).<br><br>When omitted but `repository` is set, the global `--@rules_img//img/settings:destination_registry` flag is used as a fallback (again mirroring `image_push`).<br><br>When both `registry` and `repository` are omitted, each tag supplies the entire image reference, as in `rules_oci`. The `destination_registry` fallback does not apply.<br><br>Cannot be used together with `destination_file`, which names both components in a file instead.<br><br>Short names are preserved in the loader output and `RepoTags`. Docker's containerd storage keys and the `io.containerd.image.name` annotation in Docker-save archives use Docker-qualified names. See [Image names](#image-names).<br><br>Subject to [template expansion](/docs/templating.md).   | String | optional |  `""`  |
 | <a id="image_load-repository"></a>repository |  Repository component of the image name to load.<br><br>Optional. Must be set together with `registry` (see `registry` for details).<br><br>Subject to [template expansion](/docs/templating.md).   | String | optional |  `""`  |
 | <a id="image_load-stamp"></a>stamp |  Controls build stamping for template expansion.<br><br>- **`auto`** (default): Defers to the global `--@rules_img//img/settings:stamp` setting. - **`force`**: Always stamp if templates contain `{{}}` placeholders, ignoring Bazel's `--stamp` flag. - **`disabled`**: Never include stamp information.<br><br>See [template expansion](/docs/templating.md) for available stamp variables.   | String | optional |  `"auto"`  |
 | <a id="image_load-strategy"></a>strategy |  Strategy for handling image layers during load.<br><br>Available strategies: - **`auto`** (default): Uses the global default load strategy - **`eager`**: Downloads all layers during the build phase. Ensures all layers are   available locally before running the load command. - **`lazy`**: Downloads layers only when needed during the load operation. More   efficient for large images where some layers might already exist in the daemon.   | String | optional |  `"auto"`  |
@@ -352,7 +353,7 @@ multi_deploy(
 | <a id="image_load_spec-build_settings"></a>build_settings |  Build settings for template expansion.<br><br>Maps template variable names to string_flag targets. These values can be used in tag attributes using `{{.VARIABLE_NAME}}` syntax (Go template).<br><br>See [template expansion](/docs/templating.md) for more details.   | Dictionary: String -> Label | optional |  `{}`  |
 | <a id="image_load_spec-daemon"></a>daemon |  Container daemon to use for loading the image.<br><br>Available options: - **`auto`** (default): Uses the global default setting (usually `docker`) - **`containerd`**: Loads directly into containerd namespace. Supports multi-platform images   and incremental loading. - **`docker`**: Loads via Docker daemon. When Docker uses containerd storage (23.0+),   loads directly into containerd. Otherwise falls back to `docker image load` command which   is slower and limited to single-platform images. - **`podman`**: Loads via Podman daemon using `podman image load` command. Similar to Docker   fallback mode, this is slower than containerd and limited to single-platform images. - **`containerization`**: Loads into Apple's container daemon.   Only blobs missing from its content store are written, then the image is registered in its image store.   Supports multi-platform images and incremental loading. Falls back to `container image load` (which copies   every blob) when the daemon cannot be reached directly or `LOADER_BINARY` is set. - **`tar`**: Does not load into any daemon. Instead, streams the unified OCI+Docker tar to stdout.   Useful for piping to other tools or saving to a file. - **`generic`**: Loads via a custom container runtime. The loader will invoke the command   specified in the `LOADER_BINARY` environment variable with `image load` subcommands. For example,   if `LOADER_BINARY=nerdctl`, it will run `nerdctl image load`.   Requires `LOADER_BINARY` to be set at runtime.<br><br>The best performance is achieved with: - Direct containerd access (daemon = "containerd") - Docker 23.0+ with containerd storage enabled and accessible containerd socket - Apple's container daemon (daemon = "containerization")   | String | optional |  `"auto"`  |
 | <a id="image_load_spec-destination_file"></a>destination_file |  File containing the registry and repository as `{registry}/{repository}`.<br><br>An alternative to the `registry` / `repository` attributes for cases where the destination is only known at build time (e.g. written by another rule). The file should contain a single line with the registry and repository separated by the first `/`. For example: `gcr.io/my-project/my-app`.<br><br>The content is read as a literal string without Go template expansion. Trailing newlines and whitespace are stripped.<br><br>Setting it puts the load target in the split form, exactly as if `registry` and `repository` had been set: each entry in `tag` / `tag_list` / `tag_file` is a bare tag and the loaded image name is `{registry}/{repository}:{tag}`.<br><br>Cannot be used together with `registry` or `repository` attributes.   | <a href="https://bazel.build/concepts/labels">Label</a> | optional |  `None`  |
-| <a id="image_load_spec-registry"></a>registry |  Registry component of the image name to load.<br><br>Optional. When set, `repository` must also be set, and each entry in `tag` / `tag_list` / `tag_file` is treated as a bare tag: the loaded image name is reconstructed as `{registry}/{repository}:{tag}` (mirroring `image_push`). May include a port (e.g. `docker.mycompany.tld:1234`).<br><br>When omitted but `repository` is set, the global `--@rules_img//img/settings:destination_registry` flag is used as a fallback (again mirroring `image_push`).<br><br>When omitted together with `repository`, the tags are used verbatim as full image references, preserving the `rules_oci`-compatible behavior. In this mode the `destination_registry` fallback does not apply.<br><br>Cannot be used together with `destination_file`, which names both components in a file instead.<br><br>Whichever way the name is put together, it is then used as written: it never goes through Docker's reference normalization (which would add `index.docker.io` and the `library/` namespace), and a name that is not a valid image reference fails the build.<br><br>Subject to [template expansion](/docs/templating.md).   | String | optional |  `""`  |
+| <a id="image_load_spec-registry"></a>registry |  Registry component of the image name to load.<br><br>Optional. When set, `repository` must also be set, and each entry in `tag` / `tag_list` / `tag_file` is treated as a bare tag: the loaded image name is reconstructed as `{registry}/{repository}:{tag}` (mirroring `image_push`). May include a port (e.g. `docker.mycompany.tld:1234`).<br><br>When omitted but `repository` is set, the global `--@rules_img//img/settings:destination_registry` flag is used as a fallback (again mirroring `image_push`).<br><br>When both `registry` and `repository` are omitted, each tag supplies the entire image reference, as in `rules_oci`. The `destination_registry` fallback does not apply.<br><br>Cannot be used together with `destination_file`, which names both components in a file instead.<br><br>Short names are preserved in the loader output and `RepoTags`. Docker's containerd storage keys and the `io.containerd.image.name` annotation in Docker-save archives use Docker-qualified names. See [Image names](#image-names).<br><br>Subject to [template expansion](/docs/templating.md).   | String | optional |  `""`  |
 | <a id="image_load_spec-repository"></a>repository |  Repository component of the image name to load.<br><br>Optional. Must be set together with `registry` (see `registry` for details).<br><br>Subject to [template expansion](/docs/templating.md).   | String | optional |  `""`  |
 | <a id="image_load_spec-stamp"></a>stamp |  Controls build stamping for template expansion.<br><br>- **`auto`** (default): Defers to the global `--@rules_img//img/settings:stamp` setting. - **`force`**: Always stamp if templates contain `{{}}` placeholders, ignoring Bazel's `--stamp` flag. - **`disabled`**: Never include stamp information.<br><br>See [template expansion](/docs/templating.md) for available stamp variables.   | String | optional |  `"auto"`  |
 | <a id="image_load_spec-strategy"></a>strategy |  Strategy for handling image layers during load.<br><br>Available strategies: - **`auto`** (default): Uses the global default load strategy - **`eager`**: Downloads all layers during the build phase. Ensures all layers are   available locally before running the load command. - **`lazy`**: Downloads layers only when needed during the load operation. More   efficient for large images where some layers might already exist in the daemon.   | String | optional |  `"auto"`  |

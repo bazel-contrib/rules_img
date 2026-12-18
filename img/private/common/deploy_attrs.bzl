@@ -497,17 +497,16 @@ When omitted but `repository` is set, the global
 `--@rules_img//img/settings:destination_registry` flag is used as a fallback
 (again mirroring `image_push`).
 
-When omitted together with `repository`, the tags are used verbatim as full
-image references, preserving the `rules_oci`-compatible behavior. In this mode
-the `destination_registry` fallback does not apply.
+When both `registry` and `repository` are omitted, each tag supplies the
+entire image reference, as in `rules_oci`. The `destination_registry` fallback
+does not apply.
 
 Cannot be used together with `destination_file`, which names both components in
 a file instead.
 
-Whichever way the name is put together, it is then used as written: it never
-goes through Docker's reference normalization (which would add `index.docker.io`
-and the `library/` namespace), and a name that is not a valid image reference
-fails the build.
+Short names are preserved in the loader output and `RepoTags`. Docker's
+containerd storage keys and the `io.containerd.image.name` annotation in
+Docker-save archives use Docker-qualified names. See [Image names](#image-names).
 
 Subject to [template expansion](/docs/templating.md).
 """,

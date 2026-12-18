@@ -439,12 +439,12 @@ Run with:
 bazel run //:load
 ```
 
-`image_load` takes the same `registry` / `repository` / `tag` split as
-`image_push`, so the same image is easy to push to a registry later. A single
-fully-qualified `tag` (with no `registry`/`repository`) also works for
-`rules_oci` compatibility. Either way the name is used exactly as written:
-nothing is prepended to it and no `library/` namespace is inserted (see
-[Image names](/docs/load.md#image-names)).
+`image_load` accepts the same `registry` / `repository` / `tag` split as
+`image_push`, or a single reference such as `tag = "my-app:latest"` for
+`rules_oci` compatibility. The loader prints the short name and keeps it in
+`RepoTags`. For Docker's containerd image store, it uses the storage key
+`docker.io/library/my-app:latest` so `docker image inspect my-app:latest`
+can find the image. See [Image names](/docs/load.md#image-names).
 
 ### Composing Images from Layers
 

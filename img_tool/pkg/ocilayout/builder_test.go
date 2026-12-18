@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
@@ -159,8 +160,8 @@ func TestDockerSaveIndexWrapping(t *testing.T) {
 
 	var buf bytes.Buffer
 	err := New(DockerSave().WithIndexStyle(IndexWrapping)).
-		WithTags([]string{"registry.io/repo:latest"}).
-		WithOCITags([]string{"registry.io/repo:latest"}).
+		WithTags([]string{"team/demo:latest"}).
+		WithOCITags([]string{"team/demo:latest"}).
 		SetRootIndex(BlobFromBytes(indexData)).
 		AddManifest(manifestInputFromSource(manifest, manifestData, source)).
 		WriteToWriter(context.Background(), &buf)
@@ -176,7 +177,10 @@ func TestDockerSaveIndexWrapping(t *testing.T) {
 	var rootIndex v1.IndexManifest
 	json.Unmarshal(files["index.json"], &rootIndex)
 	if len(rootIndex.Manifests) != 1 || string(rootIndex.Manifests[0].MediaType) != mediaTypeOCIImageIndex {
-		t.Errorf("root index should reference the nested index: %+v", rootIndex.Manifests)
+		t.Fatalf("root index should reference the nested index: %+v", rootIndex.Manifests)
+	}
+	if got := rootIndex.Manifests[0].Annotations["io.containerd.image.name"]; got != "docker.io/team/demo:latest" {
+		t.Errorf("wrapped index storage name = %q", got)
 	}
 }
 
@@ -419,5 +423,57 @@ func TestMissingBlobs(t *testing.T) {
 	}
 	if len(mbe.MissingBlobs) != 1 {
 		t.Errorf("expected 1 missing blob, got %v", mbe.MissingBlobs)
+	}
+}
+
+// Docker's containerd image store looks up fully qualified names, even though
+// docker save preserves the familiar names in manifest.json.
+func TestDockerSaveStorageNames(t *testing.T) {
+	mi, _ := goldenImage("amd64", []byte("layer-a"), []byte("layer-b"))
+	refs := []string{"demo:dev", "team/sub/demo:dev", "localhost:5000/demo:dev"}
+	for _, tc := range []struct {
+		name   string
+		format Format
+		want   []string
+	}{
+		{"docker", DockerSave(), []string{"docker.io/library/demo:dev", "docker.io/team/sub/demo:dev", refs[2]}},
+		{"docker sink", DockerSave().WithIndexStyle(IndexMultiRoot), []string{"docker.io/library/demo:dev", "docker.io/team/sub/demo:dev", refs[2]}},
+		{"oci sink", OCILayout().WithIndexStyle(IndexMultiRoot), refs},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := New(tc.format).WithTags(refs)
+			if tc.format.indexStyle == IndexMultiRoot {
+				b.AddRoot(rootInputFromManifest(mi, refs))
+			} else {
+				b.WithOCITags(refs).AddManifest(mi)
+			}
+			var buf bytes.Buffer
+			if err := b.WriteToWriter(context.Background(), &buf); err != nil {
+				t.Fatal(err)
+			}
+			files := extractTar(t, &buf)
+			var idx v1.IndexManifest
+			if err := json.Unmarshal(files["index.json"], &idx); err != nil {
+				t.Fatal(err)
+			}
+			if len(idx.Manifests) != len(refs) {
+				t.Fatalf("got %d descriptors, want %d", len(idx.Manifests), len(refs))
+			}
+			for i, d := range idx.Manifests {
+				a := d.Annotations
+				if a["io.containerd.image.name"] != tc.want[i] || a["org.opencontainers.image.ref.name"] != refs[i] || a["com.apple.containerization.image.name"] != refs[i] {
+					t.Errorf("annotations for %q: %v", refs[i], a)
+				}
+			}
+			if tc.format.dockerManifest {
+				var manifests []dockerManifest
+				if err := json.Unmarshal(files["manifest.json"], &manifests); err != nil {
+					t.Fatal(err)
+				}
+				if len(manifests) != 1 || !slices.Equal(manifests[0].RepoTags, refs) {
+					t.Errorf("manifest.json did not preserve RepoTags: %v", manifests)
+				}
+			}
+		})
 	}
 }
