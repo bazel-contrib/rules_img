@@ -358,16 +358,24 @@ func TestDeployExplicitRegistry(t *testing.T) {
 		registryopts.SetInsecure(false)
 		t.Cleanup(func() { registryopts.SetInsecure(true) })
 	}
+	const host = "registry"
+	const repo = "team/app"
 	for _, worker := range []bool{false, true} {
-		for _, override := range []bool{false, true} {
-			t.Run(fmt.Sprintf("worker=%t/override=%t", worker, override), func(t *testing.T) {
-				const host = "registry"
-				const repo = "team/app"
+		for _, tc := range []struct {
+			name, registry, repository string
+			override                   bool
+		}{
+			{"configured", host, repo, false},
+			{"override", host, repo, true},
+			{"host slash", "registry/", repo, false},
+			{"prefix slash", "registry/team/", "app", true},
+		} {
+			t.Run(fmt.Sprintf("worker=%t/%s", worker, tc.name), func(t *testing.T) {
 				registry := newNaiveRegistry()
 				remote.DefaultTransport = registryFleet{host: registry}.transport()
-				configured, path, hostOverride, pathOverride := host, repo, "", ""
-				if override {
-					configured, path, hostOverride, pathOverride = "unused.example", "wrong:tag", host, repo
+				configured, path, hostOverride, pathOverride := tc.registry, tc.repository, "", ""
+				if tc.override {
+					configured, path, hostOverride, pathOverride = "unused.example", "wrong:tag", tc.registry, tc.repository
 				}
 				dir, dm := buildLayoutAndManifest(t, configured, path, []string{"first"})
 				var tag api.RegistryTagDeployOperation
@@ -385,22 +393,43 @@ func TestDeployExplicitRegistry(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				var output string
 				if worker {
 					req := filepath.Join(t.TempDir(), "request.json")
 					if err := os.WriteFile(req, raw, 0600); err != nil {
 						t.Fatal(err)
 					}
-					h, err := newDeployWorkerHandler(t.Context(), 1, "", dedupFlags{}, "none")
+					h, err := newDeployWorkerHandler(t.Context(), 1, "", dedupFlags{}, "")
 					if err != nil {
 						t.Fatal(err)
 					}
 					defer h.Close()
-					_, err = h.processRequest(t.Context(), persistentworker.WorkRequest{Arguments: []string{"--request-file=" + req, "--oci-layout=" + dir, "--registry=" + hostOverride, "--repository=" + pathOverride}})
+					output, err = h.processRequest(t.Context(), persistentworker.WorkRequest{Arguments: []string{"--request-file=" + req, "--oci-layout=" + dir, "--registry=" + hostOverride, "--repository=" + pathOverride}})
 					if err != nil {
 						t.Fatal(err)
 					}
-				} else if err := DeployWithExtras(t.Context(), raw, DeployOptions{Jobs: 1, OCILayouts: []string{dir}, OverrideRegistry: hostOverride, OverrideRepository: pathOverride}); err != nil {
-					t.Fatal(err)
+				} else {
+					file, err := os.CreateTemp(t.TempDir(), "stdout")
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer file.Close()
+					prev := os.Stdout
+					defer func() { os.Stdout = prev }()
+					os.Stdout = file
+					if err := DeployWithExtras(t.Context(), raw, DeployOptions{Jobs: 1, OCILayouts: []string{dir}, OverrideRegistry: hostOverride, OverrideRepository: pathOverride}); err != nil {
+						t.Fatal(err)
+					}
+					data, err := os.ReadFile(file.Name())
+					if err != nil {
+						t.Fatal(err)
+					}
+					output = string(data)
+				}
+				base := host + "/" + repo
+				want := []string{base + "@" + tag.Root.Digest, base + ":first", base + ":second"}
+				if got := lines(output); !slices.Equal(got, want) {
+					t.Errorf("reported %q, want %q", got, want)
 				}
 				for _, key := range []string{"first", "second"} {
 					if got, ok := registry.storedManifestFor(repo, key); !ok || got.digest != tag.Root.Digest {

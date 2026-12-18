@@ -134,7 +134,8 @@ type uploader struct {
 // produced: a tag from a digest, and an image pushed in its own right from an
 // attachment.
 type PushedReference struct {
-	// Ref is the reference, fully qualified.
+	// Ref is the display name using the configured registry spelling.
+	// Docker-style parsers may treat a single-label host as a namespace.
 	Ref string
 	// Tag reports whether Ref names a tag rather than a digest.
 	Tag bool
@@ -193,13 +194,14 @@ func (u *uploader) PushAll(ctx context.Context, ops []api.IndexedPushDeployOpera
 		// Report the configured spelling. The typed reference may canonicalize
 		// docker.io/app to index.docker.io/library/app for registry I/O.
 		host, path := u.destination(op)
+		baseRef := registryopts.DisplayRepository(host, path)
 		for _, ref := range refs {
 			_, isTag := ref.(name.Tag)
 			sep := "@"
 			if isTag {
 				sep = ":"
 			}
-			display := host + "/" + path + sep + ref.Identifier()
+			display := baseRef + sep + ref.Identifier()
 			allRefs = append(allRefs, PushedReference{Ref: display, Tag: isTag, Referrer: op.Referrer})
 			if tagged && !isTag {
 				continue

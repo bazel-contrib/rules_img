@@ -500,13 +500,14 @@ func (h *deployWorkerHandler) registryTagOps(ctx context.Context, vfsForOperatio
 		if err != nil {
 			return nil, fmt.Errorf("locating manifest %s for registry_tag: %w", op.Root.Digest, err)
 		}
+		baseRef := registryopts.DisplayRepository(opRegistry, opRepository)
 		for _, tag := range op.Tags {
 			ref, err := registryopts.NewTag(opRegistry, opRepository, tag)
 			if err != nil {
 				return nil, fmt.Errorf("creating registry_tag ref %q: %w", tag, err)
 			}
 			items = append(items, pushItem{ref: ref, taggable: taggable})
-			tagNames = append(tagNames, opRegistry+"/"+opRepository+":"+tag)
+			tagNames = append(tagNames, baseRef+":"+tag)
 		}
 	}
 	if len(items) == 0 {

@@ -776,7 +776,7 @@ func applyRegistryTagOperations(ctx context.Context, vfsForOperation func(string
 		if overrideRepository != "" {
 			opRepository = overrideRepository
 		}
-		baseRef := opRegistry + "/" + opRepository
+		baseRef := registryopts.DisplayRepository(opRegistry, opRepository)
 
 		rootHash, err := registryv1.NewHash(op.Root.Digest)
 		if err != nil {

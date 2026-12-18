@@ -483,6 +483,11 @@ deployment), you can run `image_push` or `multi_deploy` in this mode. They detec
 that everything is already present, do a lightweight `HEAD` request instead of
 uploading, and print the resulting digest and tags.
 
+A push can target a single-label host such as `registry`, but Docker-style
+parsers may interpret `registry/app:v1` on stdout as `app` in the `registry`
+namespace on Docker Hub. For references that round-trip through these parsers,
+use a dotted hostname, a host with a port, or `localhost`.
+
 > **Signing always happens client-side.** Push at build time never signs images —
 > the `PushImage` build actions only upload content. Image signing (see
 > [Image Signing](image-signing.md)) is performed by `img deploy` when you

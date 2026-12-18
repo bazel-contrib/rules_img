@@ -65,6 +65,13 @@ func NewDigest(host, repository, digest string) (name.Digest, error) {
 	return repo.Digest(digest), nil
 }
 
+// DisplayRepository joins a configured registry and repository for reporting.
+// Keep the user's spelling (e.g. docker.io/app), not the canonical transport
+// name. Use NewRepository for registry I/O; a bare host can look like a namespace.
+func DisplayRepository(registry, repository string) string {
+	return strings.TrimRight(registry, "/") + "/" + repository
+}
+
 // CheckRoundTrip checks that a consumer of a serialized reference will resolve
 // it to the intended registry and repository. Do not use this for registry I/O:
 // a typed reference can address a single-label host without ambiguity.
