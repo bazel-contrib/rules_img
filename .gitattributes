@@ -4,6 +4,10 @@
 # always writes LF in binary mode).
 *.mtree text eol=lf
 
+# Gazelle 0.55 keeps the CR in checksums when it reads CRLF files.
+# Use LF to match go.sum files from external archives on Windows.
+go.sum text eol=lf
+
 # Match //:tool_source_files for GitHub source archives. The symlink leaves
 # img_tool/, which Bazel rejects when archive_override strips that prefix.
 /img_tool/.bazelrc export-ignore
