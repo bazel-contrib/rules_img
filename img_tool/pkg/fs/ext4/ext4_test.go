@@ -241,11 +241,22 @@ func TestMinimalSize(t *testing.T) {
 func TestLargerImage(t *testing.T) {
 	b := mustBuilder(t, Options{Size: 1 << 30, BytesPerInode: 1 << 20})
 	files := populate(t, b)
-	m := &memFile{}
-	cw := &countingWriter{m: m}
+	f, err := os.Create(filepath.Join(t.TempDir(), "image"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	cw := &countingWriter{File: f}
 	info, err := b.Build(cw)
 	if err != nil {
 		t.Fatal(err)
+	}
+	st, err := f.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Size() != info.Size {
+		t.Fatalf("file is %d bytes, want %d", st.Size(), info.Size)
 	}
 	if info.Size < 1<<30 || info.Size >= 1<<30+int64(4096*2) {
 		t.Errorf("size %d", info.Size)
@@ -256,7 +267,7 @@ func TestLargerImage(t *testing.T) {
 	if info.Inodes < 1024 {
 		t.Errorf("%d inodes", info.Inodes)
 	}
-	c := checkImage(t, m, info.Size)
+	c := checkImage(t, cw, info.Size)
 	for name, want := range files {
 		if !bytes.Equal(c.nodes[name].data, want) {
 			t.Errorf("%s: wrong content", name)
@@ -266,37 +277,17 @@ func TestLargerImage(t *testing.T) {
 	if cw.bytes > 4<<20+1<<20 {
 		t.Errorf("wrote %d bytes for a %d byte image", cw.bytes, info.Size)
 	}
-
-	// The same through a file system file, which is sparse.
-	path := filepath.Join(t.TempDir(), "image")
-	f, err := os.Create(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	b2 := mustBuilder(t, Options{Size: 1 << 30, BytesPerInode: 1 << 20})
-	populate(t, b2)
-	info2, err := b2.Build(f)
-	if err != nil {
-		t.Fatal(err)
-	}
-	st, _ := f.Stat()
-	if st.Size() != info2.Size {
-		t.Errorf("file is %d bytes, want %d", st.Size(), info2.Size)
-	}
-	checkImage(t, f, st.Size())
 }
 
 type countingWriter struct {
-	m     *memFile
+	*os.File
 	bytes int
 }
 
 func (c *countingWriter) WriteAt(p []byte, off int64) (int, error) {
 	c.bytes += len(p)
-	return c.m.WriteAt(p, off)
+	return c.File.WriteAt(p, off)
 }
-func (c *countingWriter) Truncate(n int64) error { return c.m.Truncate(n) }
 
 func TestWriterWithoutTruncate(t *testing.T) {
 	b := mustBuilder(t, Options{Size: 8 << 20})
@@ -656,15 +647,11 @@ func TestZeroBlocksNotWritten(t *testing.T) {
 	addFile(t, b, "zeros", make([]byte, 1<<20), 0o644)
 	content := append(make([]byte, 8192), []byte("data")...)
 	addFile(t, b, "sparse", content, 0o644)
-	cw := &countingWriter{m: &memFile{}}
-	info, err := b.Build(cw)
-	if err != nil {
-		t.Fatal(err)
+	m, info := build(t, b)
+	if m.bytes > 64<<10 {
+		t.Errorf("wrote %d bytes for 1 MiB of zeros", m.bytes)
 	}
-	if cw.bytes > 64<<10 {
-		t.Errorf("wrote %d bytes for 1 MiB of zeros", cw.bytes)
-	}
-	c := checkImage(t, cw.m, info.Size)
+	c := checkImage(t, m, info.Size)
 	if !bytes.Equal(c.nodes["sparse"].data, content) || len(c.nodes["zeros"].data) != 1<<20 {
 		t.Error("wrong content")
 	}
