@@ -231,22 +231,21 @@ func (s *recordingImageService) Update(_ context.Context, img containerd.Image, 
 func TestContainerdKeepsRequestedDaemonNames(t *testing.T) {
 	vfs := newTestVFS(t)
 	l := NewBuilder(vfs).Build()
-	tasks := newTaskSet(vfs, nil)
 	for _, daemon := range []string{"docker", "containerd"} {
 		op := indexedLoadOp("", "", []string{"demo:dev"})
 		op.Daemon = daemon
 		op.RootKind = "manifest"
 		op.Root = api.Descriptor{Digest: vfs.manifestHash.String()}
-		if err := tasks.addOperation(op, true); err != nil {
+		if err := l.taskSet.addOperation(op, true); err != nil {
 			t.Fatal(err)
 		}
 	}
 	// Both operations share one transfer of the manifest, config and layer.
-	if n := len(tasks.blobs("containerd")); n != 3 {
+	if n := len(l.taskSet.blobs("containerd")); n != 3 {
 		t.Fatalf("got %d blobs, want 3", n)
 	}
 	service := &recordingImageService{}
-	for _, op := range tasks.operations("containerd") {
+	for _, op := range l.taskSet.operations("containerd") {
 		tags, err := l.loadContainerd(context.Background(), service, op)
 		if err != nil {
 			t.Fatal(err)
@@ -258,67 +257,5 @@ func TestContainerdKeepsRequestedDaemonNames(t *testing.T) {
 	want := []string{"docker.io/library/demo:dev", "demo:dev"}
 	if !reflect.DeepEqual(service.created, want) || !reflect.DeepEqual(service.updated, want) {
 		t.Errorf("Create = %v, Update = %v, want %v", service.created, service.updated, want)
-	}
-}
-
-func TestValidateContainerdBindings(t *testing.T) {
-	const key = "docker.io/library/demo:dev"
-	docker := func(tags ...string) api.IndexedLoadDeployOperation {
-		return indexedLoadOp("", "", tags)
-	}
-	direct := func(tag string) api.IndexedLoadDeployOperation {
-		op := docker(tag)
-		op.Daemon = "containerd"
-		return op
-	}
-	for _, tc := range []struct {
-		name          string
-		first, second api.IndexedLoadDeployOperation
-		loader        *loader
-		conflict      string // effective name, empty if allowed
-	}{
-		{"Docker aliases", docker("alpha:dev", "demo:dev"), docker(key), &loader{}, key},
-		{"mixed aliases", docker("team/demo"), direct("docker.io/team/demo:latest"), &loader{}, "docker.io/team/demo:latest"},
-		{"same spelling, distinct keys", docker("demo:dev"), direct("demo:dev"), &loader{}, ""},
-		{"explicit containerd stays literal", direct("demo:dev"), direct(key), &loader{}, ""},
-		{"explicit containerd updates", direct(key), direct(key), &loader{}, ""},
-		{"runtime tag", docker("first:dev"), docker("second:dev"), &loader{extraTags: []string{"demo:dev"}}, key},
-		{
-			"registry override", indexedLoadOp("registry.example", "demo", []string{"dev"}), direct(key),
-			&loader{overrideRegistry: "docker.io"}, key,
-		},
-		{
-			"repository override", indexedLoadOp("registry.example", "old", []string{"dev"}), docker("registry.example/team/demo:dev"),
-			&loader{overrideRepository: "team/demo"}, "registry.example/team/demo:dev",
-		},
-		{
-			"overrides separate same names", indexedLoadOp("docker.io", "library/demo", []string{"dev"}), direct(key),
-			&loader{overrideRegistry: "registry.example", overrideRepository: "team/demo"}, "",
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			l := tc.loader
-			a, b := tc.first, tc.second
-			a.RootKind, b.RootKind = "manifest", "manifest"
-			a.Root.Digest = "sha256:" + strings.Repeat("a", 64)
-			b.Root.Digest = "sha256:" + strings.Repeat("b", 64)
-			for _, ops := range [][]api.IndexedLoadDeployOperation{{a, b}, {b, a}} {
-				err := l.validateContainerdBindings(ops)
-				if tc.conflict == "" && err != nil {
-					t.Fatalf("unexpected conflict: %v", err)
-				}
-				if tc.conflict != "" {
-					for _, want := range []string{tc.conflict, a.Root.Digest, b.Root.Digest} {
-						if err == nil || !strings.Contains(err.Error(), want) {
-							t.Fatalf("validateContainerdBindings() = %v, want error containing %q", err, want)
-						}
-					}
-				}
-				ops[1].Root.Digest = ops[0].Root.Digest
-				if err := l.validateContainerdBindings(ops); err != nil {
-					t.Fatalf("same digest: %v", err)
-				}
-			}
-		})
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/google/go-containerregistry/pkg/name"
 )
@@ -413,8 +414,12 @@ func NormalizeLoadReference(ref string) (string, error) {
 
 // DockerStorageName returns the key Docker looks up in its containerd image
 // store. Keep the configured name for display, RepoTags and other runtimes.
-// A repository-only fallback or digest reference must not acquire a tag.
+// Only tagged names are qualified. Digest references, including tag@digest,
+// are not tag aliases; leave their spelling unchanged.
 func DockerStorageName(ref string) string {
+	if strings.ContainsRune(ref, '@') {
+		return ref
+	}
 	tag, err := name.NewTag(ref, name.WithDefaultTag(""))
 	if err != nil || tag.TagStr() == "" || tag.RegistryStr() != name.DefaultRegistry {
 		return ref

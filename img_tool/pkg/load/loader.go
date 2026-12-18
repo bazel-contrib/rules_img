@@ -65,6 +65,7 @@ func (b *builder) Build() *loader {
 		extraTags:          b.extraTags,
 		overrideRegistry:   b.overrideRegistry,
 		overrideRepository: b.overrideRepository,
+		taskSet:            newTaskSet(b.vfs, b.platforms),
 	}
 }
 
@@ -74,6 +75,10 @@ type loader struct {
 	extraTags          []string
 	overrideRegistry   string
 	overrideRepository string
+	taskSet            *taskSet
+	clientConn         *containerd.Client
+	triedContainerd    bool
+	haveContainerd     bool
 	// connectContainerization overrides how the container daemon is reached
 	// (for tests); nil means over XPC.
 	connectContainerization func(context.Context) (containerizationStore, error)
@@ -119,89 +124,9 @@ func (l *loader) tags(op api.IndexedLoadDeployOperation) ([]string, error) {
 	return deduplicateAndSort(allTags), nil
 }
 
-func containerdImageName(daemon, tag string) string {
-	if daemon == "docker" {
-		return api.DockerStorageName(tag)
-	}
-	return tag
-}
-
-// Docker and explicit containerd operations can share one store. Resolve
-// overrides and names before writing anything: updating a single key twice
-// would report both images as loaded even though only the last one survived.
-func (l *loader) validateContainerdBindings(ops []api.IndexedLoadDeployOperation) error {
-	if len(ops) < 2 {
-		return nil
-	}
-	type binding struct{ tag, digest string }
-	// Collect Docker claims first, so mixed batches are order-independent
-	// without changing how explicit containerd-only updates are handled.
-	dockerNames := make(map[string]binding)
-	for _, daemon := range []string{"docker", "containerd"} {
-		if daemon == "containerd" && len(dockerNames) == 0 {
-			break
-		}
-		for _, op := range ops {
-			if op.Daemon != daemon {
-				continue
-			}
-			tags, err := l.tags(op)
-			if err != nil {
-				return err
-			}
-			for _, tag := range tags {
-				key := containerdImageName(daemon, tag)
-				if prev, ok := dockerNames[key]; ok && prev.digest != op.Root.Digest {
-					return fmt.Errorf("conflicting containerd name %q: %q (%s) and %q (%s)", key, prev.tag, prev.digest, tag, op.Root.Digest)
-				}
-				if daemon == "docker" {
-					dockerNames[key] = binding{tag, op.Root.Digest}
-				}
-			}
-		}
-	}
-	return nil
-}
-
 func (l *loader) LoadAll(ctx context.Context, ops []api.IndexedLoadDeployOperation) ([]string, error) {
-	plan, err := l.Prepare(ctx, ops)
-	if err != nil {
-		return nil, err
-	}
-	defer plan.Close()
-	return plan.Run(ctx)
-}
-
-// PreparedLoad owns the daemon connections and transport choices for one batch.
-// Close it even if the deployment stops before Run.
-type PreparedLoad struct {
-	loader           *loader
-	tasks            *taskSet
-	client           *containerd.Client
-	containerization containerizationStore
-}
-
-// Close releases the connections acquired during preparation.
-func (p *PreparedLoad) Close() {
-	if p.client != nil {
-		p.client.Close()
-	}
-	if p.containerization != nil {
-		p.containerization.Close()
-	}
-	*p = PreparedLoad{}
-}
-
-// Prepare chooses the actual transports and validates their names before the
-// caller changes any registry or daemon. It does not start a lease or an upload.
-func (l *loader) Prepare(ctx context.Context, ops []api.IndexedLoadDeployOperation) (_ *PreparedLoad, err error) {
 	ctx = containerd.WithNamespace(ctx, "moby")
-	plan := &PreparedLoad{loader: l, tasks: newTaskSet(l.vfs, l.platforms)}
-	defer func() {
-		if err != nil {
-			plan.Close()
-		}
-	}()
+	var pushedTags []string
 
 	// Check what daemons we're targeting
 	hasContainerd := false
@@ -221,8 +146,12 @@ func (l *loader) Prepare(ctx context.Context, ops []api.IndexedLoadDeployOperati
 
 	// Load into Apple's container daemon directly when it is reachable, so
 	// only the blobs it lacks are transferred.
+	var containerizationClient containerizationStore
 	if hasContainerization {
-		plan.containerization = l.containerizationClient(ctx)
+		containerizationClient = l.containerizationClient(ctx)
+		if containerizationClient != nil {
+			defer containerizationClient.Close()
+		}
 	}
 
 	// Upgrading a docker load to a direct containerd write is only correct when
@@ -241,55 +170,33 @@ func (l *loader) Prepare(ctx context.Context, ops []api.IndexedLoadDeployOperati
 		}
 	}
 
-	if hasContainerd || upgradeDockerLoads {
-		client, connectErr := ConnectToContainerd(ctx)
-		if connectErr != nil {
-			if upgradeDockerLoads {
-				printDockerLoadFallbackWarning("Could not connect to Docker's containerd.", connectErr)
-			}
-			if hasContainerd {
-				return nil, fmt.Errorf("containerd not available for loading images, but containerd daemon requested as load target: %w", connectErr)
-			}
-		} else {
-			plan.client = client
+	// try to connect to containerd once (but not for podman/generic-only loads)
+	var client *containerd.Client
+	needsContainerd := hasContainerd || upgradeDockerLoads
+	if needsContainerd {
+		var err error
+		client, err = l.connect(ctx, upgradeDockerLoads)
+		if err == nil {
+			defer client.Close()
 		}
 	}
 
 	for _, op := range ops {
-		if err := plan.tasks.addOperation(op, plan.client != nil && upgradeDockerLoads); err != nil {
+		if err := l.taskSet.addOperation(op, l.haveContainerd && upgradeDockerLoads); err != nil {
 			return nil, fmt.Errorf("adding operation for daemon %s: %w", op.Daemon, err)
 		}
 	}
 
-	// Direct writes share the containerd queue. Docker CLI streams go to
-	// the selected Docker daemon, which may be a different store.
-	for _, transport := range []string{"containerd", "docker"} {
-		if err := l.validateContainerdBindings(plan.tasks.operations(transport)); err != nil {
-			return nil, err
-		}
-	}
-
-	return plan, nil
-}
-
-// Run executes the validated batch once. It uses the same clients and queues
-// selected by Prepare, with the caller's cancellation context.
-func (p *PreparedLoad) Run(ctx context.Context) ([]string, error) {
-	if p.tasks == nil {
-		return nil, fmt.Errorf("load plan already executed or closed")
-	}
-	tasks := p.tasks
-	p.tasks = nil
-	l := p.loader
-	ctx = containerd.WithNamespace(ctx, "moby")
-	var pushedTags []string
-	for _, daemon := range tasks.daemons() {
-		ops := tasks.operations(daemon)
-		blobs := tasks.blobs(daemon)
+	for _, daemon := range l.taskSet.daemons() {
+		ops := l.taskSet.operations(daemon)
+		blobs := l.taskSet.blobs(daemon)
 
 		switch daemon {
 		case "containerd":
-			client := p.client
+			if !l.haveContainerd {
+				return nil, fmt.Errorf("containerd not available for loading images, but containerd daemon requested as load target")
+			}
+
 			leaseService := client.LeaseService()
 
 			lease, err := leaseService.Create(ctx, map[string]string{
@@ -333,8 +240,8 @@ func (p *PreparedLoad) Run(ctx context.Context) ([]string, error) {
 				pushedTags = append(pushedTags, loadedTags...)
 			}
 		case "containerization":
-			if p.containerization != nil {
-				loadedTags, err := l.loadContainerization(ctx, p.containerization, ops, blobs)
+			if containerizationClient != nil {
+				loadedTags, err := l.loadContainerization(ctx, containerizationClient, ops, blobs)
 				if err != nil {
 					return nil, fmt.Errorf("loading images into the container daemon: %w", err)
 				}
@@ -372,6 +279,15 @@ func (p *PreparedLoad) Run(ctx context.Context) ([]string, error) {
 		}
 	}
 	return pushedTags, nil
+}
+
+// containerdImageName uses Docker's storage key only for an operation that
+// requested Docker, even when both daemons share one transfer.
+func containerdImageName(requestedDaemon, tag string) string {
+	if requestedDaemon == "docker" {
+		return api.DockerStorageName(tag)
+	}
+	return tag
 }
 
 // loadContainerd loads an image into containerd
@@ -599,6 +515,29 @@ func (l *loader) streamToStdout(ctx context.Context, op api.IndexedLoadDeployOpe
 		progress.Fprintln(os.Stderr, tag)
 	}
 	return tags, nil
+}
+
+func (l *loader) connect(ctx context.Context, showDockerWarnings bool) (*containerd.Client, error) {
+	if l.clientConn != nil {
+		return l.clientConn, nil
+	}
+	if l.triedContainerd {
+		return nil, fmt.Errorf("containerd connection previously failed")
+	}
+	client, err := ConnectToContainerd(ctx)
+	if err != nil {
+		// Print warning about performance impact and digest differences (only for Docker)
+		if showDockerWarnings {
+			printDockerLoadFallbackWarning("Could not connect to Docker's containerd.", err)
+		}
+		l.haveContainerd = false
+		l.triedContainerd = true
+		return nil, fmt.Errorf("connecting to containerd: %w", err)
+	}
+	l.clientConn = client
+	l.haveContainerd = true
+	l.triedContainerd = true
+	return l.clientConn, nil
 }
 
 // printDockerLoadFallbackWarning explains why the direct containerd path is

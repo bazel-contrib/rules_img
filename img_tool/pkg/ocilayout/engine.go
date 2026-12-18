@@ -8,7 +8,6 @@ import (
 	"os"
 	"sort"
 
-	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 
@@ -70,28 +69,20 @@ func readBlobAll(ctx context.Context, b Blob) ([]byte, error) {
 }
 
 func (b *Builder) emit(ctx context.Context, sink Sink) error {
-	p, err := b.validatedPlan(ctx)
-	if err != nil {
+	if err := b.format.Validate(); err != nil {
 		return err
 	}
-	return p.write(ctx, sink, b.writeOpts())
-}
-
-func (b *Builder) validatedPlan(ctx context.Context) (*plan, error) {
-	if err := b.format.Validate(); err != nil {
-		return nil, err
-	}
 	if b.format.needsRootIndex() && b.rootIndex == nil {
-		return nil, fmt.Errorf("ocilayout: index style requires SetRootIndex")
+		return fmt.Errorf("ocilayout: index style requires SetRootIndex")
 	}
 	p, err := b.buildPlan(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if len(p.missing) > 0 {
-		return nil, &MissingBlobsError{MissingBlobs: p.missing, OutputGroup: b.missingHint}
+		return &MissingBlobsError{MissingBlobs: p.missing, OutputGroup: b.missingHint}
 	}
-	return p, nil
+	return p.write(ctx, sink, b.writeOpts())
 }
 
 func (b *Builder) writeOpts() WriteBlobOptions {
@@ -210,27 +201,15 @@ func (b *Builder) buildPlan(ctx context.Context) (*plan, error) {
 		// referenced by their own digest. Descriptors are deduplicated on
 		// (digest, ref.name) so re-adding the same root/tag is a no-op.
 		seen := make(map[string]struct{})
-		dockerNames := make(map[string]v1.Hash)
 		descs := make([]v1.Descriptor, 0, len(b.roots))
 		for _, r := range b.roots {
 			rootDigest := hashBytes(r.ManifestData)
 			for _, d := range b.format.descriptorsForTags(r.OCITags, r.MediaType, r.ManifestData, rootDigest, r.ArtifactType) {
-				refKey := d.Digest.String() + "|" + refName(d)
-				if _, ok := seen[refKey]; ok {
+				key := d.Digest.String() + "|" + refName(d)
+				if _, ok := seen[key]; ok {
 					continue
 				}
-				seen[refKey] = struct{}{}
-				// Check the actual storage key, including names inherited
-				// from an untagged root's annotations.
-				if key := d.Annotations[api.AnnotationContainerdImageName]; b.format.dockerStorageNames && key != "" {
-					if prev, ok := dockerNames[key]; ok && prev != d.Digest {
-						// Digest-only pushes can share a repository-only annotation.
-						if tag, err := name.NewTag(key, name.WithDefaultTag("")); err == nil && tag.TagStr() != "" {
-							return nil, fmt.Errorf("ocilayout: conflicting Docker name %q for %s and %s", key, prev, d.Digest)
-						}
-					}
-					dockerNames[key] = d.Digest
-				}
+				seen[key] = struct{}{}
 				descs = append(descs, d)
 			}
 			if r.IsIndex {

@@ -118,6 +118,7 @@ func readTarJSON(t *testing.T, data []byte, path string, dst any) {
 // the reported bug: a registry with a port must reach the tarball intact, and
 // the returned tags and RepoTags keep their original spelling.
 func TestStreamDockerTarUsesConfiguredName(t *testing.T) {
+	const tagAndDigest = "demo:dev@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	for _, tc := range []struct {
 		name                  string
 		registry              string
@@ -145,6 +146,12 @@ func TestStreamDockerTarUsesConfiguredName(t *testing.T) {
 			tags:                  []string{"team/sub/demo:dev"},
 			want:                  []string{"team/sub/demo:dev"},
 			wantDockerStorageName: "docker.io/team/sub/demo:dev",
+		},
+		{
+			name:                  "tag and digest are not qualified",
+			tags:                  []string{tagAndDigest},
+			want:                  []string{tagAndDigest},
+			wantDockerStorageName: tagAndDigest,
 		},
 		{
 			name:                  "untagged name gets the default tag",

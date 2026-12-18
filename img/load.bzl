@@ -81,15 +81,19 @@ The `tarball` output group, the `docker-save` sink, `daemon = "tar"` and the
 stream sent to `docker image load` use that key for `io.containerd.image.name`
 in `index.json`. This does not change `org.opencontainers.image.ref.name`
 (which honors `oci_ref_name`) or `com.apple.containerization.image.name`.
+Docker-save archives keep that qualified annotation even if a non-Docker
+consumer reads the TAR file. Consumers using `RepoTags` or the OCI ref-name
+annotation still see those fields as before; a consumer using
+`io.containerd.image.name` sees the qualified storage key. This is distinct
+from streaming directly to a non-Docker daemon.
+
+Qualification applies to tagged names only. Digest references, including
+`my-app:dev@sha256:…`, keep their spelling; they are not converted into a tag
+alias. This does not guarantee a daemon will accept them as load names.
 
 When loading directly into Docker's containerd store, `image_load` uses the
 same qualified key. Explicit `daemon = "containerd"` loads and streams to
 non-Docker daemons keep the configured names instead.
-
-In a batch, `my-app:dev` and `docker.io/library/my-app:dev` name the same
-Docker image. If they refer to different roots, loading into the same store
-or writing a combined Docker-save archive fails rather than silently letting
-one overwrite the other.
 
 ## Platform Selection
 

@@ -187,18 +187,14 @@ func (b *Builder) WriteDir(ctx context.Context, dir string) error {
 	return sink.Close()
 }
 
-// WriteTar writes the layout as a tar to output ("-" for stdout). The plan is
-// validated before opening output; a write error removes the partial file.
+// WriteTar writes the layout as a tar to output ("-" for stdout). On error a
+// partial output file is removed so a failed run leaves no output behind.
 func (b *Builder) WriteTar(ctx context.Context, output string) error {
-	p, err := b.validatedPlan(ctx)
-	if err != nil {
-		return err
-	}
 	sink, err := NewTarFileSink(output)
 	if err != nil {
 		return err
 	}
-	if err := p.write(ctx, sink, b.writeOpts()); err != nil {
+	if err := b.emit(ctx, sink); err != nil {
 		sink.Close()
 		if output != "-" {
 			os.Remove(output)
