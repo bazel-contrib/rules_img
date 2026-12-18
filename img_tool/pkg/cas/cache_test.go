@@ -256,9 +256,13 @@ func TestCachingReaderCachesBlobOnDisk(t *testing.T) {
 	content := blobContent(1, 4096)
 	digest := blobDigest(content)
 	source := newFakeBlobs(content)
+	// Keep the initial read attached to the fetch before the source can finish.
+	// Otherwise a fast fetch may already be a disk hit when the call returns.
+	source.gate = make(chan struct{})
 	cache := newTestCache(t, source)
 
 	reader, err := cache.ReaderForBlob(context.Background(), digest)
+	close(source.gate)
 	if err != nil {
 		t.Fatal(err)
 	}
