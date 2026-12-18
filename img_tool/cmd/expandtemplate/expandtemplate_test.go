@@ -193,3 +193,47 @@ func TestExtractKeysFromKVArraySkipsInvalidVariableNames(t *testing.T) {
 		t.Errorf("extractKeysFromKVArray() = %q, want %q", got, want)
 	}
 }
+
+func TestExpandTemplatesExposeKVPreservesLeadingWhitespace(t *testing.T) {
+	dir := t.TempDir()
+	inputPath := filepath.Join(dir, "request.json")
+	outputPath := filepath.Join(dir, "expanded.json")
+	basePath := filepath.Join(dir, "base.json")
+
+	request := `{"templates": {
+		"scalar": "  literal",
+		"list": ["\t{{$FIRST}}", "  {{- $SECOND }}"],
+		"map": {"message": "\n  {{$FIRST}} {{$SECOND}}"}
+	}}`
+	if err := os.WriteFile(inputPath, []byte(request), 0o644); err != nil {
+		t.Fatalf("writing request: %v", err)
+	}
+	if err := os.WriteFile(basePath, []byte(`{"Env":["FIRST=hello","SECOND=world"]}`), 0o644); err != nil {
+		t.Fatalf("writing base: %v", err)
+	}
+	if err := expandTemplates(inputPath, outputPath, nil, []string{"base=" + basePath}, nil, []string{"base.env"}); err != nil {
+		t.Fatalf("expandTemplates failed: %v", err)
+	}
+
+	var output struct {
+		Scalar string            `json:"scalar"`
+		List   []string          `json:"list"`
+		Map    map[string]string `json:"map"`
+	}
+	data, err := os.ReadFile(outputPath)
+	if err != nil {
+		t.Fatalf("reading output: %v", err)
+	}
+	if err := json.Unmarshal(data, &output); err != nil {
+		t.Fatalf("parsing output: %v", err)
+	}
+	if want := "  literal"; output.Scalar != want {
+		t.Errorf("scalar = %q, want %q", output.Scalar, want)
+	}
+	if want := []string{"\thello", "world"}; !slices.Equal(output.List, want) {
+		t.Errorf("list = %q, want %q", output.List, want)
+	}
+	if got, want := output.Map["message"], "\n  hello world"; got != want {
+		t.Errorf("message = %q, want %q", got, want)
+	}
+}

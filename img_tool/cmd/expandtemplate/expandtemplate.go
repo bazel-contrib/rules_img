@@ -317,7 +317,9 @@ func expandTemplate(tmplStr string, data map[string]any) (string, error) {
 }
 
 func defineVariable(varName, val string) string {
-	return fmt.Sprintf("{{- $%s := %q -}}\n", varName, val)
+	// Adjacent declarations emit nothing. A right trim marker would also
+	// consume leading whitespace from the user's template after the prelude.
+	return fmt.Sprintf("{{ $%s := %q }}", varName, val)
 }
 
 func extractKeysFromKVArray(kvArray any) []string {
