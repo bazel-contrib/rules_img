@@ -11,7 +11,8 @@
 #       A healthy client drains its receive queue within milliseconds and both
 #       ends stay ESTABLISHED; when bytes stay queued, or the server's end goes
 #       away while the client's is still ESTABLISHED, for a grace period -- the
-#       #935 signature -- the watchdog captures diagnostics (client stacks via `sample`, fds,
+#       #935 signature -- the watchdog captures diagnostics (plus a running
+#       lo0 packet capture of that connection, if sudo is passwordless) (client stacks via `sample`, fds,
 #       process states, JVM thread dump, logs) and kills the command, so the
 #       job fails promptly instead of hanging until the job timeout. The
 #       command keeps the step's stdout, stderr and process group, so the
@@ -161,6 +162,7 @@ capture() {
     netstat -an -p tcp >"${d}/netstat.txt"
     # Network buffer (mbuf) exhaustion and TCP drop/retransmit counters.
     netstat -m >"${d}/netstat-m.txt"
+    netstat -I lo0 -n -d >"${d}/netstat-lo0.txt"
     netstat -s -p tcp >"${d}/netstat-s-tcp.txt"
     sysctl kern.ipc >"${d}/sysctl-kern-ipc.txt"
     systemextensionsctl list >"${d}/system-extensions.txt"
@@ -256,6 +258,35 @@ report() {
   echo "::endgroup::"
 }
 
+# Packet capture of the client/server connection on lo0, as a small ring
+# buffer in $diag_dir (needs passwordless sudo, as on GitHub's runners). Shows
+# whether segments are dropped, ACKs go missing, and who sends the FIN/RST
+# that never reaches the client.
+lo0_capture_port=""
+lo0_capture_pid=""
+start_lo0_capture() {
+  local port="$1"
+  if [[ -z "${port}" || "${port}" == "${lo0_capture_port}" ]]; then
+    return 0
+  fi
+  stop_lo0_capture
+  sudo -n true 2>/dev/null || return 0
+  sudo -n tcpdump -i lo0 -n -U -s 160 -C 5 -W 4 -w "${diag_dir}/lo0-${port}.pcap" "tcp port ${port}" \
+    </dev/null >>"${diag_dir}/tcpdump.log" 2>&1 &
+  lo0_capture_pid=$!
+  lo0_capture_port="${port}"
+}
+
+stop_lo0_capture() {
+  if [[ -n "${lo0_capture_pid}" ]]; then
+    sudo -n pkill -INT -f "tcpdump -i lo0 -n -U" 2>/dev/null
+    wait "${lo0_capture_pid}" 2>/dev/null
+    lo0_capture_pid=""
+    lo0_capture_port=""
+  fi
+  return 0
+}
+
 cmd_run() {
   if [[ "${1:-}" == "--" ]]; then
     shift
@@ -291,9 +322,11 @@ cmd_run() {
       {
         echo "$(date -u +%H:%M:%S) load: $(sysctl -n vm.loadavg) memorystatus_level: $(sysctl -n kern.memorystatus_level)"
         netstat -m 2>/dev/null | sed -n '1p;$p'
+        netstat -I lo0 -n -d 2>/dev/null | sed -n '2p'
         connection_lines "${ob}"
       } >>"${diag_dir}/conn.log"
       status_lines="$(connection_status "${ob}")"
+      start_lo0_capture "$(server_port "${ob}")"
     fi
     # Wedged: the client hasn't read queued server output, or its server end
     # of the connection is gone while the client end is still ESTABLISHED.
@@ -328,6 +361,7 @@ cmd_run() {
 
   wait "${cmd_pid}"
   local status=$?
+  stop_lo0_capture
   log "command exited with status ${status}"
   if [[ "${killed}" -eq 1 ]]; then
     exit 1
@@ -340,6 +374,8 @@ cmd_collect() {
     exit 0
   fi
   mkdir -p "${diag_dir}"
+  # A run step killed by its timeout leaves its packet capture running.
+  sudo -n pkill -INT -f "tcpdump -i lo0 -n -U" 2>/dev/null
   # The stall may be up to the step timeout ago.
   log_window="2h"
   local clients servers
