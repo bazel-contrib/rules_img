@@ -284,7 +284,7 @@ func (d destination) String() string {
 }
 
 func (d destination) digestRef() (name.Digest, error) {
-	return name.NewDigest(d.registry+"/"+d.repository+"@"+d.digest, registryopts.NameOptions()...)
+	return registryopts.NewDigest(d.registry, d.repository, d.digest)
 }
 
 func (d destination) repositoryRef() repositoryRef {
@@ -452,11 +452,9 @@ type dedupPlan struct {
 	// no layers: a registry that has a manifest has the blobs it references.
 	total   int
 	present int
-	// uploads maps a full target repository ("<registry>/<repository>") to the blob
-	// digests to upload there, in a deterministic order. It is keyed by the whole
-	// repository rather than by registry because two blobs in one registry can have
-	// different home repositories.
-	uploads map[string][]registryv1.Hash
+	// Keep the plan's original registry and home separate: a registry can
+	// carry a prefix, and these fields also key in-flight upload claims.
+	uploads map[repositoryRef][]registryv1.Hash
 	// flags holds what the plan decided about a blob beyond where it is mounted from:
 	// whether its upload duplicates another request's, whether it needs an artificial
 	// manifest, and whether a failure of either is fatal.
@@ -538,12 +536,17 @@ func (p *dedupPlan) joinedCount() int {
 }
 
 // uploadRepositories returns the repositories with blobs to upload, sorted.
-func (p *dedupPlan) uploadRepositories() []string {
-	repositories := make([]string, 0, len(p.uploads))
+func (p *dedupPlan) uploadRepositories() []repositoryRef {
+	repositories := make([]repositoryRef, 0, len(p.uploads))
 	for repository := range p.uploads {
 		repositories = append(repositories, repository)
 	}
-	slices.Sort(repositories)
+	slices.SortFunc(repositories, func(a, b repositoryRef) int {
+		if a.registry != b.registry {
+			return strings.Compare(a.registry, b.registry)
+		}
+		return strings.Compare(a.repository, b.repository)
+	})
 	return repositories
 }
 
@@ -617,7 +620,7 @@ type blobKey struct {
 func planDedupPush(working []manifestDestination, present map[destination]bool, blobRepository string, locations *blobLocations) (*dedupPlan, error) {
 	plan := &dedupPlan{
 		total:     len(working),
-		uploads:   make(map[string][]registryv1.Hash),
+		uploads:   make(map[repositoryRef][]registryv1.Hash),
 		flags:     make(map[blobKey]blobFlags),
 		sources:   make(map[string]map[string]api.CrossMountSource),
 		mountOnly: make(map[string]map[string]struct{}),
@@ -746,7 +749,7 @@ func planDedupPush(working []manifestDestination, present map[destination]bool, 
 			if err != nil {
 				return nil, fmt.Errorf("parsing layer digest %s: %w", key.digest, err)
 			}
-			target := key.registry + "/" + resolution.repository
+			target := repositoryRef{registry: key.registry, repository: resolution.repository}
 			plan.uploads[target] = append(plan.uploads[target], hash)
 			plan.flags[key] = blobFlags{joined: resolution.joined, artificial: need.artificial, bestEffort: need.lenient}
 			if need.artificial {
@@ -1046,11 +1049,11 @@ func uploadDedupBlobs(ctx context.Context, vfs *deployvfs.VFS, plan *dedupPlan, 
 	}
 	var uploads []upload
 	for _, target := range plan.uploadRepositories() {
-		repo, err := name.NewRepository(target, registryopts.NameOptions()...)
+		registry, home := target.registry, target.repository
+		repo, err := registryopts.NewRepository(registry, home)
 		if err != nil {
-			return fmt.Errorf("parsing home repository %s: %w", target, err)
+			return fmt.Errorf("parsing home repository %s/%s: %w", registry, home, err)
 		}
-		registry, home, _ := strings.Cut(target, "/")
 		for _, digest := range plan.uploads[target] {
 			key := blobKey{registry: registry, digest: digest.String()}
 			uploads = append(uploads, upload{

@@ -17,8 +17,6 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/google/go-containerregistry/pkg/name"
-
 	"github.com/bazel-contrib/rules_img/img_tool/pkg/gateway"
 	"github.com/bazel-contrib/rules_img/img_tool/pkg/registryopts"
 )
@@ -193,8 +191,6 @@ func applySettings(ws *Workspace) {
 		os.Setenv("REGISTRY_AUTH_FILE", ws.Settings.DockerConfigPath)
 	}
 }
-
-var nameOptions = func() []name.Option { return registryopts.NameOptions() }
 
 func newRegistryClient() (*registryClient, error) {
 	transport, err := registryopts.Transport(gateway.ModePull)

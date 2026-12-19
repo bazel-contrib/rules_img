@@ -85,7 +85,7 @@ func newReferrerPlan() *referrerPlan {
 }
 
 func (p *referrerPlan) repository(registry, repository string) (name.Repository, error) {
-	repo, err := name.NewRepository(registry+"/"+repository, registryopts.NameOptions()...)
+	repo, err := registryopts.NewRepository(registry, repository)
 	if err != nil {
 		return name.Repository{}, fmt.Errorf("parsing repository %q: %w", registry+"/"+repository, err)
 	}

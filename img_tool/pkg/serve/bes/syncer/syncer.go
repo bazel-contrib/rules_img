@@ -219,20 +219,16 @@ func (s *Syncer) commitRegistryTag(ctx context.Context, op api.IndexedRegistryTa
 		return nil
 	}
 
-	baseReference := fmt.Sprintf("%s/%s", op.Registry, op.Repository)
-	ref, err := name.NewRepository(baseReference, registryopts.NameOptions()...)
+	digestRef, err := registryopts.NewDigest(op.Registry, op.Repository, op.Root.Digest)
 	if err != nil {
-		return fmt.Errorf("invalid repository %s: %w", baseReference, err)
+		return fmt.Errorf("invalid registry tag destination: %w", err)
 	}
+	ref := digestRef.Context()
 	remoteOpts := registryopts.Default().
 		WithTransport(registryopts.DirectTransport()).
 		With(remote.WithContext(ctx)).
 		Remote()
 
-	digestRef, err := name.ParseReference(ref.String()+"@"+op.Root.Digest, registryopts.NameOptions()...)
-	if err != nil {
-		return fmt.Errorf("failed to parse digest reference: %w", err)
-	}
 	desc, err := remote.Get(digestRef, remoteOpts...)
 	if err != nil {
 		return fmt.Errorf("failed to get descriptor for digest %s: %w", op.Root.Digest, err)
@@ -264,14 +260,9 @@ func (s *Syncer) commitRegistryTag(ctx context.Context, op api.IndexedRegistryTa
 }
 
 func (s *Syncer) commitOne(ctx context.Context, pushOp api.IndexedPushDeployOperation) error {
-	// Parse base reference without tag for digest-based push
-	baseReference := fmt.Sprintf("%s/%s",
-		pushOp.PushTarget.Registry,
-		pushOp.PushTarget.Repository)
-
-	ref, err := name.NewRepository(baseReference, registryopts.NameOptions()...)
+	ref, err := registryopts.NewRepository(pushOp.Registry, pushOp.Repository)
 	if err != nil {
-		return fmt.Errorf("invalid repository %s: %w", baseReference, err)
+		return fmt.Errorf("invalid repository %s/%s: %w", pushOp.Registry, pushOp.Repository, err)
 	}
 
 	remoteOpts := registryopts.Default().
@@ -311,7 +302,7 @@ func (s *Syncer) commitOne(ctx context.Context, pushOp api.IndexedPushDeployOper
 		return nil
 	}
 
-	digestRef, err := name.ParseReference(ref.String()+"@"+rootBlob.Digest, registryopts.NameOptions()...)
+	digestRef, err := registryopts.NewDigest(pushOp.Registry, pushOp.Repository, rootBlob.Digest)
 	if err != nil {
 		return fmt.Errorf("failed to parse digest reference: %w", err)
 	}
@@ -1139,7 +1130,7 @@ func (l *remoteStreamingLayer) Compressed() (io.ReadCloser, error) {
 	}
 	var attempts []string
 	for _, source := range l.sources {
-		ref, err := name.NewDigest(fmt.Sprintf("%s/%s@%s", source.Registry, source.Repository, l.digest), registryopts.NameOptions()...)
+		ref, err := registryopts.NewDigest(source.Registry, source.Repository, l.digest)
 		if err != nil {
 			attempts = append(attempts, fmt.Sprintf("%s/%s: %v", source.Registry, source.Repository, err))
 			continue

@@ -48,6 +48,7 @@ import (
 	"go.opentelemetry.io/otel/metric"
 
 	clientgateway "github.com/bazel-contrib/rules_img/img_tool/pkg/gateway"
+	"github.com/bazel-contrib/rules_img/img_tool/pkg/registryopts"
 )
 
 // authHandshakeTimeout bounds the initial per-upstream ping + token-exchange
@@ -447,7 +448,7 @@ func (h *Handler) serve(obs *observation, w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	repo, err := name.NewRepository(host + "/" + cls.repo)
+	repo, err := upstreamRepository(host, cls.repo)
 	if err != nil {
 		obs.setUpstream("", cls)
 		h.writeError(obs, w, r, http.StatusBadRequest, "NAME_INVALID", errInvalidRepository,
@@ -455,10 +456,9 @@ func (h *Handler) serve(obs *observation, w http.ResponseWriter, r *http.Request
 		return
 	}
 	// Enforce the allow-list and policy against the *resolved* registry and
-	// repository, not the raw header/path. name.NewRepository routes a header
-	// like "myregistry" (no dot) to Docker Hub and prepends library/ to a
-	// single-segment Docker Hub repo, so matching the header/path alone would
-	// not constrain the real upstream the gateway connects to.
+	// repository, not the raw header/path. docker.io aliases index.docker.io
+	// and a single-segment Docker Hub repository implies library/. The
+	// explicit upstream host, including a single-label host, stays a host.
 	regHost := hostname(repo.RegistryStr())
 	obs.setUpstream(regHost, cls)
 	if !authz.RegistryAllowed(regHost) {
@@ -742,12 +742,22 @@ func blobLength(resp *http.Response) int64 {
 	return n
 }
 
+// The gateway accepts only a host in the upstream header. Its transport is
+// independent of the client command's insecure-registry setting.
+func upstreamRepository(host, path string) (name.Repository, error) {
+	reg, err := name.NewRegistry(host, name.StrictValidation)
+	if err != nil {
+		return name.Repository{}, err
+	}
+	return registryopts.RepositoryOn(reg, path)
+}
+
 // mountSourceReadable reports whether the cross-repo mount source repository is
 // readable under the policy. It resolves the source against the request's host
 // (mounts are always same-registry per the OCI spec) and fails closed on a parse
 // error or a disallowed registry.
 func (h *Handler) mountSourceReadable(authz *CompiledPolicy, host, from string) bool {
-	fromRepo, err := name.NewRepository(host + "/" + from)
+	fromRepo, err := upstreamRepository(host, from)
 	if err != nil {
 		return false
 	}

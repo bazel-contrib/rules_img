@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 
 	"github.com/bazel-contrib/rules_img/img_tool/pkg/registryopts"
@@ -121,7 +120,7 @@ func DownloadBlobProcess(ctx context.Context, args []string) {
 }
 
 func downloadFromRegistry(registry, repository, digest, outputPath string) (retErr error) {
-	ref, err := name.NewDigest(fmt.Sprintf("%s/%s@%s", registry, repository, digest), registryopts.NameOptions()...)
+	ref, err := registryopts.NewDigest(registry, repository, digest)
 	if err != nil {
 		return fmt.Errorf("creating blob reference: %w", err)
 	}

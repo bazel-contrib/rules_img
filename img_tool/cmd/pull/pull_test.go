@@ -1,6 +1,9 @@
 package pull
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	registryv1 "github.com/google/go-containerregistry/pkg/v1"
@@ -100,5 +103,50 @@ func platformString(desc registryv1.Descriptor) string {
 func TestParsePlatformsRejectsInvalidSpec(t *testing.T) {
 	if _, err := parsePlatforms([]string{"linux/amd64/v3/extra"}); err == nil {
 		t.Error("parsePlatforms() accepted a spec with too many components")
+	}
+}
+
+// Record the actual request, not the reference string: registry/team/app can
+// also mean the repository registry/team/app on Docker Hub.
+type manifestTransport struct{ request string }
+
+func (m *manifestTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	w := httptest.NewRecorder()
+	if r.URL.Path != "/v2/" {
+		m.request = r.Method + " " + r.URL.Host + r.URL.Path
+		// Stop at the registry boundary, before the blob store is needed.
+		w.WriteHeader(http.StatusNotFound)
+	}
+	resp := w.Result()
+	resp.Request = r
+	return resp, nil
+}
+
+func TestDownloadManifestSingleLabelRegistry(t *testing.T) {
+	// Keep both possible destinations off the host's credential helpers.
+	for _, key := range []string{
+		"IMG_CREDENTIAL_HELPER", "IMG_CREDENTIAL_HELPER_OCI_REGISTRY", "IMG_USE_HOST_DOCKER_CONFIG",
+		"IMG_REGISTRY_AUTH_HOST", "IMG_REGISTRY_AUTH_USERNAME", "IMG_REGISTRY_AUTH_PASSWORD", "IMG_REGISTRY_AUTH_BEARER_TOKEN",
+	} {
+		t.Setenv(key, "")
+	}
+	t.Setenv("IMG_DOCKER_CONFIG_INLINE", `{"auths":{"registry":{"username":"test"},"https://index.docker.io/v1/":{"username":"test"}}}`)
+	digest := "sha256:" + strings.Repeat("a", 64)
+	for _, tc := range []struct{ tag, digest string }{{"v1", ""}, {"", digest}} {
+		rt := &manifestTransport{}
+		_, err := downloadManifest("registry", "team/app", tc.tag, tc.digest, nil, rt)
+		if want := "GET registry/v2/team/app/manifests/" + tc.tag + tc.digest; rt.request != want || err == nil {
+			t.Fatalf("got %q, want %q followed by 404 (err: %v)", rt.request, want, err)
+		}
+	}
+}
+
+func TestSourceRepositorySingleLabelRegistry(t *testing.T) {
+	repo, err := SourceRepository("team/app@registry")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repo.RegistryStr() != "registry" || repo.RepositoryStr() != "team/app" {
+		t.Errorf("got registry %q, repository %q", repo.RegistryStr(), repo.RepositoryStr())
 	}
 }

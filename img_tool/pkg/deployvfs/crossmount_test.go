@@ -70,11 +70,8 @@ func TestVFSLayerAppliesCrossMountHint(t *testing.T) {
 }
 
 // TestVFSLayerCrossMountHintRegistryForms verifies the mount reference for every
-// way a push destination's registry can be spelled. A registry with a path after
-// the host is a valid destination, because pushes join registry and repository
-// before parsing them, so a hint that carries one must resolve too: the path
-// belongs in front of the repository, and the registry is the host alone, which
-// is what a mount is matched against.
+// way a push destination's registry can be spelled. A path prefix belongs
+// in front of the repository, not in the host used for matching the mount.
 func TestVFSLayerCrossMountHintRegistryForms(t *testing.T) {
 	for _, tc := range []struct {
 		name           string

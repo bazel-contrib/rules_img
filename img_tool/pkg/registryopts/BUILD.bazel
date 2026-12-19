@@ -7,6 +7,7 @@ go_library(
         "concurrency.go",
         "mountorigin.go",
         "redirectrefresh.go",
+        "reference.go",
         "registryopts.go",
     ],
     importpath = "github.com/bazel-contrib/rules_img/img_tool/pkg/registryopts",
@@ -17,6 +18,7 @@ go_library(
         "//pkg/referrers",
         "@com_github_google_go_containerregistry//pkg/logs",
         "@com_github_google_go_containerregistry//pkg/name",
+        "@com_github_google_go_containerregistry//pkg/v1:pkg",
         "@com_github_google_go_containerregistry//pkg/v1/remote",
     ],
 )
@@ -29,6 +31,7 @@ go_test(
         "concurrency_test.go",
         "mountorigin_test.go",
         "redirectrefresh_test.go",
+        "reference_test.go",
         "registryopts_test.go",
     ],
     embed = [":registryopts"],
