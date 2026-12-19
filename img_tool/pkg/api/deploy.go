@@ -165,6 +165,8 @@ type ToolSettings struct {
 	// RegistryAuthFile is the Docker/Podman config file registry credentials are
 	// read from (REGISTRY_AUTH_FILE).
 	RegistryAuthFile string `json:"registry_auth_file,omitempty"`
+	// UseHostDockerConfig enables the local Docker config fallback (IMG_USE_HOST_DOCKER_CONFIG).
+	UseHostDockerConfig bool `json:"use_host_docker_config,omitempty"`
 	// Insecure requests that registries be addressed over plain HTTP, accepting
 	// untrusted TLS certificates (IMG_INSECURE). Only ever recorded as true: the
 	// setting is enabling only, exactly like the global --insecure flag.

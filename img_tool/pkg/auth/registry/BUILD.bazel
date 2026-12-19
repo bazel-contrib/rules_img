@@ -17,6 +17,8 @@ go_library(
         "@com_github_docker_cli//cli/config",
         "@com_github_docker_cli//cli/config/configfile",
         "@com_github_docker_cli//cli/config/types",
+        "@com_github_docker_docker_credential_helpers//client",
+        "@com_github_docker_docker_credential_helpers//credentials",
         "@com_github_google_go_containerregistry//pkg/authn",
         "@com_github_google_go_containerregistry//pkg/name",
         "@com_github_google_go_containerregistry//pkg/v1/google",

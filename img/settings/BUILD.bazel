@@ -305,8 +305,9 @@ string_flag(
 
 # Fall back to the current OS user's ~/.docker/config.json when HOME (or
 # USERPROFILE on Windows), DOCKER_CONFIG, and REGISTRY_AUTH_FILE are unset in a
-# build action (for example under --incompatible_strict_action_env). Off by
-# default: only works where the action can read the host's home directory
+# build action. Also applies when HOME points to TEST_TMPDIR and the test
+# has supplied no Docker config there. This option is off by default.
+# It only works where the action can read the host's home directory
 # (local, unsandboxed or with a sandbox that allows it) and does nothing on
 # remote executors. Maps to the IMG_USE_HOST_DOCKER_CONFIG environment variable
 # of the img tool.

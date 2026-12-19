@@ -418,6 +418,10 @@ Available options:
             default = Label("//img/private/settings:oci_layout"),
             providers = [OCILayoutSettingsInfo],
         ),
+        _use_host_docker_config = attr.label(
+            default = Label("//img/settings:use_host_docker_config"),
+            providers = [BuildSettingInfo],
+        ),
         _docker_config_path = attr.label(
             default = Label("//img/settings:docker_config_path"),
             providers = [BuildSettingInfo],

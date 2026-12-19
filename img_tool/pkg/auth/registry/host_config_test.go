@@ -1,10 +1,13 @@
 package registry
 
 import (
+	"context"
 	"os"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"testing"
+	"time"
 
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
@@ -23,6 +26,7 @@ func writeRawDockerConfig(t *testing.T, configDir, content string) {
 func setupHostDockerConfigTest(t *testing.T, homeDir, dockerConfigDir, useHost string) {
 	t.Helper()
 	clearRegistryAuthEnvironment(t)
+	t.Setenv("DOCKER_AUTH_CONFIG", "")
 	previousCurrentUser := currentUser
 	t.Cleanup(func() {
 		currentUser = previousCurrentUser
@@ -166,5 +170,112 @@ func TestHostDockerConfigInvalidJSONReturnsAnonymous(t *testing.T) {
 	authenticator := resolveAuthenticator(t, "registry.example.com/project/image:tag")
 	if authenticator != authn.Anonymous {
 		t.Fatal("expected invalid host Docker config to fall back to anonymous")
+	}
+}
+
+func TestHostDockerConfigHelperSearch(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell script as a Docker credential helper")
+	}
+	home := t.TempDir()
+	setupHostDockerConfigTest(t, home, "", "1")
+	writeRawDockerConfig(t, filepath.Join(home, ".docker"), `{"credsStore":"test-desktop","credHelpers":{"token.example.com":"test-custom"}}`)
+	pathDir, fallback := t.TempDir(), filepath.Join(home, ".docker", "bin")
+	if err := os.MkdirAll(fallback, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", pathDir)
+	writeHelper := func(dir, name, username string) {
+		t.Helper()
+		script := `#!/bin/sh
+[ "$1" = get ] || exit 1
+printf '{"Username":"%s","Secret":"secret"}' '` + username + `'
+`
+		if err := os.WriteFile(filepath.Join(dir, "docker-credential-"+name), []byte(script), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeHelper(fallback, "test-desktop", "desktop-user")
+	writeHelper(fallback, "test-custom", "<token>")
+	k := newHostDockerConfigKeychain(false).(*hostDockerConfigKeychain)
+	if runtime.GOOS != "darwin" {
+		// Exercise the same lookup on Linux without relying on host installations.
+		k.helperDirs = []string{fallback}
+	}
+	check := func(host, username, password, token string) {
+		t.Helper()
+		reg, err := name.NewRegistry(host)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, err := k.Resolve(reg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := a.Authorization()
+		if err != nil || cfg.Username != username || cfg.Password != password || cfg.IdentityToken != token {
+			t.Fatalf("unexpected helper credentials for %s: %v", host, err)
+		}
+	}
+	check("registry.example.com", "desktop-user", "secret", "")
+	check("token.example.com", "", "", "secret")
+	t.Setenv("DOCKER_AUTH_CONFIG", `{"auths":{"registry.example.com":{"auth":"dXNlcjpwYXNz"}}}`)
+	check("registry.example.com", "user", "pass", "")
+	check("token.example.com", "", "", "secret")
+	t.Setenv("DOCKER_AUTH_CONFIG", "")
+	writeHelper(pathDir, "test-desktop", "path-user")
+	check("registry.example.com", "path-user", "secret", "")
+	if os.Getenv("PATH") != pathDir || os.Getenv("HOME") != "" {
+		t.Fatal("host helper lookup changed PATH or HOME")
+	}
+}
+
+func TestHostDockerConfigBazelTestHome(t *testing.T) {
+	home, tmp := t.TempDir(), t.TempDir()
+	setupHostDockerConfigTest(t, home, "", "1")
+	writeRawDockerConfig(t, filepath.Join(home, ".docker"), `{"auths":{"registry.example.com":{"auth":"dXNlcjpwYXNz"}}}`)
+	t.Setenv("TEST_TMPDIR", tmp)
+	for _, key := range []string{"HOME", "USERPROFILE"} {
+		t.Setenv(key, tmp)
+	}
+	auth := resolveAuthenticator(t, "registry.example.com/project/image:tag")
+	cfg, err := auth.Authorization()
+	if err != nil || cfg.Username != "user" {
+		t.Fatalf("expected OS home credentials with HOME=TEST_TMPDIR: %v", err)
+	}
+	writeRawDockerConfig(t, filepath.Join(tmp, ".docker"), "{}")
+	if newHostDockerConfigKeychain(false) != nil {
+		t.Fatal("test-supplied config must disable the host fallback")
+	}
+	t.Setenv("TEST_TMPDIR", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	if newHostDockerConfigKeychain(false) != nil {
+		t.Fatal("explicit home must disable the host fallback")
+	}
+}
+
+func TestHostDockerConfigHelperDeadline(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell script as a Docker credential helper")
+	}
+	home, bin := t.TempDir(), t.TempDir()
+	setupHostDockerConfigTest(t, home, "", "1")
+	writeRawDockerConfig(t, filepath.Join(home, ".docker"), `{"credsStore":"slow"}`)
+	if err := os.WriteFile(filepath.Join(bin, "docker-credential-slow"), []byte("#!/bin/sh\nexec /bin/sleep 10\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	k := newHostDockerConfigKeychain(false).(*hostDockerConfigKeychain)
+	reg, err := name.NewRegistry("registry.example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	auth, err := k.ResolveContext(ctx, reg)
+	if auth != authn.Anonymous || err != nil || ctx.Err() != context.DeadlineExceeded || time.Since(start) > 5*time.Second {
+		t.Fatalf("expected prompt anonymous fallback at caller deadline, got %v after %v", err, time.Since(start))
 	}
 }

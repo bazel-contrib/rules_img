@@ -434,6 +434,10 @@ example, `["push"]` to push without loading, or `["load"]` to load without pushi
             default = Label("//img/private/settings:stamp"),
             providers = [StampSettingInfo],
         ),
+        "_use_host_docker_config": attr.label(
+            default = Label("//img/settings:use_host_docker_config"),
+            providers = [BuildSettingInfo],
+        ),
         "_docker_config_path": attr.label(
             default = Label("//img/settings:docker_config_path"),
             providers = [BuildSettingInfo],

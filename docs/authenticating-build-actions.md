@@ -60,8 +60,9 @@ credentials with one keychain, tried in order:
 5. The **host Docker config fallback** (off by default): when
    `IMG_USE_HOST_DOCKER_CONFIG=1` (or
    `--@rules_img//img/settings:use_host_docker_config=enabled`) is set and
-   `HOME` (`USERPROFILE` on Windows), `DOCKER_CONFIG`, and `REGISTRY_AUTH_FILE`
-   are all unset, rules_img checks the current OS user's `~/.docker/config.json`.
+   no explicit Docker config is set, rules_img can check the OS user's
+   `~/.docker/config.json` if the home directory is unset or Bazel supplies
+   a temporary test home without a Docker config.
    Credential helper failures in this fallback are treated as anonymous so
    enabling it cannot break anonymous pulls — see
    [Option 5](#5-opt-in-host-docker-config-fallback-for-local-builds).
@@ -229,22 +230,39 @@ common --@rules_img//img/settings:use_host_docker_config=enabled
 ```
 
 rules_img passes `IMG_USE_HOST_DOCKER_CONFIG=1` to registry-touching build
-actions (`DownloadBlob` and `PushImage`). You can also set
-`--action_env=IMG_USE_HOST_DOCKER_CONFIG=1` directly.
+actions. These include lazy pulls (`DownloadBlob`) and build-time pushes
+(`PushImage`) from both `image_push` and `push_specs`. To opt in for build actions alone,
+use `--action_env=IMG_USE_HOST_DOCKER_CONFIG=1` directly.
+
+The build setting also records the opt-in in deploy
+manifests so a test can invoke an `image_load` launcher directly. Set
+`IMG_USE_HOST_DOCKER_CONFIG=0` at runtime to override a recorded opt-in.
+To enable the fallback for tests alone, use
+`--test_env=IMG_USE_HOST_DOCKER_CONFIG=1` instead of the build setting.
+
+On macOS, the host config fallback looks for the configured `credsStore` or
+registry-specific `credHelpers` executable on `PATH` first. If missing, it tries
+`/Applications/Docker.app/Contents/Resources/bin`, `/usr/local/bin`,
+`/opt/homebrew/bin`, then the OS user's `~/.docker/bin`. This lets a local test
+use Docker Desktop without inheriting `HOME` or `PATH`. The sandbox must allow
+access to the config, the helper and the macOS keychain.
 
 Behavior and caveats:
 
 - **Off by default.** Build actions do not read the host's home directory unless
   you opt in.
-- **Fallback only.** It is only consulted when `HOME` (`USERPROFILE` on
-  Windows), `DOCKER_CONFIG`, and `REGISTRY_AUTH_FILE` are all unset. Explicit
-  settings such as `docker_config_path`, `DOCKER_CONFIG`, `REGISTRY_AUTH_FILE`,
-  and `IMG_DOCKER_CONFIG_INLINE` always take precedence.
+- **Temporary test homes.** Bazel can set `HOME` to `TEST_TMPDIR`. The fallback
+  accepts this home only if it has no `.docker/config.json`. Any other
+  nonempty `HOME` (`USERPROFILE` on Windows) disables the fallback.
+- **Explicit settings.** `docker_config_path`, `DOCKER_CONFIG` and
+  `REGISTRY_AUTH_FILE` disable the host fallback. Credentials from
+  `IMG_DOCKER_CONFIG_INLINE` take precedence. The host fallback checks
+  `DOCKER_AUTH_CONFIG` for matching credentials before it runs a helper.
+- **Timeout.** Host credential helpers share a 30-second limit per lookup.
+  An earlier caller deadline takes precedence.
 - **Safe for anonymous pulls.** If the host `~/.docker/config.json` references a
-  `credsStore` or `credHelpers` binary that fails or is missing from the
-  stripped action `PATH`, the fallback keychain treats the failure as anonymous
-  rather than returning an error, so enabling this option will not break
-  anonymous pulls of public images.
+  `credsStore` or `credHelpers` binary that fails or cannot be found, the
+  fallback keychain returns anonymous credentials so public pulls still work.
 - **Local only.** This only works where the build action can read the host
   user's home directory (local execution, unsandboxed or with a sandbox that
   allows reading `~/.docker/config.json`). It does nothing on remote executors,
