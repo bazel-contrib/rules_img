@@ -239,13 +239,7 @@ func TestDeploySerializedRegistry(t *testing.T) {
 			if strings.HasPrefix(tc.name, "invalid later") {
 				t.Run("before registry I/O", func(t *testing.T) {
 					// Exercise the non-sink path with staging and referrer removal enabled.
-					previous := remote.DefaultTransport
-					t.Cleanup(func() { remote.DefaultTransport = previous })
-					if registryopts.Insecure() {
-						// Use the test transport rather than a cached TLS transport.
-						registryopts.SetInsecure(false)
-						t.Cleanup(func() { registryopts.SetInsecure(true) })
-					}
+					isolateDeployTransport(t)
 					remote.DefaultTransport = roundTripFunc(func(*http.Request) (*http.Response, error) {
 						t.Error("unexpected registry request")
 						return nil, fmt.Errorf("unexpected registry request")
@@ -345,9 +339,8 @@ func checkRegistryIndex(t *testing.T, out, wantRef string) {
 	}
 }
 
-// A registry destination is not a serialized Docker reference. The same host
-// that is ambiguous in a sink must work for both pushes and registry_tag ops.
-func TestDeployExplicitRegistry(t *testing.T) {
+func isolateDeployTransport(t *testing.T) {
+	t.Helper()
 	for _, key := range []string{"IMG_REGISTRY_GATEWAY", "IMG_REGISTRY_PUSH_GATEWAY", "IMG_REGISTRY_PULL_GATEWAY", "IMG_REAPI_ENDPOINT", "IMG_DISK_CACHE", "IMG_CAS_CACHE", "REGISTRY_AUTH_FILE"} {
 		t.Setenv(key, "")
 	}
@@ -358,6 +351,133 @@ func TestDeployExplicitRegistry(t *testing.T) {
 		registryopts.SetInsecure(false)
 		t.Cleanup(func() { registryopts.SetInsecure(true) })
 	}
+}
+
+func TestDeployRejectsInvalidBlobRepositoryBeforeClearing(t *testing.T) {
+	const invalid = "bad//stage"
+	for _, tc := range []struct {
+		name, staging, home, mode string
+	}{
+		{name: "staging", staging: invalid},
+		{name: "deduplicated staging", staging: invalid, mode: api.DeduplicatedPushEnabled},
+		{name: "pinned home", home: invalid, mode: api.DeduplicatedPushEnabled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolateDeployTransport(t)
+			f := newReferrerFixture(t)
+			before := f.listed(t, f.image)
+			if len(before) != 4 {
+				t.Fatalf("initial referrers: %v", before)
+			}
+			// A plain push wouldn't populate the removal plan. Attach a replacement SBOM.
+			dir, dm := buildLayoutWithSubject(t, f.repo.RegistryStr(), f.repo.RepositoryStr(), nil, &f.image)
+			dm.Settings.BlobRepository = tc.staging
+			dm = withDedupSettingsOnEveryOp(t, dm, tc.mode, tc.home, "")
+			raw, err := json.Marshal(dm)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var requests atomic.Int32
+			remote.DefaultTransport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				requests.Add(1)
+				return handlerRoundTripper{handler: f.handler}.RoundTrip(req)
+			})
+			err = DeployWithExtras(t.Context(), raw, DeployOptions{
+				Jobs: 1, OCILayouts: []string{dir}, Referrers: referrerPolicy{clear: true},
+			})
+			if err == nil || !strings.Contains(err.Error(), invalid) {
+				t.Errorf("got %v, want error naming %q", err, invalid)
+			}
+			if got := requests.Load(); got != 0 {
+				t.Errorf("deploy made %d registry requests, want none", got)
+			}
+			if after := f.listed(t, f.image); !slices.Equal(after, before) {
+				t.Errorf("referrers changed: %v -> %v", before, after)
+			}
+		})
+	}
+}
+
+func TestDeployStagingMountUsesRegistryPrefix(t *testing.T) {
+	isolateDeployTransport(t)
+	fleet := registryFleet{"registry": newNaiveRegistry(), "mirror.example": newNaiveRegistry()}
+	remote.DefaultTransport = fleet.transport()
+
+	// The same digest needs three different mount sources, including two on
+	// the same host. A digest-only or host-only map would lose a prefix.
+	dir, dm := buildLayoutAndManifest(t, "registry/team", "app", []string{"latest"})
+	mirror := withMirroredRegistry(t, dm, "mirror.example/mirror")
+	dm = withMirroredRegistry(t, dm, "registry/other")
+	dm.Operations = append(dm.Operations, mirror.Operations[1])
+	dm.Settings.BlobRepository = "staging"
+	ops, err := dm.PushOperations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := ops[0].Manifests[0].LayerBlobs[0].Digest
+	raw, err := json.Marshal(dm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := DeployWithExtras(t.Context(), raw, DeployOptions{Jobs: 2, OCILayouts: []string{dir}}); err != nil {
+		t.Fatal(err)
+	}
+
+	for host, prefixes := range map[string][]string{"registry": {"team", "other"}, "mirror.example": {"mirror"}} {
+		r := fleet[host]
+		if got := r.countBlobPuts(digest); got != len(prefixes) {
+			t.Errorf("%s: got %d uploads of %s, want one per staging repository", host, got, digest)
+		}
+		for _, prefix := range prefixes {
+			from, dest := prefix+"/staging", prefix+"/app"
+			if !slices.ContainsFunc(r.mountAttempts, func(m mountAttempt) bool {
+				return m.digest == digest && m.repository == dest && m.from == from
+			}) || !r.hasBlob(from, digest) || !r.hasBlob(dest, digest) {
+				t.Errorf("%s: want layer mounted into %s from %s, got %+v", host, dest, from, r.mountAttempts)
+			}
+		}
+		r.assertNoCrossRegistryMounts(t)
+	}
+}
+
+func TestDeployStagingWithoutLocalLayer(t *testing.T) {
+	isolateDeployTransport(t)
+	reg := newNaiveRegistry()
+	remote.DefaultTransport = registryFleet{"registry": reg}.transport()
+	dir, dm := buildLayoutAndManifest(t, "unused.example", "app", []string{"latest"})
+	dm.Settings.BlobRepository = "staging"
+	dm.Settings.ForbidLayerPush = true
+	ops, err := dm.PushOperations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := ops[0].Manifests[0].LayerBlobs[0].Digest
+	path := filepath.Join(dir, "blobs", "sha256", strings.TrimPrefix(digest, "sha256:"))
+	layer, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg.putBlob("team/staging", digest, layer)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(dm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := DeployOptions{Jobs: 1, OCILayouts: []string{dir}, OverrideRegistry: "registry/team/"}
+	if err := DeployWithExtras(t.Context(), raw, opts); err != nil {
+		t.Fatal(err)
+	}
+	if !reg.hasBlob("team/app", digest) || reg.countBlobPuts(digest) != 0 {
+		t.Fatalf("expected a mount from the overridden registry, got %+v", reg.mountAttempts)
+	}
+}
+
+// A registry destination is not a serialized Docker reference. The same host
+// that is ambiguous in a sink must work for both pushes and registry_tag ops.
+func TestDeployExplicitRegistry(t *testing.T) {
+	isolateDeployTransport(t)
 	const host = "registry"
 	const repo = "team/app"
 	for _, worker := range []bool{false, true} {

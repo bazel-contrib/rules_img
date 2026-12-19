@@ -509,9 +509,11 @@ type Builder struct {
 	// beyond those recorded in the deploy manifest's per-operation CrossMountHint.
 	// They are merged into the resulting VFS's cross-mount hints (taking
 	// precedence), so VFS.Layer wraps those blobs as remote.MountableLayer and the
-	// manifest push mounts them from the given repository. Used for the blob-staging
-	// repository feature (blobs pushed to a staging repo, mounted into the real one).
+	// manifest push mounts them from the given repository.
 	extraCrossMountHints map[string]api.CrossMountSource
+	// Staged layers can be absent locally. Their mount sources depend on the
+	// destination registry, so they belong to the push views, not the shared VFS.
+	stagedLayers map[string]bool
 	// casPresence records, per digest, whether the remote CAS holds the blob. It
 	// is filled by one batched FindMissingBlobs lookup per ingest, so resolving
 	// thousands of blobs does not cost one round trip each.
@@ -539,6 +541,7 @@ func NewBuilder(dm api.DeployManifest) *Builder {
 
 func (b *Builder) Clone() *Builder {
 	clone := *b
+	clone.stagedLayers = maps.Clone(b.stagedLayers)
 	clone.ociLayouts = slices.Clone(b.ociLayouts)
 	clone.containerRegistryOptions = slices.Clone(b.containerRegistryOptions)
 	if b.explicitLayers != nil {
@@ -626,10 +629,20 @@ func (b *Builder) WithExplicitLayer(digest string, filePath string) *Builder {
 	return b
 }
 
+// WithStagedLayer allows a missing layer to be mounted from a source supplied
+// later by WithCrossMountPlan, without assigning a global hint for its digest.
+func (b *Builder) WithStagedLayer(digest string) *Builder {
+	if b.stagedLayers == nil {
+		b.stagedLayers = make(map[string]bool)
+	}
+	b.stagedLayers[digest] = true
+	return b
+}
+
 // WithCrossMountSource registers a cross-mount source for a blob digest. The
 // resulting VFS wraps that blob as a remote.MountableLayer referencing
 // src.Registry/src.Repository, so a manifest push mounts it from there instead of
-// re-uploading. Used for the blob-staging repository feature.
+// re-uploading.
 func (b *Builder) WithCrossMountSource(digest string, src api.CrossMountSource) *Builder {
 	if b.extraCrossMountHints == nil {
 		b.extraCrossMountHints = make(map[string]api.CrossMountSource)
@@ -818,8 +831,7 @@ func (b *Builder) ingest() (map[string]blobEntry, map[string]blobEntry, map[stri
 		}
 	}
 
-	// Merge explicitly-registered cross-mount sources (e.g. blob-staging
-	// repository). These take precedence over per-operation hints.
+	// Explicitly registered cross-mount sources take precedence over per-operation hints.
 	for digest, src := range b.extraCrossMountHints {
 		crossMountHints[digest] = src
 	}
@@ -902,7 +914,7 @@ func (b *Builder) layerBlob(slot string, manifestIndex int, layerIndex int, stra
 	// (or finds it already present). Return a stub, which only fails if a mount is
 	// actually attempted and fails. This lets an eager-strategy manifest push
 	// proceed without shipping the layer blobs as inputs.
-	if _, ok := b.extraCrossMountHints[desc.Digest]; ok {
+	if _, ok := b.extraCrossMountHints[desc.Digest]; ok || b.stagedLayers[desc.Digest] {
 		return stubBlob(desc), nil
 	}
 

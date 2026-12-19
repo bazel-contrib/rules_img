@@ -1336,7 +1336,11 @@ func TestDedupSelectorResolvesPerOperationSettings(t *testing.T) {
 // deduplicate, since it is the only place the value is read.
 func TestValidateDeduplicatedPushOperations(t *testing.T) {
 	bogus := withDedupSettings(pushOp(testRegistry, "team/service-a", manifestADigest, layer(sharedLayerDigest)), api.DeduplicatedPushEnabled, "", "manifests")
-	err := validateDeduplicatedPushOperations([]api.IndexedPushDeployOperation{bogus}, nil, dedupSelector{})
+	validate := func(op api.IndexedPushDeployOperation, selector dedupSelector, staging string) error {
+		ops := deployOperations{pushes: []api.IndexedPushDeployOperation{op}}
+		return validateDeduplicatedPushOperations(ops, selector, api.DeploySettings{BlobRepository: staging}, "")
+	}
+	err := validate(bogus, dedupSelector{}, "")
 	if err == nil {
 		t.Fatal("validateDeduplicatedPushOperations = nil, want an error naming the operation")
 	}
@@ -1345,7 +1349,14 @@ func TestValidateDeduplicatedPushOperations(t *testing.T) {
 	}
 
 	optedOut := withDedupSettings(bogus, "", "", "manifests")
-	if err := validateDeduplicatedPushOperations([]api.IndexedPushDeployOperation{optedOut}, nil, dedupSelector{}); err != nil {
+	if err := validate(optedOut, dedupSelector{}, ""); err != nil {
 		t.Errorf("validateDeduplicatedPushOperations for an opted-out operation: %v", err)
+	}
+
+	// The effective pin replaces both the per-operation home and the staging
+	// fallback. Neither unused path should reject this push.
+	pinned := withDedupSettings(bogus, api.DeduplicatedPushEnabled, "bad//home", "")
+	if err := validate(pinned, dedupSelector{blobRepositoryOverride: "team/blobs"}, "bad//stage"); err != nil {
+		t.Errorf("valid home override rejected: %v", err)
 	}
 }

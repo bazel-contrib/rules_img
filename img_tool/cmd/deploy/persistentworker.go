@@ -241,6 +241,9 @@ func (h *deployWorkerHandler) processRequest(ctx context.Context, req persistent
 	if err != nil {
 		return "", err
 	}
+	if err := validateDeduplicatedPushOperations(ops, dedupSelect, dm.Settings, opts.overrideRegistry); err != nil {
+		return "", err
+	}
 
 	// --print follows the same precedence: the work request's value wins over
 	// the one img deploy was started with.
@@ -295,9 +298,6 @@ func (h *deployWorkerHandler) processRequest(ctx context.Context, req persistent
 	// uploading the same blob into two repositories.
 	var dedupVFS *dedupViews
 	if dedupSelect.any(pushOps, registryTagOps) {
-		if err := validateDeduplicatedPush(dm.Settings); err != nil {
-			return "", err
-		}
 		dedupVFS, err = prepareDedupPush(ctx, vfs, pushOps, registryTagOps, dedupOptions{
 			selector:           dedupSelect,
 			blobRepository:     dm.Settings.BlobRepository,

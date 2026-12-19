@@ -204,23 +204,39 @@ func validateDeduplicatedPushContent(value, source string) error {
 	return fmt.Errorf("invalid %s value %q: want %q or %q", source, value, api.DeduplicatedPushContentBlobs, api.DeduplicatedPushContentBlobsAndArtificialManifests)
 }
 
-// validateDeduplicatedPushOperations checks the per-operation settings of every
-// deduplicating operation, before any registry I/O, so a misconfiguration fails
-// immediately rather than halfway through a deploy.
-func validateDeduplicatedPushOperations(pushOps []api.IndexedPushDeployOperation, tagOps []api.IndexedRegistryTagDeployOperation, selector dedupSelector) error {
-	for _, op := range pushOps {
-		if !selector.enabled(op.BaseCommandOperation) {
-			continue
+// Validate the selected strategy and each active home before any registry I/O.
+// In particular, waiting until we know which manifests need uploading is too
+// late: a one-shot deploy can remove existing referrers before that lookup.
+func validateDeduplicatedPushOperations(ops deployOperations, selector dedupSelector, settings api.DeploySettings, overrideRegistry string) error {
+	if !selector.any(ops.pushes, ops.tags) {
+		return nil
+	}
+	if err := validateDeduplicatedPush(settings); err != nil {
+		return err
+	}
+	check := func(base api.BaseCommandOperation, registry string) error {
+		if !selector.enabled(base) {
+			return nil
 		}
-		if err := validateDeduplicatedPushContent(op.DeduplicatedPushContent, "deduplicated_push_content"); err != nil {
+		if err := validateDeduplicatedPushContent(base.DeduplicatedPushContent, "deduplicated_push_content"); err != nil {
+			return err
+		}
+		// A pinned home wins over the build-time staging repository.
+		home := overrideOr(settings.BlobRepository, selector.homeRepository(base))
+		if home != "" {
+			if _, err := registryopts.NewRepository(overrideOr(registry, overrideRegistry), home); err != nil {
+				return fmt.Errorf("invalid blob repository %q: %w", home, err)
+			}
+		}
+		return nil
+	}
+	for _, op := range ops.pushes {
+		if err := check(op.BaseCommandOperation, op.Registry); err != nil {
 			return fmt.Errorf("push operation %d (%s/%s): %w", op.I, op.Registry, op.Repository, err)
 		}
 	}
-	for _, op := range tagOps {
-		if !selector.enabled(op.BaseCommandOperation) {
-			continue
-		}
-		if err := validateDeduplicatedPushContent(op.DeduplicatedPushContent, "deduplicated_push_content"); err != nil {
+	for _, op := range ops.tags {
+		if err := check(op.BaseCommandOperation, op.Registry); err != nil {
 			return fmt.Errorf("registry_tag operation %d (%s/%s): %w", op.I, op.Registry, op.Repository, err)
 		}
 	}
@@ -1207,9 +1223,6 @@ func prepareDedupPush(ctx context.Context, vfs *deployvfs.VFS, pushOps []api.Ind
 	if opts.jobs < 1 {
 		// errgroup.SetLimit(0) would let no goroutine run at all.
 		opts.jobs = 1
-	}
-	if err := validateDeduplicatedPushOperations(pushOps, tagOps, opts.selector); err != nil {
-		return nil, err
 	}
 
 	working := dedupWorkingSet(pushOps, tagOps, opts.selector, opts.overrideRegistry, opts.overrideRepository)
