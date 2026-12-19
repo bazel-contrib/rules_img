@@ -67,11 +67,12 @@ const (
 // tool produces. Presets cover the standard combinations; With* methods refine
 // them. A Format value is immutable — With* returns a copy.
 type Format struct {
-	marker         MarkerKind
-	indexStyle     IndexStyle
-	dockerManifest bool
-	blobPolicy     BlobPolicy
-	annotation     AnnotationMode
+	marker             MarkerKind
+	indexStyle         IndexStyle
+	dockerManifest     bool
+	dockerStorageNames bool
+	blobPolicy         BlobPolicy
+	annotation         AnnotationMode
 }
 
 // OCILayout is a plain OCI image layout: oci-layout marker, a clean index.json,
@@ -83,7 +84,7 @@ func OCILayout() Format {
 // DockerSave is a Docker "save" tarball/directory: oci-layout marker, an
 // annotated index.json, a Docker manifest.json, all blobs included.
 func DockerSave() Format {
-	return Format{marker: MarkerOCILayout, indexStyle: IndexAnnotated, dockerManifest: true, blobPolicy: BlobIncludeAll, annotation: AnnotateFullRef}
+	return Format{marker: MarkerOCILayout, indexStyle: IndexAnnotated, dockerManifest: true, dockerStorageNames: true, blobPolicy: BlobIncludeAll, annotation: AnnotateFullRef}
 }
 
 // OCILayoutFromIndex is an OCI image layout whose index.json is the supplied
@@ -104,6 +105,10 @@ func (f Format) WithIndexStyle(s IndexStyle) Format { f.indexStyle = s; return f
 
 // WithDockerManifest returns a copy that emits (or not) a Docker manifest.json.
 func (f Format) WithDockerManifest(on bool) Format { f.dockerManifest = on; return f }
+
+// WithDockerStorageNames controls qualification of io.containerd.image.name.
+// Non-Docker loaders that consume the same tar format can keep literal names.
+func (f Format) WithDockerStorageNames(on bool) Format { f.dockerStorageNames = on; return f }
 
 // WithAnnotations returns a copy with the given annotation mode.
 func (f Format) WithAnnotations(m AnnotationMode) Format { f.annotation = m; return f }

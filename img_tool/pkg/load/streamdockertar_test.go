@@ -6,8 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"strings"
+	"slices"
 	"testing"
 
 	registryv1 "github.com/google/go-containerregistry/pkg/v1"
@@ -98,65 +97,67 @@ func (v *testVFS) SizeOf(digest registryv1.Hash) (int64, error) {
 	return layer.Size()
 }
 
-// repoTagsFromTar reads the RepoTags of the docker-save manifest.json inside a
-// streamed tarball.
-func repoTagsFromTar(t *testing.T, data []byte) []string {
+func readTarJSON(t *testing.T, data []byte, path string, dst any) {
 	t.Helper()
-
 	tr := tar.NewReader(bytes.NewReader(data))
 	for {
 		header, err := tr.Next()
-		if err == io.EOF {
-			break
-		}
 		if err != nil {
-			t.Fatalf("reading tar: %v", err)
+			t.Fatalf("looking for %s in streamed tar: %v", path, err)
 		}
-		if header.Name != "manifest.json" {
-			continue
+		if header.Name == path {
+			if err := json.NewDecoder(tr).Decode(dst); err != nil {
+				t.Fatalf("decoding %s: %v", path, err)
+			}
+			return
 		}
-		var entries []struct {
-			RepoTags []string `json:"RepoTags"`
-		}
-		if err := json.NewDecoder(tr).Decode(&entries); err != nil {
-			t.Fatalf("decoding manifest.json: %v", err)
-		}
-		if len(entries) != 1 {
-			t.Fatalf("got %d manifest.json entries, want 1", len(entries))
-		}
-		return entries[0].RepoTags
 	}
-	t.Fatal("no manifest.json in the streamed tarball")
-	return nil
 }
 
 // TestStreamDockerTarUsesConfiguredName is the end-to-end regression guard for
 // the reported bug: a registry with a port must reach the tarball intact, and
-// nothing may prepend docker.io/library to the name.
+// the returned tags and RepoTags keep their original spelling.
 func TestStreamDockerTarUsesConfiguredName(t *testing.T) {
+	const tagAndDigest = "demo:dev@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	for _, tc := range []struct {
-		name       string
-		registry   string
-		repository string
-		tags       []string
-		want       []string
+		name                  string
+		registry              string
+		repository            string
+		tags                  []string
+		want                  []string
+		wantDockerStorageName string
 	}{
 		{
-			name:       "registry with a port",
-			registry:   "docker.mycompany.tld:1234",
-			repository: "foo",
-			tags:       []string{"latest"},
-			want:       []string{"docker.mycompany.tld:1234/foo:latest"},
+			name:                  "registry with a port",
+			registry:              "docker.mycompany.tld:1234",
+			repository:            "foo",
+			tags:                  []string{"latest"},
+			want:                  []string{"docker.mycompany.tld:1234/foo:latest"},
+			wantDockerStorageName: "docker.mycompany.tld:1234/foo:latest",
 		},
 		{
-			name: "bare name is not expanded to docker.io/library",
-			tags: []string{"funny_name:sideloaded"},
-			want: []string{"funny_name:sideloaded"},
+			name:                  "bare name is not expanded to docker.io/library",
+			tags:                  []string{"funny_name:sideloaded"},
+			want:                  []string{"funny_name:sideloaded"},
+			wantDockerStorageName: "docker.io/library/funny_name:sideloaded",
 		},
 		{
-			name: "untagged name gets the default tag",
-			tags: []string{"funny_name"},
-			want: []string{"funny_name:latest"},
+			name:                  "nested name does not acquire library namespace",
+			tags:                  []string{"team/sub/demo:dev"},
+			want:                  []string{"team/sub/demo:dev"},
+			wantDockerStorageName: "docker.io/team/sub/demo:dev",
+		},
+		{
+			name:                  "tag and digest are not qualified",
+			tags:                  []string{tagAndDigest},
+			want:                  []string{tagAndDigest},
+			wantDockerStorageName: tagAndDigest,
+		},
+		{
+			name:                  "untagged name gets the default tag",
+			tags:                  []string{"funny_name"},
+			want:                  []string{"funny_name:latest"},
+			wantDockerStorageName: "docker.io/library/funny_name:latest",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -176,20 +177,33 @@ func TestStreamDockerTarUsesConfiguredName(t *testing.T) {
 					Registry:   tc.registry,
 					Repository: tc.repository,
 					Tags:       tc.tags,
-					Daemon:     "docker",
 				},
 			}
 
-			var buf bytes.Buffer
-			tags, err := l.streamDockerTar(context.Background(), op, &buf)
-			if err != nil {
-				t.Fatalf("streamDockerTar: %v", err)
-			}
-			if strings.Join(tags, ",") != strings.Join(tc.want, ",") {
-				t.Errorf("returned tags = %v, want %v", tags, tc.want)
-			}
-			if got := repoTagsFromTar(t, buf.Bytes()); strings.Join(got, ",") != strings.Join(tc.want, ",") {
-				t.Errorf("manifest.json RepoTags = %v, want %v", got, tc.want)
+			for _, daemon := range []string{"docker", "tar", "podman", "generic", "containerization"} {
+				op.Daemon = daemon
+				var buf bytes.Buffer
+				tags, err := l.streamDockerTar(context.Background(), op, &buf)
+				if err != nil {
+					t.Fatalf("%s: streamDockerTar: %v", daemon, err)
+				}
+				if !slices.Equal(tags, tc.want) {
+					t.Errorf("%s: returned tags = %v, want %v", daemon, tags, tc.want)
+				}
+				var entries []struct{ RepoTags []string }
+				readTarJSON(t, buf.Bytes(), "manifest.json", &entries)
+				if len(entries) != 1 || !slices.Equal(entries[0].RepoTags, tc.want) {
+					t.Errorf("%s: manifest.json entries = %v, want RepoTags %v", daemon, entries, tc.want)
+				}
+				var idx registryv1.IndexManifest
+				readTarJSON(t, buf.Bytes(), "index.json", &idx)
+				want := tc.want[0]
+				if daemon == "docker" || daemon == "tar" {
+					want = tc.wantDockerStorageName
+				}
+				if len(idx.Manifests) != 1 || idx.Manifests[0].Annotations[api.AnnotationContainerdImageName] != want {
+					t.Errorf("%s: want containerd name %q, got %v", daemon, want, idx.Manifests)
+				}
 			}
 		})
 	}
