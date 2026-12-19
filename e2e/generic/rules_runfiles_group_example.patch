@@ -2,31 +2,22 @@
 +++ b/example/MODULE.bazel
 @@ -1,6 +1,6 @@
 -module(name = "rules_runfiles_group_example")
-+module(name = "rules_runfiles_group_example", version = "0.1.0")
++module(name = "rules_runfiles_group_example", version = "1.0.0-rc.1")
  
 -bazel_dep(name = "rules_runfiles_group")
-+bazel_dep(name = "rules_runfiles_group", version = "0.1.0")
++bazel_dep(name = "rules_runfiles_group", version = "1.0.0-rc.1")
  bazel_dep(name = "rules_go", version = "0.60.0")
  bazel_dep(name = "rules_shell", version = "0.8.0")
  bazel_dep(name = "hermetic_launcher", version = "0.0.5")
-@@ -8,11 +8,6 @@
- bazel_dep(name = "sha256.bzl", version = "0.0.1")
+@@ -9,11 +9,6 @@
  bazel_dep(name = "bazel_skylib", version = "1.9.0")
+ bazel_dep(name = "platforms", version = "1.0.0")
  
 -local_path_override(
 -    module_name = "rules_runfiles_group",
 -    path = "../",
 -)
 -
- local_starlark_repository = use_repo_rule("//producer/repository_rules:local_starlark_repository.bzl", "local_starlark_repository")
- 
- local_starlark_repository(
-@@ -61,7 +56,7 @@
- http_file(
-     name = "irs_f1040",
-     integrity = "sha256-PTHCJt8NGJztgOA50Bzw+IIMEBloGg8MpiZN4ne36YI=",
--    urls = ["https://www.irs.gov/pub/irs-pdf/f1040.pdf"],
-+    urls = ["https://www.irs.gov/pub/irs-prior/f1040--2025.pdf"],
- )
- 
- go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk")
+ register_toolchains(
+     "//producer/interpreter:toolchain",
+     "//producer/toolchains:runtime_toolchain",

@@ -27,6 +27,7 @@ layer_from_binary(
     binary = "//tests/layering/testcases:runfiles_groups_tool",
     extra_default_outputs = "drop",
     path = "/app/bin/launcher",
+    use_runfiles_groups = True,
 )
 
 layer_contents_test(
@@ -38,4 +39,21 @@ layer_contents_test(
         "grouped_app.ndjson",
         "grouped_binary.ndjson",
     ],
+)
+
+# A binary without a describer must honor the same drop policy. Its default
+# sidecars are not part of its runfiles.
+layer_from_binary(
+    name = "fallback",
+    binary = "//tests/layering/testcases:tool",
+    extra_default_outputs = "drop",
+    path = "/app/bin/launcher",
+    use_runfiles_groups = True,
+)
+
+layer_contents_test(
+    name = "fallback_test",
+    size = "small",
+    layer = ":fallback",
+    manifests = ["expected.ndjson"],
 )
