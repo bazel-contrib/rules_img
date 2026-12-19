@@ -24,7 +24,7 @@ local_path_override(
     path = "../../modules/rules_img_sbom",
 )
 
-bazel_dep(name = "gazelle", version = "0.54.0")
+bazel_dep(name = "gazelle", version = "0.55.0")
 
 go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps")
 go_deps.gazelle_override(

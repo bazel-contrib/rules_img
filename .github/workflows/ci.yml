@@ -135,17 +135,16 @@ jobs:
           echo "::group::bazel test ${module}"
           cp .github/workflows/.bazelrc.buildbuddy.generated "modules/${module}/buildbuddy.bazelrc"
           # rules_img_signer_cosign needs gazelle proto generation disabled for
-          # two sigstore transitive deps. `gazelle_override` is a
+          # rekor-tiles/v2. `gazelle_override` is a
           # root-module-only tag, so it must NOT be committed to the module's
           # MODULE.bazel — that breaks every consumer that builds it as a
           # dependency (e.g. //e2e:sbom, which supplies the same override from
           # its own root). For this standalone build the module IS the root, so
-          # append the overrides just for the CI run.
+          # append the override just for the CI run.
           if [ "${module}" = "rules_img_signer_cosign" ]; then
             {
               echo ''
               echo 'go_deps.gazelle_override(directives = ["gazelle:go_generate_proto false"], path = "github.com/sigstore/rekor-tiles/v2")'
-              echo 'go_deps.gazelle_override(directives = ["gazelle:go_generate_proto false"], path = "github.com/google/certificate-transparency-go")'
             } >> "modules/${module}/MODULE.bazel"
           fi
           if ! (cd "modules/${module}" && bazelisk test //...); then

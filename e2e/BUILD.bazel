@@ -58,7 +58,7 @@ img_integration_tests(
 
 img_integration_tests(
     name = "disk",
-    bazel_versions = ["9.3.1"],
+    bazel_versions = ["9.4.0"],
     tags = TAGS,
     target_compatible_with = ["@platforms//os:linux"],
     test_runner = "@rules_img_internal_tools//integration_test_runner",
@@ -82,9 +82,9 @@ img_integration_tests(
 img_integration_tests(
     name = "js",
     bazel_versions = [
-        "8.8.2",
-        "9.3.1",
-        "10.0.0rc2",
+        "8.9.0",
+        "9.4.0",
+        "10.0.0rc4",
     ],
     tags = TAGS,
     target_compatible_with = select({
@@ -113,9 +113,9 @@ img_integration_tests(
 img_integration_tests(
     name = "python",
     bazel_versions = [
-        "8.8.2",
-        "9.3.1",
-        "10.0.0rc2",
+        "8.9.0",
+        "9.4.0",
+        "10.0.0rc4",
     ],
     tags = TAGS,
     target_compatible_with = select({
@@ -137,7 +137,7 @@ img_integration_tests(
     # Supply chain security tooling is still WIP.
     # It doesn't make sense to target older
     # Bazel versions.
-    bazel_versions = ["9.3.1"],
+    bazel_versions = ["9.4.0"],
     # Exercises the cosign/notation signed-push + verification phases.
     supports_signing = True,
     tags = TAGS,
@@ -152,7 +152,7 @@ img_integration_tests(
     name = "workspace",
     # bazel 9 drops WORKSPACE support.
     bazel_versions = [
-        "7.7.2",
+        "7.7.3",
     ],
     tags = TAGS,
     test_runner = "@rules_img_internal_tools//integration_test_runner",
@@ -173,33 +173,33 @@ test_suite(
         bazel_binaries.versions.all,
     ) + integration_test_utils.bazel_integration_test_names(
         "disk",
-        ["9.3.1"],
+        ["9.4.0"],
     ) + integration_test_utils.bazel_integration_test_names(
         "generic",
         bazel_binaries.versions.all,
     ) + integration_test_utils.bazel_integration_test_names(
         "js",
         [
-            "8.8.2",
-            "9.3.1",
-            "10.0.0rc2",
+            "8.9.0",
+            "9.4.0",
+            "10.0.0rc4",
         ],
     ) + integration_test_utils.bazel_integration_test_names(
         "python",
         [
-            "8.8.2",
-            "9.3.1",
-            "10.0.0rc2",
+            "8.9.0",
+            "9.4.0",
+            "10.0.0rc4",
         ],
     ) + integration_test_utils.bazel_integration_test_names(
         "sbom",
         [
-            "9.3.1",
+            "9.4.0",
         ],
     ) + integration_test_utils.bazel_integration_test_names(
         "workspace",
         [
-            "7.7.2",
+            "7.7.3",
         ],
     ),
     visibility = ["//:__subpackages__"],

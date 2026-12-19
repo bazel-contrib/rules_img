@@ -47,7 +47,7 @@ local_path_override(
 # Required when building the signer plugins and rules_img_sbom from source (local
 # dev mode only: released modules are prebuilt): gazelle_override is
 # root-module-only and cannot be declared in those modules themselves.
-bazel_dep(name = "gazelle", version = "0.54.0")
+bazel_dep(name = "gazelle", version = "0.55.0")
 
 go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps")
 go_deps.gazelle_override(
@@ -57,10 +57,6 @@ go_deps.gazelle_override(
 go_deps.gazelle_override(
     directives = ["gazelle:go_generate_proto false"],
     path = "github.com/sigstore/rekor-tiles/v2",
-)
-go_deps.gazelle_override(
-    directives = ["gazelle:go_generate_proto false"],
-    path = "github.com/google/certificate-transparency-go",
 )
 go_deps.gazelle_override(
     directives = ["gazelle:go_generate_proto false"],
