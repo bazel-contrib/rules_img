@@ -84,9 +84,14 @@ jobs:
       with:
         bazelisk-cache: true
         repository-cache: true
+        # On macOS runners, the Bazel client sometimes hangs forever because the
+        # VM drops data on its IPv6 loopback connection to the Bazel server;
+        # IPv4 loopback avoids it. See
+        # https://github.com/bazel-contrib/rules_img/issues/935.
         bazelrc: |
           import %workspace%/.github/workflows/ci.bazelrc
           import %workspace%/.github/workflows/.bazelrc.buildbuddy.generated
+          ${{ runner.os == 'macOS' && 'startup --host_jvm_args=-Djava.net.preferIPv4Stack=true' || '' }}
     - name: Execute Tests
       run: bazelisk test //... @rules_img_tool//... @rules_img_internal_tools//...
   module_test_matrix:
@@ -117,7 +122,11 @@ jobs:
         # every module directory below. An absolute path would break Bazel's rc
         # parser on Windows (backslashes are stripped, turning it into an
         # invalid relative path).
-        bazelrc: import %workspace%/buildbuddy.bazelrc
+        # The macOS-only startup flag works around
+        # https://github.com/bazel-contrib/rules_img/issues/935.
+        bazelrc: |
+          import %workspace%/buildbuddy.bazelrc
+          ${{ runner.os == 'macOS' && 'startup --host_jvm_args=-Djava.net.preferIPv4Stack=true' || '' }}
     - name: Execute Tests
       shell: bash
       run: |
@@ -173,9 +182,12 @@ jobs:
       with:
         bazelisk-cache: true
         repository-cache: true
+        # The macOS-only startup flag works around
+        # https://github.com/bazel-contrib/rules_img/issues/935.
         bazelrc: |
           import %workspace%/.github/workflows/ci.bazelrc
           import %workspace%/.github/workflows/.bazelrc.buildbuddy.generated
+          ${{ runner.os == 'macOS' && 'startup --host_jvm_args=-Djava.net.preferIPv4Stack=true' || '' }}
     - name: Execute Integration Tests
       shell: bash
       env:
@@ -189,6 +201,12 @@ jobs:
         inject="${PWD}/.github/workflows/.bazelrc.buildbuddy.inner.generated"
         sed -e '/^startup /d' -e '/--remote_download_minimal/d' \
           .github/workflows/.bazelrc.buildbuddy.generated > "${inject}"
+        # The nested runs ignore the home rc (--nohome_rc), so they need the
+        # macOS IPv4 loopback workaround for
+        # https://github.com/bazel-contrib/rules_img/issues/935 here, too.
+        if [[ "${RUNNER_OS}" == "macOS" ]]; then
+          echo 'startup --host_jvm_args=-Djava.net.preferIPv4Stack=true' >> "${inject}"
+        fi
         bazelisk test '//e2e:integration_tests' --test_env=BAZEL_INTEGRATION_TEST_INJECT_BAZELRC="${inject}" --sandbox_add_mount_pair="${inject}"
   all-tests-passed:
     runs-on: ubuntu-latest
