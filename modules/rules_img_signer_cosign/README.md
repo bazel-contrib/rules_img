@@ -467,19 +467,14 @@ building from a checkout of the [rules_img
 repository](https://github.com/bazel-contrib/rules_img) (`git_override` or a
 local path), not from the BCR archive.
 
-`sigstore-go` pulls proto-heavy transitive dependencies whose `.proto` sources
-do not build cleanly under gazelle's proto generation. Because `gazelle_override`
-is a **root-module-only** tag, such a source build requires adding the following
-to your **root** `MODULE.bazel`:
+The `.proto` sources in `rekor-tiles/v2` do not build cleanly with Gazelle's
+proto generation. Only the root module can set `gazelle_override`. Add the
+following to your **root** `MODULE.bazel`:
 
 ```python
 go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps")
 go_deps.gazelle_override(
     directives = ["gazelle:go_generate_proto false"],
     path = "github.com/sigstore/rekor-tiles/v2",
-)
-go_deps.gazelle_override(
-    directives = ["gazelle:go_generate_proto false"],
-    path = "github.com/google/certificate-transparency-go",
 )
 ```

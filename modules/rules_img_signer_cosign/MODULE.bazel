@@ -34,8 +34,8 @@ use_repo(
 # Stripped when the release archive is produced: the released module ships
 # prebuilt binaries and no Go sources, so it must not depend on rules_go/gazelle.
 
-bazel_dep(name = "rules_go", version = "0.65.0")
-bazel_dep(name = "gazelle", version = "0.54.0")
+bazel_dep(name = "rules_go", version = "0.66.0")
+bazel_dep(name = "gazelle", version = "0.55.0")
 
 go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk")
 go_sdk.from_file(go_mod = "//:go.mod")
@@ -61,8 +61,8 @@ use_repo(
 prebuilt.source(target = "//cmd/cosign")
 
 # NOTE: building this module *from source* requires disabling gazelle proto
-# generation for a couple of sigstore transitive deps whose .proto sources do
-# not build cleanly. gazelle_override is a ROOT-module-only tag, so it cannot be
+# generation for rekor-tiles/v2 because its .proto sources do not build
+# cleanly. gazelle_override is a ROOT-module-only tag, so it cannot be
 # declared here. When building from source (e.g. a git_override), add the
 # following to your ROOT MODULE.bazel:
 #
@@ -70,10 +70,6 @@ prebuilt.source(target = "//cmd/cosign")
 #   go_deps.gazelle_override(
 #       directives = ["gazelle:go_generate_proto false"],
 #       path = "github.com/sigstore/rekor-tiles/v2",
-#   )
-#   go_deps.gazelle_override(
-#       directives = ["gazelle:go_generate_proto false"],
-#       path = "github.com/google/certificate-transparency-go",
 #   )
 
 ### REMOVE_BEFORE_RELEASE_END

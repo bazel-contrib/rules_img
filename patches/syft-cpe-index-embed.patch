@@ -18,3 +18,385 @@ diff -ru a/syft/pkg/cataloger/internal/cpegenerate/dictionary/BUILD.bazel b/syft
  )
 +
 +exports_files(["data/cpe-index.json"])
+diff -ru a/syft/pkg/cataloger/BUILD.bazel b/syft/pkg/cataloger/BUILD.bazel
+--- a/syft/pkg/cataloger/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/BUILD.bazel	2026-12-18 13:18:08
+@@ -3,6 +3,45 @@
+ go_library(
+     name = "cataloger",
+     srcs = ["capabilities.go"],
++    embedsrcs = [
++        "//syft/pkg/cataloger/ai:capabilities.yaml",
++        "//syft/pkg/cataloger/alpine:capabilities.yaml",
++        "//syft/pkg/cataloger/apple:capabilities.yaml",
++        "//syft/pkg/cataloger/arch:capabilities.yaml",
++        "//syft/pkg/cataloger/binary:capabilities.yaml",
++        "//syft/pkg/cataloger/bitnami:capabilities.yaml",
++        "//syft/pkg/cataloger/conda:capabilities.yaml",
++        "//syft/pkg/cataloger/cpp:capabilities.yaml",
++        "//syft/pkg/cataloger/dart:capabilities.yaml",
++        "//syft/pkg/cataloger/debian:capabilities.yaml",
++        "//syft/pkg/cataloger/dotnet:capabilities.yaml",
++        "//syft/pkg/cataloger/elixir:capabilities.yaml",
++        "//syft/pkg/cataloger/erlang:capabilities.yaml",
++        "//syft/pkg/cataloger/gentoo:capabilities.yaml",
++        "//syft/pkg/cataloger/githubactions:capabilities.yaml",
++        "//syft/pkg/cataloger/golang:capabilities.yaml",
++        "//syft/pkg/cataloger/haskell:capabilities.yaml",
++        "//syft/pkg/cataloger/homebrew:capabilities.yaml",
++        "//syft/pkg/cataloger/java:capabilities.yaml",
++        "//syft/pkg/cataloger/javascript:capabilities.yaml",
++        "//syft/pkg/cataloger/kernel:capabilities.yaml",
++        "//syft/pkg/cataloger/lua:capabilities.yaml",
++        "//syft/pkg/cataloger/nix:capabilities.yaml",
++        "//syft/pkg/cataloger/ocaml:capabilities.yaml",
++        "//syft/pkg/cataloger/perl:capabilities.yaml",
++        "//syft/pkg/cataloger/php:capabilities.yaml",
++        "//syft/pkg/cataloger/python:capabilities.yaml",
++        "//syft/pkg/cataloger/r:capabilities.yaml",
++        "//syft/pkg/cataloger/redhat:capabilities.yaml",
++        "//syft/pkg/cataloger/ruby:capabilities.yaml",
++        "//syft/pkg/cataloger/rust:capabilities.yaml",
++        "//syft/pkg/cataloger/sbom:capabilities.yaml",
++        "//syft/pkg/cataloger/snap:capabilities.yaml",
++        "//syft/pkg/cataloger/swift:capabilities.yaml",
++        "//syft/pkg/cataloger/swipl:capabilities.yaml",
++        "//syft/pkg/cataloger/terraform:capabilities.yaml",
++        "//syft/pkg/cataloger/wordpress:capabilities.yaml",
++    ],
+     importpath = "github.com/anchore/syft/syft/pkg/cataloger",
+     visibility = ["//visibility:public"],
+     deps = ["//internal/capabilities"],
+diff -ru a/syft/pkg/cataloger/ai/BUILD.bazel b/syft/pkg/cataloger/ai/BUILD.bazel
+--- a/syft/pkg/cataloger/ai/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/ai/BUILD.bazel	2026-12-18 13:18:08
+@@ -83,3 +83,5 @@
+         "//conditions:default": [],
+     }),
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/alpine/BUILD.bazel b/syft/pkg/cataloger/alpine/BUILD.bazel
+--- a/syft/pkg/cataloger/alpine/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/alpine/BUILD.bazel	2026-12-18 13:18:08
+@@ -58,3 +58,5 @@
+         "@com_github_stretchr_testify//require",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/apple/BUILD.bazel b/syft/pkg/cataloger/apple/BUILD.bazel
+--- a/syft/pkg/cataloger/apple/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/apple/BUILD.bazel	2026-12-18 13:18:08
+@@ -38,3 +38,5 @@
+         "@com_github_stretchr_testify//require",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/arch/BUILD.bazel b/syft/pkg/cataloger/arch/BUILD.bazel
+--- a/syft/pkg/cataloger/arch/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/arch/BUILD.bazel	2026-12-18 13:18:08
+@@ -60,3 +60,5 @@
+         "@com_github_stretchr_testify//require",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/binary/BUILD.bazel b/syft/pkg/cataloger/binary/BUILD.bazel
+--- a/syft/pkg/cataloger/binary/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/binary/BUILD.bazel	2026-12-18 13:18:08
+@@ -71,3 +71,5 @@
+         "@com_github_stretchr_testify//require",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/bitnami/BUILD.bazel b/syft/pkg/cataloger/bitnami/BUILD.bazel
+--- a/syft/pkg/cataloger/bitnami/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/bitnami/BUILD.bazel	2026-12-18 13:18:08
+@@ -47,3 +47,5 @@
+         "@com_github_stretchr_testify//require",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/conda/BUILD.bazel b/syft/pkg/cataloger/conda/BUILD.bazel
+--- a/syft/pkg/cataloger/conda/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/conda/BUILD.bazel	2026-12-18 13:18:08
+@@ -32,3 +32,5 @@
+         "@com_github_stretchr_testify//require",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/cpp/BUILD.bazel b/syft/pkg/cataloger/cpp/BUILD.bazel
+--- a/syft/pkg/cataloger/cpp/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/cpp/BUILD.bazel	2026-12-18 13:18:08
+@@ -54,3 +54,5 @@
+         "@com_github_stretchr_testify//require",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/dart/BUILD.bazel b/syft/pkg/cataloger/dart/BUILD.bazel
+--- a/syft/pkg/cataloger/dart/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/dart/BUILD.bazel	2026-12-18 13:18:08
+@@ -46,3 +46,5 @@
+         "@com_github_stretchr_testify//assert",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/debian/BUILD.bazel b/syft/pkg/cataloger/debian/BUILD.bazel
+--- a/syft/pkg/cataloger/debian/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/debian/BUILD.bazel	2026-12-18 13:18:08
+@@ -75,3 +75,5 @@
+         "@com_github_stretchr_testify//require",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/dotnet/BUILD.bazel b/syft/pkg/cataloger/dotnet/BUILD.bazel
+--- a/syft/pkg/cataloger/dotnet/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/dotnet/BUILD.bazel	2026-12-18 13:18:08
+@@ -64,3 +64,5 @@
+         "@com_github_stretchr_testify//require",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/elixir/BUILD.bazel b/syft/pkg/cataloger/elixir/BUILD.bazel
+--- a/syft/pkg/cataloger/elixir/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/elixir/BUILD.bazel	2026-12-18 13:18:08
+@@ -46,3 +46,5 @@
+         "@com_github_stretchr_testify//assert",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/erlang/BUILD.bazel b/syft/pkg/cataloger/erlang/BUILD.bazel
+--- a/syft/pkg/cataloger/erlang/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/erlang/BUILD.bazel	2026-12-18 13:18:08
+@@ -48,3 +48,5 @@
+         "@com_github_stretchr_testify//require",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/gentoo/BUILD.bazel b/syft/pkg/cataloger/gentoo/BUILD.bazel
+--- a/syft/pkg/cataloger/gentoo/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/gentoo/BUILD.bazel	2026-12-18 13:18:08
+@@ -47,3 +47,5 @@
+         "@com_github_stretchr_testify//require",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/githubactions/BUILD.bazel b/syft/pkg/cataloger/githubactions/BUILD.bazel
+--- a/syft/pkg/cataloger/githubactions/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/githubactions/BUILD.bazel	2026-12-18 13:18:08
+@@ -45,3 +45,5 @@
+         "//syft/pkg/cataloger/internal/pkgtest",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/golang/BUILD.bazel b/syft/pkg/cataloger/golang/BUILD.bazel
+--- a/syft/pkg/cataloger/golang/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/golang/BUILD.bazel	2026-12-18 13:18:08
+@@ -119,3 +119,5 @@
+         "@com_github_ulikunitz_xz//lzma",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/haskell/BUILD.bazel b/syft/pkg/cataloger/haskell/BUILD.bazel
+--- a/syft/pkg/cataloger/haskell/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/haskell/BUILD.bazel	2026-12-18 13:18:08
+@@ -46,3 +46,5 @@
+         "//syft/pkg/cataloger/internal/pkgtest",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/homebrew/BUILD.bazel b/syft/pkg/cataloger/homebrew/BUILD.bazel
+--- a/syft/pkg/cataloger/homebrew/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/homebrew/BUILD.bazel	2026-12-18 13:18:08
+@@ -44,3 +44,5 @@
+         "@com_github_stretchr_testify//assert",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/java/BUILD.bazel b/syft/pkg/cataloger/java/BUILD.bazel
+--- a/syft/pkg/cataloger/java/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/java/BUILD.bazel	2026-12-18 13:18:08
+@@ -110,3 +110,5 @@
+         "@com_github_stretchr_testify//require",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/javascript/BUILD.bazel b/syft/pkg/cataloger/javascript/BUILD.bazel
+--- a/syft/pkg/cataloger/javascript/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/javascript/BUILD.bazel	2026-12-18 13:18:08
+@@ -70,3 +70,5 @@
+         "@in_yaml_go_yaml_v3//:yaml",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/kernel/BUILD.bazel b/syft/pkg/cataloger/kernel/BUILD.bazel
+--- a/syft/pkg/cataloger/kernel/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/kernel/BUILD.bazel	2026-12-18 13:18:08
+@@ -69,3 +69,5 @@
+         "@com_github_ulikunitz_xz//lzma",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/lua/BUILD.bazel b/syft/pkg/cataloger/lua/BUILD.bazel
+--- a/syft/pkg/cataloger/lua/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/lua/BUILD.bazel	2026-12-18 13:18:08
+@@ -47,3 +47,5 @@
+         "@com_github_stretchr_testify//require",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/nix/BUILD.bazel b/syft/pkg/cataloger/nix/BUILD.bazel
+--- a/syft/pkg/cataloger/nix/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/nix/BUILD.bazel	2026-12-18 13:18:08
+@@ -58,3 +58,5 @@
+         "@org_modernc_sqlite//:sqlite",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/ocaml/BUILD.bazel b/syft/pkg/cataloger/ocaml/BUILD.bazel
+--- a/syft/pkg/cataloger/ocaml/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/ocaml/BUILD.bazel	2026-12-18 13:18:08
+@@ -42,3 +42,5 @@
+         "@com_github_stretchr_testify//assert",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/perl/BUILD.bazel b/syft/pkg/cataloger/perl/BUILD.bazel
+--- a/syft/pkg/cataloger/perl/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/perl/BUILD.bazel	2026-12-18 13:18:08
+@@ -63,3 +63,5 @@
+         "@in_yaml_go_yaml_v3//:yaml",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/php/BUILD.bazel b/syft/pkg/cataloger/php/BUILD.bazel
+--- a/syft/pkg/cataloger/php/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/php/BUILD.bazel	2026-12-18 13:18:08
+@@ -56,3 +56,5 @@
+         "@com_github_stretchr_testify//require",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/python/BUILD.bazel b/syft/pkg/cataloger/python/BUILD.bazel
+--- a/syft/pkg/cataloger/python/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/python/BUILD.bazel	2026-12-18 13:18:08
+@@ -81,3 +81,5 @@
+         "@com_github_stretchr_testify//require",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/r/BUILD.bazel b/syft/pkg/cataloger/r/BUILD.bazel
+--- a/syft/pkg/cataloger/r/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/r/BUILD.bazel	2026-12-18 13:18:08
+@@ -46,3 +46,5 @@
+         "@com_github_stretchr_testify//require",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/redhat/BUILD.bazel b/syft/pkg/cataloger/redhat/BUILD.bazel
+--- a/syft/pkg/cataloger/redhat/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/redhat/BUILD.bazel	2026-12-18 13:18:08
+@@ -61,3 +61,5 @@
+         "@org_modernc_sqlite//:sqlite",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/ruby/BUILD.bazel b/syft/pkg/cataloger/ruby/BUILD.bazel
+--- a/syft/pkg/cataloger/ruby/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/ruby/BUILD.bazel	2026-12-18 13:18:08
+@@ -48,3 +48,5 @@
+         "@com_github_stretchr_testify//assert",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/rust/BUILD.bazel b/syft/pkg/cataloger/rust/BUILD.bazel
+--- a/syft/pkg/cataloger/rust/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/rust/BUILD.bazel	2026-12-18 13:18:08
+@@ -50,3 +50,5 @@
+         "@com_github_stretchr_testify//assert",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/sbom/BUILD.bazel b/syft/pkg/cataloger/sbom/BUILD.bazel
+--- a/syft/pkg/cataloger/sbom/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/sbom/BUILD.bazel	2026-12-18 13:18:08
+@@ -36,3 +36,5 @@
+         "@com_github_stretchr_testify//require",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/snap/BUILD.bazel b/syft/pkg/cataloger/snap/BUILD.bazel
+--- a/syft/pkg/cataloger/snap/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/snap/BUILD.bazel	2026-12-18 13:18:08
+@@ -50,3 +50,5 @@
+         "@com_github_stretchr_testify//require",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/swift/BUILD.bazel b/syft/pkg/cataloger/swift/BUILD.bazel
+--- a/syft/pkg/cataloger/swift/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/swift/BUILD.bazel	2026-12-18 13:18:08
+@@ -47,3 +47,5 @@
+         "@com_github_stretchr_testify//require",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/swipl/BUILD.bazel b/syft/pkg/cataloger/swipl/BUILD.bazel
+--- a/syft/pkg/cataloger/swipl/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/swipl/BUILD.bazel	2026-12-18 13:18:08
+@@ -43,3 +43,5 @@
+         "@com_github_stretchr_testify//assert",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/terraform/BUILD.bazel b/syft/pkg/cataloger/terraform/BUILD.bazel
+--- a/syft/pkg/cataloger/terraform/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/terraform/BUILD.bazel	2026-12-18 13:18:08
+@@ -35,3 +35,5 @@
+         "//syft/pkg/cataloger/internal/pkgtest",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
+diff -ru a/syft/pkg/cataloger/wordpress/BUILD.bazel b/syft/pkg/cataloger/wordpress/BUILD.bazel
+--- a/syft/pkg/cataloger/wordpress/BUILD.bazel	2026-12-18 13:18:08
++++ b/syft/pkg/cataloger/wordpress/BUILD.bazel	2026-12-18 13:18:08
+@@ -41,3 +41,5 @@
+         "@com_github_stretchr_testify//require",
+     ],
+ )
++
++exports_files(["capabilities.yaml"])
