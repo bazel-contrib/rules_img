@@ -14,6 +14,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 
 	imgreferrers "github.com/bazel-contrib/rules_img/img_tool/pkg/referrers"
+	"github.com/bazel-contrib/rules_img/img_tool/pkg/registryopts"
 )
 
 // registryClient reads from registries. Every operation takes the sources of
@@ -24,7 +25,7 @@ type registryClient struct {
 }
 
 func (s source) repository() (name.Repository, error) {
-	return name.NewRepository(s.String(), nameOptions()...)
+	return registryopts.NewRepository(s.Registry, s.Repository)
 }
 
 // firstSource runs op on each source until one succeeds.

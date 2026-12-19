@@ -2,6 +2,18 @@
 
 rules_img supports multiple push strategies optimized for different scenarios. Each strategy offers unique trade-offs between performance, infrastructure requirements, and use cases.
 
+## Explicit registry destinations
+
+When `registry` and `repository` are supplied separately, the registry is
+always a host. For example, `registry = "registry"` and `repository = "team/app"`
+address `team/app` on the host `registry`, not a Docker Hub namespace. This
+also applies to `--registry` and `--repository` overrides and worker requests.
+
+Sinks, split-mode loads, and Docker-save archives pass image names as strings.
+If the resulting name would be read as a different registry, use a dotted
+host (such as `registry.example`), a host with a port (`registry:5000`), or
+`localhost` instead. Verbatim local names such as `team/app:dev` still work.
+
 ## Eager Push
 
 ### Overview
@@ -470,6 +482,11 @@ If you still need the digest and tags afterwards (for example to feed a downstre
 deployment), you can run `image_push` or `multi_deploy` in this mode. They detect
 that everything is already present, do a lightweight `HEAD` request instead of
 uploading, and print the resulting digest and tags.
+
+A push can target a single-label host such as `registry`, but Docker-style
+parsers may interpret `registry/app:v1` on stdout as `app` in the `registry`
+namespace on Docker Hub. For references that round-trip through these parsers,
+use a dotted hostname, a host with a port, or `localhost`.
 
 > **Signing always happens client-side.** Push at build time never signs images —
 > the `PushImage` build actions only upload content. Image signing (see

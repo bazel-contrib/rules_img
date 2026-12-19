@@ -21,6 +21,11 @@ import (
 // full VFS -> resolveRoot -> sink path with no network I/O.
 func buildLayoutAndManifest(t *testing.T, registry, repository string, tags []string) (string, api.DeployManifest) {
 	t.Helper()
+	return buildLayoutWithSubject(t, registry, repository, tags, nil)
+}
+
+func buildLayoutWithSubject(t *testing.T, registry, repository string, tags []string, subject *registryv1.Descriptor) (string, api.DeployManifest) {
+	t.Helper()
 	layoutDir := t.TempDir()
 
 	src := ocilayout.NewMemBlobSource()
@@ -32,6 +37,10 @@ func buildLayoutAndManifest(t *testing.T, registry, repository string, tags []st
 		MediaType:     types.OCIManifestSchema1,
 		Config:        registryv1.Descriptor{MediaType: types.OCIConfigJSON, Digest: sha256Hash(cfg), Size: int64(len(cfg))},
 		Layers:        []registryv1.Descriptor{{MediaType: types.OCILayer, Digest: sha256Hash(layer), Size: int64(len(layer))}},
+	}
+	if subject != nil {
+		m.Subject = subject
+		m.Config.MediaType = testSPDX
 	}
 	data, _ := json.Marshal(m)
 	mi := ocilayout.ManifestInputFromVFS(src, m, data, nil)
@@ -52,6 +61,7 @@ func buildLayoutAndManifest(t *testing.T, registry, repository string, tags []st
 			}},
 		},
 		PushTarget: api.PushTarget{Registry: registry, Repository: repository, Tags: tags},
+		Referrer:   subject != nil,
 	}
 	raw, _ := json.Marshal(op)
 	dm := api.DeployManifest{

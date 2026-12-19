@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/bazelbuild/rules_go/go/runfiles"
-	"github.com/google/go-containerregistry/pkg/name"
 	registryv1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 
@@ -154,7 +153,7 @@ func signForRegistry(ctx context.Context, pushOps []api.IndexedPushDeployOperati
 // best-effort operation is a warning, as failing to sign it is.
 func pushSignatures(ctx context.Context, writer *referrers.Writer, signed []signedArtifacts) error {
 	for _, s := range signed {
-		repository, err := name.NewRepository(s.registry+"/"+s.repository, registryopts.NameOptions()...)
+		repository, err := registryopts.NewRepository(s.registry, s.repository)
 		if err != nil {
 			return fmt.Errorf("parsing repository %q: %w", s.registry+"/"+s.repository, err)
 		}

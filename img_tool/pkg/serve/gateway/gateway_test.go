@@ -16,6 +16,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/name"
 
 	clientgateway "github.com/bazel-contrib/rules_img/img_tool/pkg/gateway"
+	"github.com/bazel-contrib/rules_img/img_tool/pkg/registryopts"
 )
 
 const testUpstreamHost = "registry.test"
@@ -531,6 +532,14 @@ func TestCheckRedirect(t *testing.T) {
 }
 
 func TestAllowlistUsesResolvedRegistry(t *testing.T) {
+	// Client-side HTTP opt-in must not change the gateway's upstream scheme.
+	old := registryopts.Insecure()
+	registryopts.SetInsecure(true)
+	t.Cleanup(func() { registryopts.SetInsecure(old) })
+	repo, err := upstreamRepository("myregistry", "app")
+	if err != nil || repo.Scheme() != "https" {
+		t.Fatalf("upstream %s: scheme %q, err %v", repo, repo.Scheme(), err)
+	}
 	// A header of "docker.io" resolves to index.docker.io; the policy must be
 	// enforced against the resolved registry.
 	allowIndex := newTestHandler(allowHostPolicy(t, "index.docker.io", "manifest:read"), &fakeUpstreamRT{})
@@ -538,10 +547,30 @@ func TestAllowlistUsesResolvedRegistry(t *testing.T) {
 		t.Fatalf("docker.io should resolve to allowed index.docker.io, got %d", resp.StatusCode)
 	}
 
-	// A bare "myregistry" (no dot) resolves to Docker Hub, NOT to a host named
-	// "myregistry"; a policy for only "myregistry" must therefore deny it.
-	allowMyReg := newTestHandler(allowHostPolicy(t, "myregistry", "manifest:read"), &fakeUpstreamRT{})
-	if resp := do(allowMyReg, http.MethodGet, "myregistry", "/v2/app/manifests/latest"); resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("bare 'myregistry' header resolves to Docker Hub and must be denied, got %d", resp.StatusCode)
+	// The explicit host header is not a Docker Hub namespace. Check both
+	// policy evaluation and the actual upstream used for the request.
+	const route = "/v2/app/manifests/latest"
+	if resp := do(allowIndex, http.MethodGet, "myregistry", route); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("a Docker Hub policy allowed myregistry: %d", resp.StatusCode)
+	}
+	upstream := &fakeUpstreamRT{}
+	policy := allowHostPolicy(t, "myregistry", "manifest:read", "blob:read")
+	allowMyReg := newTestHandler(policy, upstream)
+	if resp := do(allowMyReg, http.MethodGet, "myregistry", route); resp.StatusCode != http.StatusOK {
+		t.Fatalf("explicit registry: got %d", resp.StatusCode)
+	}
+	if len(upstream.requests) == 0 {
+		t.Fatal("no upstream request")
+	}
+	for _, req := range upstream.requests {
+		if req.URL.Host != "myregistry" || req.URL.Scheme != "https" {
+			t.Errorf("expected https://myregistry, got %s", req.URL)
+		}
+	}
+	if got := upstream.requests[len(upstream.requests)-1].URL.Path; got != route {
+		t.Errorf("upstream path = %q", got)
+	}
+	if !allowMyReg.mountSourceReadable(policy, "myregistry", "team/base") || allowMyReg.mountSourceReadable(policy, "index.docker.io", "team/base") {
+		t.Error("mount source did not use the explicit registry")
 	}
 }

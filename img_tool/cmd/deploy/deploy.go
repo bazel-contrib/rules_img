@@ -13,6 +13,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -329,6 +330,85 @@ func (f dedupFlags) or(fallback dedupFlags) dedupFlags {
 	return f
 }
 
+type deployOperations struct {
+	pushes []api.IndexedPushDeployOperation
+	loads  []api.IndexedLoadDeployOperation
+	tags   []api.IndexedRegistryTagDeployOperation
+}
+
+// Check the entire request before routing any operation. A later bad destination
+// must not leave an earlier push, referrer deletion, or sink write behind.
+func parseDeployOperations(dm api.DeployManifest, overrideRegistry, overrideRepository string, extraTags []string, sink bool) (deployOperations, error) {
+	pushes, err := dm.PushOperations()
+	if err != nil {
+		return deployOperations{}, err
+	}
+	loads, err := dm.LoadOperations()
+	if err != nil {
+		return deployOperations{}, err
+	}
+	tags, err := dm.RegistryTagOperations()
+	if err != nil {
+		return deployOperations{}, err
+	}
+	// Only serialized destinations have to round-trip through Docker's name
+	// parser. Registry operations keep their explicit host all the way to I/O.
+	check := func(target api.PushTarget, digest string, extra []string, serialize bool) error {
+		host := overrideOr(target.Registry, overrideRegistry)
+		path := overrideOr(target.Repository, overrideRepository)
+		ref, err := registryopts.NewDigest(host, path, digest)
+		if err != nil {
+			return err
+		}
+		for _, tags := range [][]string{target.Tags, extra} {
+			for _, tag := range tags {
+				if _, err := registryopts.NewTag(host, path, tag); err != nil {
+					return err
+				}
+			}
+		}
+		if serialize {
+			return registryopts.CheckRoundTrip(ref.Context(), host+"/"+path)
+		}
+		return nil
+	}
+	for _, op := range pushes {
+		extra := extraTags
+		if op.Referrer && !sink {
+			extra = nil
+		}
+		if err := check(op.PushTarget, op.Root.Digest, extra, sink); err != nil {
+			return deployOperations{}, fmt.Errorf("push operation %d: invalid registry destination: %w", op.I, err)
+		}
+	}
+	for _, op := range tags {
+		if err := check(op.PushTarget, op.Root.Digest, nil, sink); err != nil {
+			return deployOperations{}, fmt.Errorf("registry_tag operation %d: invalid registry destination: %w", op.I, err)
+		}
+	}
+	for _, op := range loads {
+		if err := api.ValidateLoadDestination(op.Registry, op.Repository); err != nil {
+			return deployOperations{}, fmt.Errorf("load operation %d: %w", op.I, err)
+		}
+		if op.Registry != "" {
+			target := api.PushTarget{Registry: op.Registry, Repository: op.Repository, Tags: op.Tags}
+			if err := check(target, op.Root.Digest, nil, true); err != nil {
+				return deployOperations{}, fmt.Errorf("load operation %d: invalid registry destination: %w", op.I, err)
+			}
+		}
+		// Extra load tags and verbatim names are complete references, not
+		// bare tags. They are unaffected by registry/repository overrides.
+		names := extraTags
+		if op.Registry == "" {
+			names = slices.Concat(op.Tags, extraTags)
+		}
+		if _, err := api.NormalizeLoadReferences(names); err != nil {
+			return deployOperations{}, fmt.Errorf("load operation %d: %w", op.I, err)
+		}
+	}
+	return deployOperations{pushes: pushes, loads: loads, tags: tags}, nil
+}
+
 func DeployWithExtras(ctx context.Context, rawRequest []byte, opts DeployOptions) error {
 	// --jobs is the ceiling on requests in flight to the destination registry.
 	registryopts.LimitConcurrencyToJobs(opts.Jobs)
@@ -339,6 +419,11 @@ func DeployWithExtras(ctx context.Context, rawRequest []byte, opts DeployOptions
 	if err := decoder.Decode(&req); err != nil {
 		return fmt.Errorf("unmarshalling deploy manifest file: %w", err)
 	}
+	ops, err := parseDeployOperations(req, opts.OverrideRegistry, opts.OverrideRepository, opts.AdditionalTags, opts.Sink != "")
+	if err != nil {
+		return err
+	}
+	pushOperations, loadOperations, registryTagOperations := ops.pushes, ops.loads, ops.tags
 	applyToolSettings(req.Settings.Tool, os.Stderr)
 
 	// Resolve the push strategy before the VFS is built: the deduplicated strategy
@@ -349,6 +434,18 @@ func DeployWithExtras(ctx context.Context, rawRequest []byte, opts DeployOptions
 	dedupSelect, err := newDedupSelector(opts.DeduplicatedPush.mode, opts.DeduplicatedPush.blobRepository, opts.DeduplicatedPush.content, opts.Sink != "")
 	if err != nil {
 		return err
+	}
+	if err := validateDeduplicatedPushOperations(ops, dedupSelect, req.Settings, opts.OverrideRegistry); err != nil {
+		return err
+	}
+	var staging stagingPlan
+	// ForbidLayerPush skips pre-uploads, not mounts from an already-staged
+	// repository. With BES and uploads forbidden neither step runs here.
+	if req.Settings.BlobRepository != "" && opts.Sink == "" && !(req.Settings.PushStrategy == "bes" && req.Settings.ForbidLayerPush) {
+		staging, err = planStagingBlobs(stagingPushOperations(pushOperations, dedupSelect), req.Settings.BlobRepository, opts.OverrideRegistry)
+		if err != nil {
+			return err
+		}
 	}
 
 	// Configure optional registry gateways. When IMG_REGISTRY_*_GATEWAY is set,
@@ -398,44 +495,10 @@ func DeployWithExtras(ctx context.Context, rawRequest []byte, opts DeployOptions
 	for _, spec := range opts.Layers {
 		vfsBuilder = vfsBuilder.WithLayer(spec)
 	}
-	pushOperations, err := req.PushOperations()
-	if err != nil {
-		return err
-	}
-	loadOperations, err := req.LoadOperations()
-	if err != nil {
-		return err
-	}
-	registryTagOperations, err := req.RegistryTagOperations()
-	if err != nil {
-		return err
-	}
-
-	// Blob-staging repository: layer blobs are pushed to req.Settings.BlobRepository
-	// and cross-mounted from there when the manifests are pushed to their real
-	// repositories. Register the cross-mount sources before building the VFS so
-	// VFS.Layer wraps those blobs as remote.MountableLayer. The deduplicated strategy
-	// computes its own sources per manifest, once it knows which manifests the
-	// registry is missing, and those win over these hints -- but an operation that did
-	// not opt into it still needs its staging hint, so the two are separated per
-	// operation rather than per deploy.
-	//
-	// These hints name no registry, because they are keyed by digest alone and shared
-	// by every operation: naming one operation's registry would turn the mount into a
-	// cross-registry one for the rest. The cost is the one resolveBlobMount avoids by
-	// planning per registry -- go-containerregistry only requests read access to a
-	// mount source in the destination's own registry, so a registry that scopes
-	// credentials per repository cannot authorize these mounts. Fixing that here needs
-	// the same per-registry views the deduplicated push builds.
-	if req.Settings.BlobRepository != "" {
-		src := api.CrossMountSource{Repository: req.Settings.BlobRepository}
-		for _, op := range stagingPushOperations(pushOperations, dedupSelect) {
-			for _, manifest := range op.Manifests {
-				for _, layer := range manifest.LayerBlobs {
-					vfsBuilder = vfsBuilder.WithCrossMountSource(layer.Digest, src)
-				}
-			}
-		}
+	// Already staged layers need no local bytes. Bind the mount source only
+	// on the destination's view, not on this shared VFS.
+	for _, item := range staging.blobs {
+		vfsBuilder.WithStagedLayer(item.digest.String())
 	}
 	vfs, err := vfsBuilder.Build()
 	if err != nil {
@@ -550,9 +613,6 @@ func DeployWithExtras(ctx context.Context, rawRequest []byte, opts DeployOptions
 	// out must be pushed exactly as they would be without the strategy.
 	var dedupVFS *dedupViews
 	if dedupSelect.any(pushOperations, registryTagOperations) {
-		if err := validateDeduplicatedPush(req.Settings); err != nil {
-			return err
-		}
 		dedupVFS, err = prepareDedupPush(ctx, vfs, pushOperations, registryTagOperations, dedupOptions{
 			selector:           dedupSelect,
 			blobRepository:     req.Settings.BlobRepository,
@@ -573,16 +633,23 @@ func DeployWithExtras(ctx context.Context, rawRequest []byte, opts DeployOptions
 	}
 	// Skipped when layer pushes are forbidden: the blobs are then expected to
 	// already be in the registry (e.g. pushed at build time).
-	if stagingOps := stagingPushOperations(pushOperations, dedupSelect); req.Settings.BlobRepository != "" && !req.Settings.ForbidLayerPush && len(stagingOps) > 0 {
-		if err := preUploadStagingBlobs(ctx, vfs, stagingOps, req.Settings.BlobRepository, opts.OverrideRegistry, opts.Jobs, pushTransport); err != nil {
+	if !req.Settings.ForbidLayerPush && len(staging.blobs) > 0 {
+		if err := preUploadStagingBlobs(ctx, vfs, staging.blobs, opts.Jobs, pushTransport); err != nil {
 			return fmt.Errorf("pre-uploading blobs to staging repository %q: %w", req.Settings.BlobRepository, err)
 		}
+	}
+	staged := make(map[string]*deployvfs.VFS, len(staging.mounts))
+	for registry, plan := range staging.mounts {
+		staged[registry] = vfs.WithCrossMountPlan(plan)
 	}
 	// Apply the registry override to same-registry mount hints as well as the push
 	// destination, so authentication requests pull access to the source repository.
 	// Each operation gets its own view; fallback reads keep their original sources.
 	vfsForOperation := func(registry string, base api.BaseCommandOperation) *deployvfs.VFS {
 		view := dedupVFS.For(registry, base)
+		if !dedupSelect.enabled(base) {
+			view = staged[overrideOr(registry, opts.OverrideRegistry)]
+		}
 		if view == nil {
 			view = vfs
 		}
@@ -704,7 +771,7 @@ func applyRegistryTagOperations(ctx context.Context, vfsForOperation func(string
 		if overrideRepository != "" {
 			opRepository = overrideRepository
 		}
-		baseRef := opRegistry + "/" + opRepository
+		baseRef := registryopts.DisplayRepository(opRegistry, opRepository)
 
 		rootHash, err := registryv1.NewHash(op.Root.Digest)
 		if err != nil {
@@ -715,12 +782,12 @@ func applyRegistryTagOperations(ctx context.Context, vfsForOperation func(string
 			return nil, fmt.Errorf("locating manifest %s for registry_tag on %s: %w", op.Root.Digest, baseRef, err)
 		}
 		for _, tag := range op.Tags {
-			ref, err := name.NewTag(baseRef+":"+tag, registryopts.NameOptions()...)
+			ref, err := registryopts.NewTag(opRegistry, opRepository, tag)
 			if err != nil {
 				return nil, fmt.Errorf("creating registry_tag ref %q: %w", tag, err)
 			}
 			items = append(items, pushItem{ref: ref, taggable: taggable})
-			tagNames = append(tagNames, ref.String())
+			tagNames = append(tagNames, baseRef+":"+tag)
 		}
 	}
 	if len(items) == 0 {
@@ -744,12 +811,51 @@ func applyRegistryTagOperations(ctx context.Context, vfsForOperation func(string
 	return tagNames, nil
 }
 
-// preUploadStagingBlobs uploads every layer blob of the given push operations to
-// the staging repository (within each operation's registry, honoring an override).
-// It is used when req.Settings.BlobRepository is set: after this returns, the
-// manifest push cross-mounts the blobs from the staging repository. pushTransport
-// routes the uploads through the configured push gateway (if any).
-func preUploadStagingBlobs(ctx context.Context, vfs *deployvfs.VFS, ops []api.IndexedPushDeployOperation, blobRepository, overrideRegistry string, jobs int, pushTransport http.RoundTripper) (retErr error) {
+type stagedBlob struct {
+	repo   name.Repository
+	digest registryv1.Hash
+}
+
+type stagingPlan struct {
+	blobs  []stagedBlob
+	mounts map[string]deployvfs.CrossMountPlan
+}
+
+// Resolve the upload and mount together, before any referrers are removed.
+// Registry includes the repository prefix; two destinations can stage the
+// same digest under different paths, even on the same host.
+func planStagingBlobs(ops []api.IndexedPushDeployOperation, blobRepository, overrideRegistry string) (stagingPlan, error) {
+	plan := stagingPlan{mounts: make(map[string]deployvfs.CrossMountPlan)}
+	for _, op := range ops {
+		registry := overrideOr(op.Registry, overrideRegistry)
+		repo, err := registryopts.NewRepository(registry, blobRepository)
+		if err != nil {
+			return stagingPlan{}, fmt.Errorf("push operation %d: invalid staging repository %q: %w", op.I, blobRepository, err)
+		}
+		sources := plan.mounts[registry].Sources
+		if sources == nil {
+			sources = make(map[string]api.CrossMountSource)
+			plan.mounts[registry] = deployvfs.CrossMountPlan{Sources: sources}
+		}
+		for _, manifest := range op.Manifests {
+			for _, layer := range manifest.LayerBlobs {
+				if _, found := sources[layer.Digest]; found {
+					continue
+				}
+				h, err := registryv1.NewHash(layer.Digest)
+				if err != nil {
+					return stagingPlan{}, fmt.Errorf("parsing layer digest %s: %w", layer.Digest, err)
+				}
+				sources[layer.Digest] = api.CrossMountSource{Registry: registry, Repository: blobRepository}
+				plan.blobs = append(plan.blobs, stagedBlob{repo: repo, digest: h})
+			}
+		}
+	}
+	return plan, nil
+}
+
+// preUploadStagingBlobs uploads the planned blobs through the configured push gateway.
+func preUploadStagingBlobs(ctx context.Context, vfs *deployvfs.VFS, items []stagedBlob, jobs int, pushTransport http.RoundTripper) (retErr error) {
 	if jobs < 1 {
 		jobs = 1
 	}
@@ -758,37 +864,6 @@ func preUploadStagingBlobs(ctx context.Context, vfs *deployvfs.VFS, ops []api.In
 	pusher, err := remote.NewPusher(append(registryopts.Default().WithTransport(pushTransport).WithJobs(jobs).Remote(), remote.WithProgress(progCh))...)
 	if err != nil {
 		return fmt.Errorf("creating pusher: %w", err)
-	}
-
-	type uploadItem struct {
-		repo   name.Repository
-		digest registryv1.Hash
-	}
-	seen := make(map[string]bool)
-	var items []uploadItem
-	for _, op := range ops {
-		reg := op.Registry
-		if overrideRegistry != "" {
-			reg = overrideRegistry
-		}
-		repo, err := name.NewRepository(reg+"/"+blobRepository, registryopts.NameOptions()...)
-		if err != nil {
-			return fmt.Errorf("parsing staging repository %s/%s: %w", reg, blobRepository, err)
-		}
-		for _, manifest := range op.Manifests {
-			for _, layer := range manifest.LayerBlobs {
-				key := reg + "/" + blobRepository + "@" + layer.Digest
-				if seen[key] {
-					continue
-				}
-				seen[key] = true
-				h, err := registryv1.NewHash(layer.Digest)
-				if err != nil {
-					return fmt.Errorf("parsing layer digest %s: %w", layer.Digest, err)
-				}
-				items = append(items, uploadItem{repo: repo, digest: h})
-			}
-		}
 	}
 
 	// Each upload's row gets a byte bar: its reads are counted, and the registry

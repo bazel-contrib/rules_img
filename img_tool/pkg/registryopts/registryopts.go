@@ -138,10 +138,8 @@ func insecureFromEnv() (value bool, explicit bool) {
 // registry (unless the host happens to look local to go-cr, e.g. "localhost:5000"),
 // which fails with "server gave HTTP response to HTTPS client".
 //
-// Pass it at every site that turns a registry/repository string into a
-// name.Reference:
-//
-//	ref, err := name.NewTag(reg+"/"+repo+":"+tag, registryopts.NameOptions()...)
+// Use NewRepository, NewTag or NewDigest instead when the registry and
+// repository are provided separately. They already apply these options.
 func NameOptions(opts ...name.Option) []name.Option {
 	if !Insecure() {
 		return opts

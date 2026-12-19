@@ -136,7 +136,7 @@ type Source struct {
 }
 
 func downloadManifestByDigest(registry, repository, digest, outputPath string, printDigest bool, resolvedDigest *string) error {
-	ref, err := name.NewDigest(fmt.Sprintf("%s/%s@%s", registry, repository, digest), registryopts.NameOptions()...)
+	ref, err := registryopts.NewDigest(registry, repository, digest)
 	if err != nil {
 		return fmt.Errorf("creating manifest reference: %w", err)
 	}
@@ -145,7 +145,7 @@ func downloadManifestByDigest(registry, repository, digest, outputPath string, p
 }
 
 func downloadManifestByTag(registry, repository, tag, outputPath string, printDigest bool, resolvedDigest *string) error {
-	ref, err := name.NewTag(fmt.Sprintf("%s/%s:%s", registry, repository, tag), registryopts.NameOptions()...)
+	ref, err := registryopts.NewTag(registry, repository, tag)
 	if err != nil {
 		return fmt.Errorf("creating tag reference: %w", err)
 	}

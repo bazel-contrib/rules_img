@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 
 	"github.com/bazel-contrib/rules_img/img_tool/cmd/pull"
@@ -929,7 +928,7 @@ func downloadManifestFromSources(digest string, sources map[string][]string) ([]
 
 // downloadManifest downloads a manifest from a specific registry/repository
 func downloadManifest(registry, repository, digest string) ([]byte, error) {
-	ref, err := name.NewDigest(fmt.Sprintf("%s/%s@%s", registry, repository, digest), registryopts.NameOptions()...)
+	ref, err := registryopts.NewDigest(registry, repository, digest)
 	if err != nil {
 		return nil, fmt.Errorf("creating manifest reference: %w", err)
 	}

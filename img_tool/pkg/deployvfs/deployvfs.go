@@ -271,21 +271,17 @@ func (vfs *VFS) Layer(digest registryv1.Hash) (registryv1.Layer, error) {
 
 // crossMountRepository names the repository a cross-mount hint points at.
 //
-// A hint's registry is the registry of a push destination, spelled the way the
-// user wrote it, and that may be a host followed by a path ("host/prefix"). Every
-// push joins registry and repository before parsing them, so such a destination
-// is valid, but a registry on its own has to be a bare host. The path is the
-// leading part of the repository name, so it is moved there.
+// Hints with a registry follow the same host/prefix convention as pushes.
+// A hint with no registry must not default to Docker Hub.
 func crossMountRepository(hint api.CrossMountSource) (registryname.Repository, error) {
-	host, prefix, _ := strings.Cut(hint.Registry, "/")
-	reg, err := registryname.NewRegistry(host, registryopts.NameOptions(registryname.WithDefaultRegistry(""))...)
+	if hint.Registry != "" {
+		return registryopts.NewRepository(hint.Registry, hint.Repository)
+	}
+	reg, err := registryname.NewRegistry("", registryopts.NameOptions(registryname.WithDefaultRegistry(""))...)
 	if err != nil {
-		return registryname.Repository{}, fmt.Errorf("parsing cross-mount registry %q: %w", hint.Registry, err)
+		return registryname.Repository{}, err
 	}
-	if prefix = strings.Trim(prefix, "/"); prefix != "" {
-		return reg.Repo(prefix, hint.Repository), nil
-	}
-	return reg.Repo(hint.Repository), nil
+	return registryopts.RepositoryOn(reg, hint.Repository)
 }
 
 // RawLayer returns the blob for digest without any cross-mount wrapping, so
@@ -513,9 +509,11 @@ type Builder struct {
 	// beyond those recorded in the deploy manifest's per-operation CrossMountHint.
 	// They are merged into the resulting VFS's cross-mount hints (taking
 	// precedence), so VFS.Layer wraps those blobs as remote.MountableLayer and the
-	// manifest push mounts them from the given repository. Used for the blob-staging
-	// repository feature (blobs pushed to a staging repo, mounted into the real one).
+	// manifest push mounts them from the given repository.
 	extraCrossMountHints map[string]api.CrossMountSource
+	// Staged layers can be absent locally. Their mount sources depend on the
+	// destination registry, so they belong to the push views, not the shared VFS.
+	stagedLayers map[string]bool
 	// casPresence records, per digest, whether the remote CAS holds the blob. It
 	// is filled by one batched FindMissingBlobs lookup per ingest, so resolving
 	// thousands of blobs does not cost one round trip each.
@@ -543,6 +541,7 @@ func NewBuilder(dm api.DeployManifest) *Builder {
 
 func (b *Builder) Clone() *Builder {
 	clone := *b
+	clone.stagedLayers = maps.Clone(b.stagedLayers)
 	clone.ociLayouts = slices.Clone(b.ociLayouts)
 	clone.containerRegistryOptions = slices.Clone(b.containerRegistryOptions)
 	if b.explicitLayers != nil {
@@ -630,10 +629,20 @@ func (b *Builder) WithExplicitLayer(digest string, filePath string) *Builder {
 	return b
 }
 
+// WithStagedLayer allows a missing layer to be mounted from a source supplied
+// later by WithCrossMountPlan, without assigning a global hint for its digest.
+func (b *Builder) WithStagedLayer(digest string) *Builder {
+	if b.stagedLayers == nil {
+		b.stagedLayers = make(map[string]bool)
+	}
+	b.stagedLayers[digest] = true
+	return b
+}
+
 // WithCrossMountSource registers a cross-mount source for a blob digest. The
 // resulting VFS wraps that blob as a remote.MountableLayer referencing
 // src.Registry/src.Repository, so a manifest push mounts it from there instead of
-// re-uploading. Used for the blob-staging repository feature.
+// re-uploading.
 func (b *Builder) WithCrossMountSource(digest string, src api.CrossMountSource) *Builder {
 	if b.extraCrossMountHints == nil {
 		b.extraCrossMountHints = make(map[string]api.CrossMountSource)
@@ -822,8 +831,7 @@ func (b *Builder) ingest() (map[string]blobEntry, map[string]blobEntry, map[stri
 		}
 	}
 
-	// Merge explicitly-registered cross-mount sources (e.g. blob-staging
-	// repository). These take precedence over per-operation hints.
+	// Explicitly registered cross-mount sources take precedence over per-operation hints.
 	for digest, src := range b.extraCrossMountHints {
 		crossMountHints[digest] = src
 	}
@@ -906,7 +914,7 @@ func (b *Builder) layerBlob(slot string, manifestIndex int, layerIndex int, stra
 	// (or finds it already present). Return a stub, which only fails if a mount is
 	// actually attempted and fails. This lets an eager-strategy manifest push
 	// proceed without shipping the layer blobs as inputs.
-	if _, ok := b.extraCrossMountHints[desc.Digest]; ok {
+	if _, ok := b.extraCrossMountHints[desc.Digest]; ok || b.stagedLayers[desc.Digest] {
 		return stubBlob(desc), nil
 	}
 
@@ -1012,7 +1020,7 @@ func (b *Builder) layerFromRegistry(sources []api.LayerSource, desc api.Descript
 		Opener: func() (io.ReadCloser, error) {
 			var attempts []string
 			for _, source := range sources {
-				ref, err := registryname.NewDigest(fmt.Sprintf("%s/%s@%s", source.Registry, source.Repository, desc.Digest), registryopts.NameOptions()...)
+				ref, err := registryopts.NewDigest(source.Registry, source.Repository, desc.Digest)
 				if err != nil {
 					attempts = append(attempts, fmt.Sprintf("%s/%s: %v", source.Registry, source.Repository, err))
 					continue
