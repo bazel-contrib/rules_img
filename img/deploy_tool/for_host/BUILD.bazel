@@ -5,6 +5,9 @@ load("//img:deploy_tool.bzl", "img_deploy_tool")
 img_deploy_tool(
     name = "for_host",
     img_deploy_exe = "@img_toolchain//host",
+    # A source-built launcher targets the rule's target platform, but this tool
+    # runs on the host, so always patch the host template.
+    launcher_build_mode = "prebuilt",
     launcher_template = "@hermetic_launcher//launcher/template:prebuilt_for_host",
     visibility = ["//visibility:public"],
 )

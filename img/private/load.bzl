@@ -16,6 +16,10 @@ load("//img/private/providers:load_settings_info.bzl", "LoadSettingsInfo")
 load("//img/private/providers:oci_layout_settings_info.bzl", "OCILayoutSettingsInfo")
 load("//img/private/providers:pull_info.bzl", "PullInfo")
 
+# Opts the rule into optionally compiling its launcher from source (needs a
+# C++ toolchain); without one the bundled prebuilt template is used.
+_LAUNCHER = launcher.rule_requirements()
+
 def _compute_load_metadata(*, ctx, configuration_json):
     manifest_info, index_info = get_image_providers(ctx)
     pull_info = ctx.attr.image[PullInfo] if PullInfo in ctx.attr.image else None
@@ -178,6 +182,7 @@ def _image_load_impl(ctx):
         transformed_args = transformed_args,
         output_file = loader,
         template_file = deploy_tool_info.launcher_template,
+        build_mode = deploy_tool_info.launcher_build_mode,
     )
 
     # Build environment for RunEnvironmentInfo
@@ -388,7 +393,7 @@ Performance notes:
   falling back to `container image load` when the daemon cannot be reached directly
 """,
     attrs = dict(
-        COMMON_LOAD_ATTRS,
+        _LAUNCHER.attrs | COMMON_LOAD_ATTRS,
         image = attr.label(
             doc = "Image to load. Should provide ImageManifestInfo or ImageIndexInfo.",
             mandatory = True,
@@ -428,7 +433,6 @@ Available options:
         ),
     ),
     executable = True,
-    toolchains = [
-        launcher.finalizer_toolchain_type,
-    ] + TOOLCHAINS,
+    fragments = _LAUNCHER.fragments,
+    toolchains = _LAUNCHER.toolchains + TOOLCHAINS,
 )

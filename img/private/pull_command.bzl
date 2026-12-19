@@ -3,6 +3,10 @@
 load("@hermetic_launcher//launcher:lib.bzl", "launcher")
 load("//img/private/providers:deploy_tool_info.bzl", "DeployToolInfo")
 
+# Opts the rule into optionally compiling its launcher from source (needs a
+# C++ toolchain); without one the bundled prebuilt template is used.
+_LAUNCHER = launcher.rule_requirements()
+
 def _pull_command_impl(ctx):
     deploy_tool_info = ctx.attr._deploy_tool[DeployToolInfo]
     stub = ctx.actions.declare_file(ctx.label.name + ".exe")
@@ -30,6 +34,7 @@ def _pull_command_impl(ctx):
         transformed_args = transformed_args,
         output_file = stub,
         template_file = deploy_tool_info.launcher_template,
+        build_mode = deploy_tool_info.launcher_build_mode,
     )
     return [DefaultInfo(executable = stub, runfiles = ctx.runfiles(files = files))]
 
@@ -39,7 +44,7 @@ pull_command = rule(
 
 Run it with `bazel run`: it reads (and can edit) the files of the workspace it
 is run in. See [docs/maintaining-pulled-images.md](/docs/maintaining-pulled-images.md).""",
-    attrs = {
+    attrs = _LAUNCHER.attrs | {
         "command": attr.string(
             mandatory = True,
             values = ["list", "pin", "referrers", "update"],
@@ -55,5 +60,6 @@ is run in. See [docs/maintaining-pulled-images.md](/docs/maintaining-pulled-imag
         ),
     },
     executable = True,
-    toolchains = [launcher.finalizer_toolchain_type],
+    fragments = _LAUNCHER.fragments,
+    toolchains = _LAUNCHER.toolchains,
 )

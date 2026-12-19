@@ -18,6 +18,10 @@ load("//img/private/providers:deploy_tool_info.bzl", "DeployToolInfo")
 load("//img/private/providers:pull_info.bzl", "PullInfo")
 load("//img/private/providers:push_settings_info.bzl", "PushSettingsInfo")
 
+# Opts the rule into optionally compiling its launcher from source (needs a
+# C++ toolchain); without one the bundled prebuilt template is used.
+_LAUNCHER = launcher.rule_requirements()
+
 def _push_referrers(ctx, *, configuration_json):
     """The referrers pushed with the image: `referrers`, then its automatic ones.
 
@@ -170,7 +174,7 @@ def _image_push_impl(ctx):
     sign_settings = [signing.config_info] if signing != None else []
     plugin_runfiles = add_sign_setting_symlinks(ctx, root_symlinks, sign_settings)
 
-    # Keep the embedded request path below the launcher's 256-byte argument limit.
+    # The request travels in a runfile, so the embedded arguments stay short and fixed.
     request_runfile = "{}request.json".format(root_symlinks_prefix)
     root_symlinks[request_runfile] = deploy_metadata
 
@@ -189,6 +193,7 @@ def _image_push_impl(ctx):
         transformed_args = transformed_args,
         output_file = pusher,
         template_file = deploy_tool_info.launcher_template,
+        build_mode = deploy_tool_info.launcher_build_mode,
     )
 
     # Build environment for RunEnvironmentInfo
@@ -422,7 +427,7 @@ bazel run //path/to:push_app
 ```
 """,
     attrs = dict(
-        COMMON_PUSH_ATTRS,
+        _LAUNCHER.attrs | COMMON_PUSH_ATTRS,
         image = attr.label(
             doc = "Image to push. Should provide ImageManifestInfo or ImageIndexInfo.",
             mandatory = True,
@@ -458,7 +463,6 @@ The signer plugin of a `signing_config` is shipped for the same platform.
         _sbom_output_group = SBOM_OUTPUT_GROUP_ATTRS["_sbom_output_group"],
     ),
     executable = True,
-    toolchains = [
-        launcher.finalizer_toolchain_type,
-    ] + TOOLCHAINS,
+    fragments = _LAUNCHER.fragments,
+    toolchains = _LAUNCHER.toolchains + TOOLCHAINS,
 )

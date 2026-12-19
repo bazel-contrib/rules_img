@@ -13,6 +13,7 @@ def _img_deploy_tool_impl(ctx):
         DeployToolInfo(
             img_deploy_exe = ctx.file.img_deploy_exe,
             launcher_template = ctx.file.launcher_template,
+            launcher_build_mode = ctx.attr.launcher_build_mode,
         ),
         OutputGroupInfo(
             img_deploy_exe = depset([ctx.file.img_deploy_exe]),
@@ -30,6 +31,14 @@ img_deploy_tool = rule(
         "launcher_template": attr.label(
             mandatory = True,
             allow_single_file = True,
+            doc = "Prebuilt hermetic-launcher template used when the launcher is not compiled from source.",
+        ),
+        "launcher_build_mode": attr.string(
+            default = "auto",
+            values = ["auto", "source", "prebuilt"],
+            doc = """How launchers for this tool are built.
+
+`auto` compiles from source when a C++ toolchain is available for the target platform and uses `launcher_template` otherwise. `prebuilt` always uses `launcher_template`. `source` requires a C++ toolchain.""",
         ),
     },
     doc = "Defines a set of tools used to deploy images.",

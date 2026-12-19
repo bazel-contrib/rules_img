@@ -21,6 +21,10 @@ load("@rules_img//img:providers.bzl", "LayersInfo")
 load("@rules_runfiles_group//runfiles_group:lib.bzl", "runfiles_groups")
 load("@rules_runfiles_group//runfiles_group:providers.bzl", "RunfilesGroupInfo")
 
+# Opts the rule into optionally compiling its launcher from source (needs a
+# C++ toolchain); without one the bundled prebuilt template is used.
+_LAUNCHER = launcher.rule_requirements()
+
 _COMPACT_LAYERS_SETTING = "@rules_img//img/settings:experimental_compact_layers"
 
 # Group names of the binary_with_runfiles_groups fixture. Named groups (as opposed
@@ -110,8 +114,7 @@ def _layer_contents_test_impl(ctx):
     # is not executable on Windows; the native stub works everywhere.
     #
     # Everything else the verifier needs is exposed as runfiles symlinks keyed by
-    # layer index rather than as arguments (the launcher stub has a small fixed
-    # argument budget): each layer's metadata file, whose recorded digest, size
+    # layer index rather than as arguments (keeping the embedded arguments short): each layer's metadata file, whose recorded digest, size
     # and diff_id are checked against the blob, and, when test_compact_stream is
     # set, each layer's compact stream (.cstream) and its content-addressed input
     # directory (.inputfilecas). At test time the verifier invokes
@@ -191,7 +194,7 @@ each layer from its compact stream (resolving content against the layer's
 content-addressed input directory) via `img compact-stream reconstruct` and asserts the
 result is byte-for-byte identical to the layer blob built with the compact stream
 disabled. Set `test_compact_stream = False` for layer rules that never emit a compact stream.""",
-    attrs = {
+    attrs = _LAUNCHER.attrs | {
         "layer": attr.label(
             mandatory = True,
             providers = [LayersInfo],
@@ -220,10 +223,8 @@ that never emit a compact stream (e.g. layer_from_tar).""",
         "_windows_constraint": attr.label(default = "@platforms//os:windows"),
     },
     test = True,
-    toolchains = [
-        launcher.template_toolchain_type,
-        launcher.finalizer_toolchain_type,
-    ],
+    fragments = _LAUNCHER.fragments,
+    toolchains = _LAUNCHER.toolchains,
 )
 
 def _combine_layers_impl(ctx):

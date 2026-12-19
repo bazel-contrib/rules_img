@@ -17,6 +17,10 @@ load("//img/private/providers:multiple_deploy_info.bzl", "MultipleDeployInfo")
 load("//img/private/providers:push_settings_info.bzl", "PushSettingsInfo")
 load("//img/private/providers:stamp_setting_info.bzl", "StampSettingInfo")
 
+# Opts the rule into optionally compiling its launcher from source (needs a
+# C++ toolchain); without one the bundled prebuilt template is used.
+_LAUNCHER = launcher.rule_requirements()
+
 def _multi_deploy_strategy(ctx, operation_type):
     """Determine the strategy to use based on the settings and operation type."""
     if operation_type == "push":
@@ -222,6 +226,7 @@ def _multi_deploy_impl(ctx):
         transformed_args = transformed_args,
         output_file = deployer,
         template_file = deploy_tool_info.launcher_template,
+        build_mode = deploy_tool_info.launcher_build_mode,
     )
 
     # Collect all image providers for root symlinks
@@ -371,7 +376,7 @@ Runtime usage:
 bazel run //path/to:deploy_all
 ```
 """,
-    attrs = {
+    attrs = _LAUNCHER.attrs | {
         "operations": attr.label_list(
             doc = """List of operations to deploy together.
 
@@ -460,7 +465,6 @@ The signer plugin of a `signing_config` is shipped for the same platform.
         ),
     },
     executable = True,
-    toolchains = [
-        launcher.finalizer_toolchain_type,
-    ] + TOOLCHAINS,
+    fragments = _LAUNCHER.fragments,
+    toolchains = _LAUNCHER.toolchains + TOOLCHAINS,
 )

@@ -9,6 +9,10 @@ load("//img/private/providers:disk_image_info.bzl", "DiskImageInfo")
 load("//img/private/providers:layers_info.bzl", "LayersInfo")
 load("//img/private/providers:load_settings_info.bzl", "LoadSettingsInfo")
 
+# Opts the rule into optionally compiling its launcher from source (needs a
+# C++ toolchain); without one the bundled prebuilt template is used.
+_LAUNCHER = launcher.rule_requirements()
+
 def _blob_descriptor(ctx, blob):
     """Describes a file by its digest and size, so that it can be fetched by digest.
 
@@ -119,8 +123,8 @@ def _image_dd_impl(ctx):
     runfiles_files = [deploy_tool_info.img_deploy_exe, source] + cas_dirs
 
     # The content-addressed directories are passed in a file, not as a --cas-dir
-    # flag each: a launcher embeds only a handful of arguments, and a disk image
-    # has a directory per partition. The tool resolves the runfiles paths in it.
+    # flag each: a disk image has a directory per partition, and this keeps the
+    # embedded arguments fixed. The tool resolves the runfiles paths in it.
     if len(cas_dirs) > 0:
         cas_dir_manifest = ctx.actions.declare_file(ctx.label.name + ".cas_dirs.txt")
         ctx.actions.write(
@@ -146,6 +150,7 @@ def _image_dd_impl(ctx):
         transformed_args = transformed_args,
         output_file = writer,
         template_file = deploy_tool_info.launcher_template,
+        build_mode = deploy_tool_info.launcher_build_mode,
     )
 
     environment = {
@@ -230,7 +235,7 @@ Operands that should always be passed can be set with the `args` attribute
 
 The image is written by the `img dd` command.
 """,
-    attrs = {
+    attrs = _LAUNCHER.attrs | {
         "image": attr.label(
             doc = "The `disk_image` or the layer (a target of `image_layer` or `layer_from_tar` that produces one layer) to write.",
             mandatory = True,
@@ -278,5 +283,6 @@ This changes the configuration of `image` and everything it depends on, so it is
         ),
     },
     executable = True,
-    toolchains = [launcher.finalizer_toolchain_type] + TOOLCHAINS,
+    fragments = _LAUNCHER.fragments,
+    toolchains = _LAUNCHER.toolchains + TOOLCHAINS,
 )

@@ -18,6 +18,10 @@ load("//img/private/providers:image_structure_test_info.bzl", "ImageStructureTes
 load("//img/private/providers:index_info.bzl", "ImageIndexInfo")
 load("//img/private/providers:manifest_info.bzl", "ImageManifestInfo")
 
+# Opts the rule into optionally compiling its launcher from source (needs a
+# C++ toolchain); without one the bundled prebuilt template is used.
+_LAUNCHER = launcher.rule_requirements()
+
 # mtree rendering settings, needed only for the OCI-image-layout source (where the
 # aspect runs `img oci-layout-metadata` to extract an mtree). The rules_img
 # provider and the output-group sources supply a prebuilt mtree, so they need none
@@ -210,6 +214,7 @@ def _image_structure_test_impl(ctx):
         transformed_args = transformed_args,
         output_file = stub,
         template_file = deploy_tool_info.launcher_template,
+        build_mode = deploy_tool_info.launcher_build_mode,
     )
 
     runfiles = ctx.runfiles(
@@ -260,7 +265,7 @@ image_structure_test(
 )
 ```
 """,
-    attrs = {
+    attrs = _LAUNCHER.attrs | {
         "image": attr.label(
             doc = "Image to validate: a rules_img image_manifest/image_index, a target exposing `mtree` + `oci_image_config` output groups, or an OCI image layout directory (rules_oci).",
             mandatory = True,
@@ -307,5 +312,6 @@ Available options:
         ),
     },
     test = True,
-    toolchains = [launcher.finalizer_toolchain_type] + TOOLCHAINS,
+    fragments = _LAUNCHER.fragments,
+    toolchains = _LAUNCHER.toolchains + TOOLCHAINS,
 )

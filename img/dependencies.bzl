@@ -70,8 +70,8 @@ def rules_img_dependencies():
 
     http_archive(
         name = "hermetic_launcher",
-        sha256 = "eeb520ca97697368a4d459e06f37600550971291171a1257f02a33e17fdd2df9",
-        url = "https://github.com/hermeticbuild/hermetic-launcher/releases/download/v0.0.10/hermetic_launcher-v0.0.10.tar.gz",
+        sha256 = "089a451d5a7dcd003521e58d3547bec2e248ec8cdd4ded58ba393bb682d39d4f",
+        url = "https://github.com/hermeticbuild/hermetic-launcher/releases/download/v1.0.0/hermetic_launcher-v1.0.0.tar.gz",
     )
 
     http_archive(

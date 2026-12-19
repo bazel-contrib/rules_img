@@ -27,6 +27,10 @@ load("//img/private/providers:image_size_test_info.bzl", "ImageSizeTestInfo")
 load("//img/private/providers:index_info.bzl", "ImageIndexInfo")
 load("//img/private/providers:manifest_info.bzl", "ImageManifestInfo")
 
+# Opts the rule into optionally compiling its launcher from source (needs a
+# C++ toolchain); without one the bundled prebuilt template is used.
+_LAUNCHER = launcher.rule_requirements()
+
 # mtree keywords the replay cannot work without: `type` to tell files from
 # directories, `size` to count bytes, `nlink` to recognize a hardlink group as
 # the single shipped copy it is. `sha256` is only needed for duplicated bytes,
@@ -242,6 +246,7 @@ def _image_size_test_impl(ctx):
         transformed_args = transformed_args,
         output_file = stub,
         template_file = deploy_tool_info.launcher_template,
+        build_mode = deploy_tool_info.launcher_build_mode,
     )
 
     runfiles = ctx.runfiles(
@@ -294,7 +299,7 @@ image_size_test(
 )
 ```
 """,
-    attrs = {
+    attrs = _LAUNCHER.attrs | {
         "image": attr.label(
             doc = "Image to check: a rules_img image_manifest or image_index.",
             mandatory = True,
@@ -342,5 +347,6 @@ Available options:
         ),
     },
     test = True,
-    toolchains = [launcher.finalizer_toolchain_type] + TOOLCHAINS,
+    fragments = _LAUNCHER.fragments,
+    toolchains = _LAUNCHER.toolchains + TOOLCHAINS,
 )
