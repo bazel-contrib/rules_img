@@ -99,8 +99,8 @@ func TestBuildTree(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			b := mustBuilder(t, tc.opts)
 			files := populate(t, b)
-			m, info := build(t, b)
-			c := checkImage(t, m, info.Size)
+			volume, info := buildFile(t, b)
+			c := checkImage(t, volume, info.Size)
 			if t.Failed() {
 				return
 			}
@@ -122,7 +122,15 @@ func TestBuildTree(t *testing.T) {
 				t.Errorf("got %d file layouts, want %d", len(info.Files), len(files)-1)
 			}
 			for _, f := range info.Files {
-				if got := m.b[f.Offset : f.Offset+f.Size]; !bytes.Equal(got, files[f.Path]) {
+				want, ok := files[f.Path]
+				if !ok || f.Size != int64(len(want)) {
+					t.Fatalf("unexpected file layout for %q: size %d", f.Path, f.Size)
+				}
+				got := make([]byte, len(want))
+				if _, err := volume.ReadAt(got, f.Offset); err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Equal(got, want) {
 					t.Errorf("%s: image bytes at %d differ", f.Path, f.Offset)
 				}
 				if f.Offset%int64(info.ClusterSize) != 0 {
@@ -194,19 +202,14 @@ func TestMinimalSize(t *testing.T) {
 func TestLargerImage(t *testing.T) {
 	b := mustBuilder(t, Options{Size: 1 << 30})
 	files := populate(t, b)
-	m := &memFile{}
-	cw := &countingWriter{m: m}
-	info, err := b.Build(cw)
-	if err != nil {
-		t.Fatal(err)
-	}
+	cw, info := buildFile(t, b)
 	if info.Size < 1<<30 || info.Size > 1<<30+3*4096 {
 		t.Errorf("size %d", info.Size)
 	}
 	if info.ClusterSize != 4096 {
 		t.Errorf("a 1 GiB volume has 4 KiB clusters, got %d", info.ClusterSize)
 	}
-	c := checkImage(t, m, info.Size)
+	c := checkImage(t, cw, info.Size)
 	for name, want := range files {
 		if !bytes.Equal(c.files[name].data, want) {
 			t.Errorf("%s: wrong content", name)
@@ -216,37 +219,41 @@ func TestLargerImage(t *testing.T) {
 	if cw.bytes > 12<<20 {
 		t.Errorf("wrote %d bytes for a %d byte image", cw.bytes, info.Size)
 	}
+}
 
-	// The same through a file system file, which is sparse.
-	path := filepath.Join(t.TempDir(), "image")
-	f, err := os.Create(path)
+// Keep the logical image out of the Go heap: the 32 KiB cluster case alone
+// is over 2 GiB. Count writes separately from the final file size.
+func buildFile(t *testing.T, b *Builder) (*countingWriter, *Info) {
+	t.Helper()
+	f, err := os.Create(filepath.Join(t.TempDir(), "image"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
-	b2 := mustBuilder(t, Options{Size: 1 << 30})
-	populate(t, b2)
-	info2, err := b2.Build(f)
+	t.Cleanup(func() { f.Close() })
+	cw := &countingWriter{File: f}
+	info, err := b.Build(cw)
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, _ := f.Stat()
-	if st.Size() != info2.Size {
-		t.Errorf("file is %d bytes, want %d", st.Size(), info2.Size)
+	st, err := f.Stat()
+	if err != nil {
+		t.Fatal(err)
 	}
-	checkImage(t, f, st.Size())
+	if st.Size() != info.Size {
+		t.Fatalf("file is %d bytes, want %d", st.Size(), info.Size)
+	}
+	return cw, info
 }
 
 type countingWriter struct {
-	m     *memFile
+	*os.File
 	bytes int
 }
 
 func (c *countingWriter) WriteAt(p []byte, off int64) (int, error) {
 	c.bytes += len(p)
-	return c.m.WriteAt(p, off)
+	return c.File.WriteAt(p, off)
 }
-func (c *countingWriter) Truncate(n int64) error { return c.m.Truncate(n) }
 
 func TestWriterWithoutTruncate(t *testing.T) {
 	b := mustBuilder(t, Options{Size: 40 << 20})
