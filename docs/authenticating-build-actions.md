@@ -60,8 +60,9 @@ credentials with one keychain, tried in order:
 5. The **host Docker config fallback** (off by default): when
    `IMG_USE_HOST_DOCKER_CONFIG=1` (or
    `--@rules_img//img/settings:use_host_docker_config=enabled`) is set and
-   `HOME` (`USERPROFILE` on Windows), `DOCKER_CONFIG`, and `REGISTRY_AUTH_FILE`
-   are all unset, rules_img checks the current OS user's `~/.docker/config.json`.
+   no explicit Docker config is set, rules_img can check the OS user's
+   `~/.docker/config.json` if the home directory is unset or Bazel supplies
+   a temporary test home without a Docker config.
    Credential helper failures in this fallback are treated as anonymous so
    enabling it cannot break anonymous pulls — see
    [Option 5](#5-opt-in-host-docker-config-fallback-for-local-builds).
@@ -229,7 +230,8 @@ common --@rules_img//img/settings:use_host_docker_config=enabled
 ```
 
 rules_img passes `IMG_USE_HOST_DOCKER_CONFIG=1` to registry-touching build
-actions (`DownloadBlob` and `PushImage`). To opt in for build actions alone,
+actions. These include lazy pulls (`DownloadBlob`) and build-time pushes
+(`PushImage`) from both `image_push` and `push_specs`. To opt in for build actions alone,
 use `--action_env=IMG_USE_HOST_DOCKER_CONFIG=1` directly.
 
 The build setting also records the opt-in in deploy
@@ -249,10 +251,15 @@ Behavior and caveats:
 
 - **Off by default.** Build actions do not read the host's home directory unless
   you opt in.
-- **Fallback only.** It is only consulted when `HOME` (`USERPROFILE` on
-  Windows), `DOCKER_CONFIG`, and `REGISTRY_AUTH_FILE` are all unset. Explicit
-  settings such as `docker_config_path`, `DOCKER_CONFIG`, `REGISTRY_AUTH_FILE`,
-  and `IMG_DOCKER_CONFIG_INLINE` always take precedence.
+- **Temporary test homes.** Bazel can set `HOME` to `TEST_TMPDIR`. The fallback
+  accepts this home only if it has no `.docker/config.json`. Any other
+  nonempty `HOME` (`USERPROFILE` on Windows) disables the fallback.
+- **Explicit settings.** `docker_config_path`, `DOCKER_CONFIG` and
+  `REGISTRY_AUTH_FILE` disable the host fallback. Credentials from
+  `IMG_DOCKER_CONFIG_INLINE` take precedence. The host fallback checks
+  `DOCKER_AUTH_CONFIG` for matching credentials before it runs a helper.
+- **Timeout.** Host credential helpers share a 30-second limit per lookup.
+  An earlier caller deadline takes precedence.
 - **Safe for anonymous pulls.** If the host `~/.docker/config.json` references a
   `credsStore` or `credHelpers` binary that fails or cannot be found, the
   fallback keychain returns anonymous credentials so public pulls still work.
