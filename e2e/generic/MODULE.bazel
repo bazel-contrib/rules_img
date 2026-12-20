@@ -23,7 +23,7 @@ bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "rules_distroless", version = "0.8.0")
 bazel_dep(name = "rules_pkg", version = "1.3.0")
 bazel_dep(name = "rules_python", version = "2.4.6")
-bazel_dep(name = "rules_runfiles_group", version = "1.0.0-rc.1")
+bazel_dep(name = "rules_runfiles_group", version = "1.0.0-rc.2")
 bazel_dep(name = "rules_shell", version = "0.8.0")
 bazel_dep(name = "tar.bzl", version = "0.10.9")
 bazel_dep(name = "rules_runfiles_group_example")
@@ -38,11 +38,11 @@ single_version_override(
 # Pin its dependency to the same BCR version used by rules_img.
 archive_override(
     module_name = "rules_runfiles_group_example",
-    integrity = "sha256-PP4CEIU3vE2zHrvlj28WUYl4tZ0MvwVNyT3lw6UlpZI=",
+    integrity = "sha256-d6MvZIKKNEL0VLBzv0/2UORYFMMSNZhG2ODiSKwbw7E=",
     patch_strip = 2,
     patches = ["rules_runfiles_group_example.patch"],
-    strip_prefix = "rules_runfiles_group-1.0.0-rc.1/example",
-    urls = ["https://github.com/bazel-contrib/rules_runfiles_group/releases/download/v1.0.0-rc.1/rules_runfiles_group-v1.0.0-rc.1.tar.gz"],
+    strip_prefix = "rules_runfiles_group-1.0.0-rc.2/example",
+    urls = ["https://github.com/bazel-contrib/rules_runfiles_group/releases/download/v1.0.0-rc.2/rules_runfiles_group-v1.0.0-rc.2.tar.gz"],
 )
 
 # Configure apt for Debian packages

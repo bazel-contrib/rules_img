@@ -2,10 +2,10 @@
 +++ b/example/MODULE.bazel
 @@ -1,6 +1,6 @@
 -module(name = "rules_runfiles_group_example")
-+module(name = "rules_runfiles_group_example", version = "1.0.0-rc.1")
++module(name = "rules_runfiles_group_example", version = "1.0.0-rc.2")
  
 -bazel_dep(name = "rules_runfiles_group")
-+bazel_dep(name = "rules_runfiles_group", version = "1.0.0-rc.1")
++bazel_dep(name = "rules_runfiles_group", version = "1.0.0-rc.2")
  bazel_dep(name = "rules_go", version = "0.60.0")
  bazel_dep(name = "rules_shell", version = "0.8.0")
  bazel_dep(name = "hermetic_launcher", version = "0.0.5")
