@@ -70,9 +70,9 @@ def rules_img_dependencies():
 
     http_archive(
         name = "rules_runfiles_group",
-        sha256 = "77a32f64828a3442f454b073bf4ff650e45814c312359846d8e0e248ac1bc3b1",
-        strip_prefix = "rules_runfiles_group-1.0.0-rc.2",
-        url = "https://github.com/bazel-contrib/rules_runfiles_group/releases/download/v1.0.0-rc.2/rules_runfiles_group-v1.0.0-rc.2.tar.gz",
+        sha256 = "3c0abe3b92310694511f4a89789a647504985859a23d1ab85e05565a162e6973",
+        strip_prefix = "rules_runfiles_group-1.0.0-rc.3",
+        url = "https://github.com/bazel-contrib/rules_runfiles_group/releases/download/v1.0.0-rc.3/rules_runfiles_group-v1.0.0-rc.3.tar.gz",
     )
 
     http_archive(
