@@ -129,33 +129,56 @@ def _contents(ctx):
 
     check_link = 'test "$(readlink relative)" = payload.txt' if hasattr(image.config, "is_symlink") else ""
 
+    entrypoint = ctx.attr.entrypoint
+    runfiles = ctx.attr.runfiles_path or entrypoint + ".runfiles"
+
     # Only use relative links within this temporary root, as in the image.
     ctx.actions.write(test, """#!/bin/sh
 set -eu
 root="$TEST_TMPDIR/root"
 mkdir "$root"
-grep -F '"Cmd":%s' '%s'
-for layer in %s; do
+config='{config}'
+grep -F '"Cmd":{cmd}' "$config"
+grep -F '"Entrypoint":["{entrypoint}"]' "$config"
+grep -F '"WorkingDir":"{runfiles}/_main"' "$config"
+for layer in {layers}; do
     tar -tf "$layer" >> "$TEST_TMPDIR/paths"
     tar -xf "$layer" -C "$root"
 done
 test -z "$(sort "$TEST_TMPDIR/paths" | uniq -d)"
+test -x "$root{entrypoint}"
+test -f "$root{runfiles}/_repo_mapping"
+test "$root/app.runfiles/_main" -ef "$root{runfiles}/_main"
+# Check the hard-coded loader path as well as the configured runfiles root.
 cd "$root/app.runfiles/_main"
 test "$(cat alias)" = side
 test "$(cat ../root)" = generated
-cd "%s"
+cd "{package}"
 test "$(cat payload.txt)" = generated
 test "$(cat conflicts.side)" = side
 test "$(cat code)" = code
 test "$(cat data)" = data
-%s
-""" % (json.encode(ctx.attr.expected), image.config.short_path, " ".join(["'" + f.short_path + "'" for f in inputs[1:]]), ctx.label.package, check_link), is_executable = True)
+{check_link}
+""".format(
+        config = image.config.short_path,
+        cmd = json.encode(ctx.attr.expected),
+        entrypoint = entrypoint,
+        runfiles = runfiles,
+        layers = " ".join(["'" + f.short_path + "'" for f in inputs[1:]]),
+        package = ctx.label.package,
+        check_link = check_link,
+    ), is_executable = True)
     return [DefaultInfo(executable = test, runfiles = ctx.runfiles(files = inputs))]
 
 contents_test = rule(
     implementation = _contents,
     test = True,
-    attrs = {"image": attr.label(), "expected": attr.string_list()},
+    attrs = {
+        "entrypoint": attr.string(default = "/app"),
+        "expected": attr.string_list(),
+        "image": attr.label(),
+        "runfiles_path": attr.string(),
+    },
 )
 
 def _failure(ctx):

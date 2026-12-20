@@ -106,6 +106,7 @@ bzl_library(
         "//img/private/common:transitions",
         "//img/private/providers:layer_config_info",
         "//img/private/providers:layers_info",
+        "@bazel_skylib//lib:paths",
         "@hash63.bzl//:hash63",
         "@rules_runfiles_group//runfiles_group:packager",
     ],

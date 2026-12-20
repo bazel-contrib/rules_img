@@ -324,6 +324,48 @@ Targets created:
 - `<name>.layer`: The layer_from_binary containing the executable and its runfiles
 - `<name>` (or `<name>.manifest` + `<name>` for multi-platform): The image manifest/index
 
+### Renaming a dynamically linked executable
+
+An ELF executable can have a RUNPATH such as `$ORIGIN/app.runfiles/_main/_solib_k8/...`.
+Changing its image path to `/opt/wrapped` leaves that string in the binary. A
+wrapper can also expose a different basename before packaging. The loader may
+then fail to find a library even though it is in the image. This applies to
+both grouped and single-layer images.
+
+Keep the linked basename when possible. A directory path such as `/opt/`
+preserves the input executable's basename. If the entrypoint must be named
+`wrapped` and its loader expects `app.runfiles`, set the visible tree explicitly.
+The inferred working directory follows `runfiles_path`.
+
+```python
+image_from_binary(
+    name = "wrapped_image",
+    binary = ":app",
+    path = "/opt/wrapped",
+    runfiles_path = "/opt/app.runfiles",
+)
+```
+
+If a launcher also searches for `wrapped.runfiles` beside its executable, keep
+the default tree and give the loader a second name for it. Choose an unused
+path for the link. Its relative target is resolved from the link's directory.
+
+```python
+load("@rules_img//img:layer.bzl", "image_layer")
+
+image_layer(
+    name = "loader_alias",
+    symlinks = {"/opt/app.runfiles": "wrapped.runfiles"},
+)
+
+image_from_binary(
+    name = "launcher_image",
+    binary = ":app",
+    layers = [":loader_alias"],
+    path = "/opt/wrapped",
+)
+```
+
 **ATTRIBUTES**
 
 
@@ -378,9 +420,9 @@ Targets created:
 | <a id="image_from_binary-policy"></a>policy |  Grouping policy. Defaults to the binary hint, then the workspace default_policy flag.   | <a href="https://bazel.build/concepts/labels">Label</a> | optional |  `None`  |
 | <a id="image_from_binary-push_specs"></a>push_specs |  Push configurations to produce DeployInfo for this image.<br><br>Each entry should be an `image_push_spec` target (providing `PushConfigInfo`). When set (together with or without `load_specs`), this rule additionally returns `DeployInfo`, making it directly usable as an operation in `multi_deploy`.<br><br>Example: <pre><code class="language-python">image_push_spec(&#10;    name = "push_config",&#10;    registry = "gcr.io",&#10;    repository = "my-project/my-app",&#10;    tag = "latest",&#10;)&#10;&#10;image_manifest(&#10;    name = "my_app",&#10;    base = "@distroless_cc",&#10;    layers = [":app_layer"],&#10;    push_specs = [":push_config"],&#10;)&#10;&#10;multi_deploy(&#10;    name = "deploy",&#10;    operations = [":my_app"],&#10;)</code></pre>   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `None`  |
 | <a id="image_from_binary-restricted_to"></a>restricted_to |  <a href="https://bazel.build/reference/be/common-definitions#common.restricted_to">Inherited rule attribute</a>   | <a href="https://bazel.build/concepts/labels">List of labels</a>; <a href="https://bazel.build/reference/be/common-definitions#configurable-attributes">nonconfigurable</a> | optional |  `None`  |
-| <a id="image_from_binary-runfiles_path"></a>runfiles_path |  Optional path of the runfiles directory of the binary inside the image. If unset, this defaults to the path of the binary with a .runfiles suffix (e.g., "_main/cmd/server/server_/server.runfiles"). Note: depending on the runfiles_sharing_mode, this may be a symlink to a shared runfiles directory.   | String | optional |  `""`  |
+| <a id="image_from_binary-runfiles_path"></a>runfiles_path |  Optional path of the runfiles directory of the binary inside the image. If unset, this defaults to the path of the binary with a .runfiles suffix (e.g., "_main/cmd/server/server_/server.runfiles"). Set `runfiles_path` to preserve a directory name embedded in an executable when renaming it.   | String | optional |  `""`  |
 | <a id="image_from_binary-runfiles_shared_path"></a>runfiles_shared_path |  Optional path of the shared runfiles directory inside the image. This is only used when runfiles sharing is enabled and has a global default.   | String | optional |  `""`  |
-| <a id="image_from_binary-runfiles_sharing_mode"></a>runfiles_sharing_mode |  How to process runfiles. Runfiles can either be placed next to the executable (in a directory with a .runfiles suffix, the runfiles_path attribute), or placed in a shared runfiles path. When sharing runfiles, there will be symlink added: {runfiles_path} -> {runfiles_shared_path}.<br><br>Possible settings:<br><br>* `"auto"`: Share runfiles based on the global default and based on the presence of `RunfilesGroupInfo`.     Globally, runfiles sharing can be set to `"shared"`, `"private"`, or `"auto"`, where auto shares runfiles if `RunfilesGroupInfo` is provided. * `"shared"`: Always share runfiles. * `"private"`: Never share runfiles   | String | optional |  `"auto"`  |
+| <a id="image_from_binary-runfiles_sharing_mode"></a>runfiles_sharing_mode |  How to process runfiles. Runfiles can either be placed next to the executable (in a directory with a .runfiles suffix, the runfiles_path attribute), or placed in a shared runfiles path. In shared mode, top-level entries under `runfiles_path` link into `runfiles_shared_path` unless the paths coincide.<br><br>Possible settings:<br><br>* `"auto"`: Share runfiles based on the global default and based on the presence of `RunfilesGroupInfo`.     Globally, runfiles sharing can be set to `"shared"`, `"private"`, or `"auto"`, where auto shares runfiles if `RunfilesGroupInfo` is provided. * `"shared"`: Always share runfiles. * `"private"`: Never share runfiles   | String | optional |  `"auto"`  |
 | <a id="image_from_binary-soci"></a>soci |  Whether to build a SOCI Index Manifest v2 for this image.<br><br>- **`auto`** (default): defers to the global `--@rules_img//img/settings:soci` setting. - **`enabled`**: build a SOCI index. Each gzip layer's ztoc is reused from the layer   (when the layer emitted one) or generated on the fly; the image manifest gains a   `com.amazon.soci.index-digest` annotation (which changes its digest). For lazy   pulling with soci-snapshotter to work end-to-end, wrap the image in an `image_index`   (which emits the OCI-index cross-reference entry). See [SOCI](/docs/soci.md). - **`disabled`**: never build a SOCI index.   | String | optional |  `None`  |
 | <a id="image_from_binary-soci_min_layer_size"></a>soci_min_layer_size |  Layers smaller than this many bytes are omitted from the SOCI index. -1 (default) uses the global //img/settings:soci_min_layer_size.   | Integer | optional |  `None`  |
 | <a id="image_from_binary-soci_span_size"></a>soci_span_size |  Span size (uncompressed bytes between ztoc checkpoints). -1 (default) uses the global //img/settings:soci_span_size.   | Integer | optional |  `None`  |

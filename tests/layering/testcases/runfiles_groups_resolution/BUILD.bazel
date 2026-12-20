@@ -1,5 +1,5 @@
 load("@rules_img//img:image.bzl", "image_from_binary")
-load("@rules_img//img:layer.bzl", "file_metadata", "layer_from_binary")
+load("@rules_img//img:layer.bzl", "file_metadata", "image_layer", "layer_from_binary")
 load(":cases.bzl", "ambiguity_test", "app", "app_description", "contents_test", "library", "library_description", "reuse_test")
 
 # gazelle:exclude_from_release
@@ -128,6 +128,55 @@ image_from_binary(
         ],
     ),
 ]]
+
+# The loader probes $ORIGIN/app.runfiles after the entrypoint is renamed
+# to /wrapped. A launcher can also need /wrapped.runfiles beside argv[0].
+image_layer(
+    name = "loader_alias",
+    symlinks = {"/app.runfiles": "wrapped.runfiles"},
+)
+
+RENAMES = {
+    "renamed": dict(runfiles_path = "/app.runfiles"),
+    "both_names": dict(
+        layers = [":loader_alias"],
+        runfiles_shared_path = "/opt/shared",
+        use_runfiles_groups = True,
+    ),
+    # A shared tree at its own visible path needs no forwarding symlinks.
+    "same_tree": dict(
+        runfiles_path = "/app.runfiles",
+        runfiles_shared_path = "/app.runfiles",
+        use_runfiles_groups = True,
+    ),
+    "same_tree_flat": dict(
+        runfiles_path = "/app.runfiles",
+        runfiles_shared_path = "app.runfiles/",
+        runfiles_sharing_mode = "shared",
+    ),
+}
+
+[image_from_binary(
+    name = n,
+    testonly = True,
+    binary = ":conflicts",
+    cmd = [n],
+    layers = kwargs.get("layers", []),
+    path = "/wrapped",
+    runfiles_path = kwargs.get("runfiles_path", ""),
+    runfiles_shared_path = kwargs.get("runfiles_shared_path", ""),
+    runfiles_sharing_mode = kwargs.get("runfiles_sharing_mode", "auto"),
+    use_runfiles_groups = kwargs.get("use_runfiles_groups", False),
+) for n, kwargs in RENAMES.items()]
+
+[contents_test(
+    name = n + "_test",
+    entrypoint = "/wrapped",
+    expected = [n],
+    image = ":" + n,
+    runfiles_path = kwargs.get("runfiles_path", ""),
+    target_compatible_with = ["@platforms//os:linux"],
+) for n, kwargs in RENAMES.items()]
 
 app(
     name = "ambiguous",

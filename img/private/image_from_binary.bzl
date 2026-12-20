@@ -214,6 +214,49 @@ image_from_binary(
 Targets created:
 - `<name>.layer`: The layer_from_binary containing the executable and its runfiles
 - `<name>` (or `<name>.manifest` + `<name>` for multi-platform): The image manifest/index
+
+### Renaming a dynamically linked executable
+
+An ELF executable can have a RUNPATH such as `$ORIGIN/app.runfiles/_main/_solib_k8/...`.
+Changing its image path to `/opt/wrapped` leaves that string in the binary. A
+wrapper can also expose a different basename before packaging. The loader may
+then fail to find a library even though it is in the image. This applies to
+both grouped and single-layer images.
+
+Keep the linked basename when possible. A directory path such as `/opt/`
+preserves the input executable's basename. If the entrypoint must be named
+`wrapped` and its loader expects `app.runfiles`, set the visible tree explicitly.
+The inferred working directory follows `runfiles_path`.
+
+```python
+image_from_binary(
+    name = "wrapped_image",
+    binary = ":app",
+    path = "/opt/wrapped",
+    runfiles_path = "/opt/app.runfiles",
+)
+```
+
+If a launcher also searches for `wrapped.runfiles` beside its executable, keep
+the default tree and give the loader a second name for it. Choose an unused
+path for the link. Its relative target is resolved from the link's directory.
+
+```python
+load("@rules_img//img:layer.bzl", "image_layer")
+
+image_layer(
+    name = "loader_alias",
+    symlinks = {"/opt/app.runfiles": "wrapped.runfiles"},
+)
+
+image_from_binary(
+    name = "launcher_image",
+    binary = ":app",
+    layers = [":loader_alias"],
+    path = "/opt/wrapped",
+)
+```
+
 """,
     implementation = _image_from_binary_impl,
     inherit_attrs = image_manifest,

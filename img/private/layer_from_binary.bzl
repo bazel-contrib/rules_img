@@ -1,5 +1,6 @@
 """Binary layer rule for packaging a *_binary target into a container image layer."""
 
+load("@bazel_skylib//lib:paths.bzl", "paths")
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
 load("@hash63.bzl", "hash63")
 load("@rules_runfiles_group//runfiles_group:packager.bzl", "packager")
@@ -222,6 +223,11 @@ def _append_shared_runfiles_symlink_args(ctx, runfiles_config, content_prefix, r
         extra_args: List of args objects to append to.
     """
     symlink_prefix = _normalize_path(runfiles_config.runfiles_symlink_path)
+
+    # Forwarding links here would replace the content with links to themselves.
+    if paths.normalize(symlink_prefix) == paths.normalize(content_prefix):
+        return
+
     rel_content = "/".join([".."] * (symlink_prefix.count("/") + 1)) + "/" + content_prefix
     pair_format = "{}\0{}\0%s".format(symlink_prefix, rel_content)
     symlink_args = ctx.actions.args()
@@ -548,7 +554,7 @@ layer_from_binary_layout_attrs = {
         doc = """\
 Optional path of the runfiles directory of the binary inside the image.
 If unset, this defaults to the path of the binary with a .runfiles suffix (e.g., "_main/cmd/server/server_/server.runfiles").
-Note: depending on the runfiles_sharing_mode, this may be a symlink to a shared runfiles directory.
+Set `runfiles_path` to preserve a directory name embedded in an executable when renaming it.
 """,
     ),
     "runfiles_shared_path": attr.string(
@@ -563,7 +569,7 @@ This is only used when runfiles sharing is enabled and has a global default.
         doc = """\
 How to process runfiles.
 Runfiles can either be placed next to the executable (in a directory with a .runfiles suffix, the runfiles_path attribute),
-or placed in a shared runfiles path. When sharing runfiles, there will be symlink added: {runfiles_path} -> {runfiles_shared_path}.
+or placed in a shared runfiles path. In shared mode, top-level entries under `runfiles_path` link into `runfiles_shared_path` unless the paths coincide.
 
 Possible settings:
 
@@ -638,6 +644,12 @@ for runfiles containing relative symlink artifacts.
 Use `drop` on the policy to omit groups supplied by a base image. Check
 `excluded` in the report for removed members. In shared runfiles mode the base
 must also supply the launcher links for any repositories omitted entirely.
+
+Renaming the entrypoint does not rewrite an ELF RUNPATH. If the binary
+searches under `$ORIGIN/app.runfiles` but is installed as `/opt/wrapped`,
+set `runfiles_path = "/opt/app.runfiles"` or retain the original basename.
+If a launcher needs both names, add an explicit symlink in another layer.
+See [Renaming a dynamically linked executable](image.md#renaming-a-dynamically-linked-executable).
 
 Example:
 
