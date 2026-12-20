@@ -477,6 +477,7 @@ def _image_manifest_impl(ctx):
     layer_entrypoint = None
     layer_cmd = None
     layer_working_dir = None
+    working_dir_is_symlink = False
     layer_env = {}
     for layer in ctx.attr.layers:
         if ImageLayerConfigInfo in layer:
@@ -487,6 +488,7 @@ def _image_manifest_impl(ctx):
                 layer_cmd = config_info.cmd
             if config_info.working_dir != None:
                 layer_working_dir = config_info.working_dir
+                working_dir_is_symlink = getattr(config_info, "working_dir_is_symlink", False)
             if config_info.env != None:
                 layer_env.update(config_info.env)
 
@@ -515,6 +517,12 @@ def _image_manifest_impl(ctx):
         effective_working_dir = layer_working_dir if layer_working_dir != None else INHERIT_FROM_BASE
     else:
         effective_working_dir = ctx.attr.working_dir
+
+    # Shell launchers derive the absolute path of a relative $0 from PWD.
+    # getcwd() follows the _main symlink and loses the .runfiles ancestor.
+    # Keep the logical directory only when using the inferred working dir.
+    if working_dir_is_symlink and effective_working_dir == layer_working_dir and ctx.file.env_file == None:
+        merged_env.setdefault("PWD", layer_working_dir)
 
     args.add("--os", os)
     args.add("--architecture", arch)

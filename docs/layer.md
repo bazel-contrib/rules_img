@@ -478,7 +478,13 @@ image with Dockerfile-like semantics.
 Bazel expands and tokenizes each string in the binary's `args` to form the image
 `cmd`. An explicit image `cmd` is used verbatim. The binary's `env` attribute (or
 RunEnvironmentInfo provider) becomes `env`, and the binary path becomes the `entrypoint`.
-When include_runfiles is True (default), the working directory is set to the runfiles root.
+With runfiles included, the inferred working directory is `<runfiles_path>/_main`.
+When this is a link into a shared tree, the image also defaults `PWD` to that logical
+directory so a shell launcher invoked by relative path can locate its `.runfiles` ancestor.
+An explicit `PWD` takes precedence. If you supply `env_file`, set `PWD` there if needed.
+A different working directory disables this default. For a nested JVM launcher
+invoked by absolute path, use its path through the conventional `.runfiles` tree,
+or set `JAVA_RUNFILES` to that tree so the launcher can find its repository mapping.
 Set `infer_working_dir = False` to leave the working directory unset, so the base image's
 working directory (or image_manifest's own `working_dir` attribute) applies instead.
 
@@ -505,9 +511,17 @@ With `use_runfiles_groups = True`, request `--output_groups=runfiles_groups` to 
 such as `application`, `ml#0`, `repo#main`, or `merged#<hash>`. Check `members` for the
 original groups. The hash describes membership and stays the same across content edits.
 
-The report describes the policy plan. A group with no remaining runfiles emits no
-layer unless it also carries the executable. Synthetic empty files count as content.
-If several entries claim the same destination, the binary's original default runfiles
+The report keeps all planned `groups`. A group's zero-based `layer_index` points into
+`layers`, or is `null` when the group emits nothing. Synthetic empty files from the
+binary's runfiles count as content. The executable always needs a layer.
+The `layers` list follows the output order of this target, excluding any base image
+or other targets. Each entry gives the zero-based `group_index` and execution-root
+paths `archive` and `compact_stream` (`null` when unavailable). Use these paths for
+reused layers too. An opaque binary with no matching group has a null `group_index`.
+
+Within a group, independent files are ordered by destination to avoid changing
+archive digests when only depset traversal changes. Layer order is preserved.
+If several surviving entries claim a destination, the binary's original default runfiles
 determine the payload before layers are written. An ambiguous conflict fails the build.
 Bazel 7 lacks file type information for declared symlinks. Use Bazel 8 or newer
 for runfiles containing relative symlink artifacts.
@@ -515,6 +529,11 @@ for runfiles containing relative symlink artifacts.
 Use `drop` on the policy to omit groups supplied by a base image. Check
 `excluded` in the report for removed members. In shared runfiles mode the base
 must also supply the launcher links for any repositories omitted entirely.
+The policy removes groups before collision resolution. Dropping a group leaves
+other claims on its paths in place. For example, if an ordinary file and a root
+symlink from different groups claim the same path, dropping only the symlink
+allows the file to overwrite the base. Use strict overlap checks on producers
+and omit all claims on any path that must come from the base.
 
 Renaming the entrypoint does not rewrite an ELF RUNPATH. If the binary
 searches under `$ORIGIN/app.runfiles` but is installed as `/opt/wrapped`,

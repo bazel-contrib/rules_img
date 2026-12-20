@@ -16,7 +16,7 @@ load(
 )
 load("//img/private/common:build.bzl", "TOOLCHAINS")
 load("//img/private/common:layer_attrs.bzl", "layer_attrs")
-load("//img/private/common:runfiles.bzl", "resolve_runfiles", "workspace_link_path")
+load("//img/private/common:runfiles.bzl", "resolve_runfiles")
 load(
     "//img/private/common:tar_layer.bzl",
     "DEDUP_BY_CONTENT_END",
@@ -98,41 +98,6 @@ def _binary(ctx):
 
 _normalize_path = normalize_path
 
-def _top_level_dir_of_short_path(short_path):
-    """Extract the top-level runfiles directory of a File.short_path-shaped path.
-
-    An external-repo path starts with "../<repo>/" and keeps the repo name; a
-    main-repo path is repo-relative and lives under "_main". Returns None for the
-    repo mapping manifest, which is placed explicitly rather than through the
-    symlink tree.
-    """
-    if short_path.startswith("../"):
-        remainder = short_path[3:]
-        slash_pos = remainder.find("/")
-        entry = remainder[:slash_pos] if slash_pos > 0 else remainder
-    else:
-        entry = "_main"
-    if entry == "_repo_mapping":
-        return None
-    return entry
-
-def _extract_runfiles_top_level_dir(f):
-    """Extract the top-level directory name from a runfiles file for symlink dedup.
-
-    Used as map_each callback with uniquify=True to produce one symlink entry
-    per unique top-level directory under the runfiles root.
-    """
-    return _top_level_dir_of_short_path(f.short_path)
-
-def _extract_empty_filename_top_level_dir(empty_filename):
-    """Extract the top-level directory name from a runfiles empty filename.
-
-    runfiles.empty_filenames use the File.short_path convention, which
-    empty_runfile_short_path mirrors when it places them, so the same transform
-    applies.
-    """
-    return _top_level_dir_of_short_path(empty_filename)
-
 def _resolve_runfiles_config(ctx, path_in_image, has_runfiles_groups):
     """Resolve runfiles placement configuration."""
     mode = ctx.attr.runfiles_sharing_mode
@@ -150,36 +115,17 @@ def _resolve_runfiles_config(ctx, path_in_image, has_runfiles_groups):
             content_path = ctx.attr._default_runfiles_shared_path[BuildSettingInfo].value
         return struct(
             shared = True,
+            forward = paths.normalize(_normalize_path(conventional_runfiles_path)) != paths.normalize(_normalize_path(content_path)),
             runfiles_content_path = content_path,
             runfiles_symlink_path = conventional_runfiles_path,
         )
     else:
         return struct(
             shared = False,
+            forward = False,
             runfiles_content_path = conventional_runfiles_path,
             runfiles_symlink_path = None,
         )
-
-def _extract_root_symlink_top_level_dir(entry):
-    """Extract the top-level directory name from a runfiles root symlink.
-
-    A root symlink's path is relative to the runfiles root -- the convention
-    root_symlinks_arg places it under -- so the first segment is the directory
-    that needs a link. A root symlink at the runfiles root itself has no segment
-    to strip and names its own link.
-    """
-    path = entry.path
-    slash_pos = path.find("/")
-    first = path[:slash_pos] if slash_pos >= 0 else path
-
-    # As in _top_level_dir_of_short_path: the repo mapping manifest is placed
-    # explicitly rather than through the symlink tree.
-    if first == "_repo_mapping":
-        return None
-    return first
-
-def _workspace_link_top_level_dir(entry):
-    return workspace_link_path(entry).split("/", 1)[0]
 
 def _default_metadata_args(ctx):
     """The --default-metadata flag, as image_layer passes it.
@@ -199,56 +145,22 @@ def _append_extra_default_files(ctx, default_files, exe, path_in_image, extra_ar
     """
     place_extra_executable_files(ctx, default_files, exe, _normalize_path(path_in_image), extra_args, extra_inputs)
 
-def _append_shared_runfiles_symlink_args(ctx, runfiles_config, content_prefix, runfiles_objects, extra_args):
-    """Append the symlink pairs that rebuild the runfiles tree in shared mode.
+def _append_shared_runfiles_symlink_args(ctx, runfiles_config, content_prefix, top_level, extra_args):
+    """Forward each resolved top-level entry once, in stable order."""
 
-    In shared mode the content lives under one path for every binary that shares
-    it, and the conventional runfiles path is rebuilt as one symlink per top-level
-    directory that the content occupies. Each runfiles component names its
-    directory by its own convention, so each needs its own map_each: a file and an
-    empty filename by File.short_path, a root symlink relative to the runfiles
-    root, and a non-root symlink relative to the workspace directory under it.
-    Deriving the set from the files alone leaves a directory that only a symlink
-    puts content into with no link at all.
-
-    A directory that more than one component names is emitted once per component,
-    because uniquify works per add_all call. The img tool drops the repeated pair.
-
-    Args:
-        ctx: The rule context.
-        runfiles_config: The struct from _resolve_runfiles_config, in shared mode.
-        content_prefix: The normalized path the runfiles content is placed under.
-        runfiles_objects: The runfiles objects holding that content: one per group,
-            or the binary's own default runfiles as a single-element list.
-        extra_args: List of args objects to append to.
-    """
-    symlink_prefix = _normalize_path(runfiles_config.runfiles_symlink_path)
-
-    # Forwarding links here would replace the content with links to themselves.
-    if paths.normalize(symlink_prefix) == paths.normalize(content_prefix):
+    # A shared tree at its own visible path needs no forwarding links.
+    if not runfiles_config.forward:
         return
-
+    symlink_prefix = _normalize_path(runfiles_config.runfiles_symlink_path)
     rel_content = "/".join([".."] * (symlink_prefix.count("/") + 1)) + "/" + content_prefix
     pair_format = "{}\0{}\0%s".format(symlink_prefix, rel_content)
     symlink_args = ctx.actions.args()
     symlink_args.set_param_file_format("multiline")
     symlink_args.use_param_file("--symlink-pairs-from-file=%s", use_always = True)
-    for component, map_each in [
-        ([rf.files for rf in runfiles_objects], _extract_runfiles_top_level_dir),
-        ([rf.root_symlinks for rf in runfiles_objects], _extract_root_symlink_top_level_dir),
-        ([rf.symlinks for rf in runfiles_objects], _workspace_link_top_level_dir),
-        ([rf.empty_filenames for rf in runfiles_objects], _extract_empty_filename_top_level_dir),
-    ]:
-        symlink_args.add_all(
-            depset(transitive = component),
-            map_each = map_each,
-            format_each = pair_format,
-            uniquify = True,
-            expand_directories = False,
-        )
+    symlink_args.add_all(top_level, format_each = pair_format)
     extra_args.append(symlink_args)
 
-def _append_binary_args(ctx, exe, path_in_image, group_runfiles, runfiles_config, content_prefix, extra_args, extra_inputs, default_files):
+def _append_binary_args(ctx, exe, path_in_image, top_level, runfiles_config, content_prefix, extra_args, extra_inputs, default_files):
     """Append binary executable, symlinks, and repo mapping args to a layer."""
     binary_args = ctx.actions.args()
     binary_args.set_param_file_format("multiline")
@@ -256,8 +168,7 @@ def _append_binary_args(ctx, exe, path_in_image, group_runfiles, runfiles_config
     binary_args.add_all([exe], map_each = files_arg, format_each = "{}\0%s".format(_normalize_path(path_in_image)), expand_directories = False)
     extra_args.append(binary_args)
 
-    if runfiles_config.shared:
-        _append_shared_runfiles_symlink_args(ctx, runfiles_config, content_prefix, group_runfiles, extra_args)
+    _append_shared_runfiles_symlink_args(ctx, runfiles_config, content_prefix, top_level, extra_args)
 
     repo_mapping_manifest = get_repo_mapping_manifest(_binary(ctx))
     if repo_mapping_manifest != None:
@@ -287,6 +198,7 @@ def _create_grouped_layers(ctx, settings, exe, path_in_image, ordered_groups, ru
     other group's layer is built here, from the group's content.
     """
     all_layers = []
+    group_indices = []
     all_outs = []
     all_metadata = []
     all_compact_streams = []
@@ -302,7 +214,7 @@ def _create_grouped_layers(ctx, settings, exe, path_in_image, ordered_groups, ru
     # by the same code below.
     all_group_runfiles = [packager.runfiles(ctx, group.handle.content) for group in ordered_groups]
 
-    all_group_runfiles, changed = resolve_runfiles(all_group_runfiles, default_info.default_runfiles)
+    all_group_runfiles, changed, top_level = resolve_runfiles(all_group_runfiles, default_info.default_runfiles, runfiles_config.forward)
 
     for i in range(len(ordered_groups)):
         rf = all_group_runfiles[i]
@@ -318,10 +230,11 @@ def _create_grouped_layers(ctx, settings, exe, path_in_image, ordered_groups, ru
         else:
             extra_args, extra_inputs = group_layer_args(ctx, rf, content_prefix, ctx.attr.default_metadata)
             if i == executable_group_index:
-                _append_binary_args(ctx, exe, path_in_image, all_group_runfiles, runfiles_config, content_prefix, extra_args, extra_inputs, default_info.files)
+                _append_binary_args(ctx, exe, path_in_image, top_level, runfiles_config, content_prefix, extra_args, extra_inputs, default_info.files)
             created = create_single_layer(ctx, settings, layer_name, extra_args, extra_inputs, runfiles = [rf])
 
         layer_info, out, metadata, compact_stream, mtree, ztoc = created
+        group_indices.append(i)
         all_layers.append(layer_info)
         if out:
             all_outs.append(out)
@@ -347,7 +260,28 @@ def _create_grouped_layers(ctx, settings, exe, path_in_image, ordered_groups, ru
         DefaultInfo(files = depset(default_files)),
         OutputGroupInfo(**output_groups),
         LayersInfo(layers = all_layers),
-    ]
+    ], group_indices
+
+def _write_report(ctx, resolved, group_indices, layers):
+    # Keep the policy plan, including empty groups and membership diagnostics.
+    # Output names are not predictable from the plan: a layer may come from
+    # a dependency's aspect, another configuration, or a compact stream.
+    plan = packager.policy_report(resolved, hash_fn = hash63)
+    plan["layers"] = []
+    for group in plan["groups"]:
+        group["layer_index"] = None
+    for i, layer in enumerate(layers):
+        group_index = group_indices[i]
+        if group_index != None:
+            plan["groups"][group_index]["layer_index"] = i
+        plan["layers"].append(dict(
+            group_index = group_index,
+            archive = layer.blob.path if layer.blob else None,
+            compact_stream = layer.compact_stream.path if layer.compact_stream else None,
+        ))
+    report = ctx.actions.declare_file(ctx.label.name + ".runfiles_groups.json")
+    ctx.actions.write(report, json.encode_indent(plan))
+    return report
 
 def _layer_from_binary_impl(ctx):
     run_info = _binary(ctx)[_BinaryRunInfo]
@@ -413,7 +347,7 @@ def _layer_from_binary_impl(ctx):
         if (runfiles_config.shared and ctx.attr.format_config == None and not ctx.attr.default_metadata and
             not ctx.attr.annotations and ctx.file.annotations_file == None):
             reuse_key = layer_reuse_key(settings, _normalize_path(runfiles_config.runfiles_content_path))
-        result = _create_grouped_layers(ctx, settings, exe, path_in_image, ordered_groups, runfiles_config, executable_group_index, reuse_key)
+        result, group_indices = _create_grouped_layers(ctx, settings, exe, path_in_image, ordered_groups, runfiles_config, executable_group_index, reuse_key)
     else:
         extra_args = _default_metadata_args(ctx)
         extra_inputs = []
@@ -426,8 +360,9 @@ def _layer_from_binary_impl(ctx):
             content_prefix = _normalize_path(runfiles_config.runfiles_content_path)
 
             runfiles = default_info.default_runfiles
+            top_level = []
             if runfiles:
-                groups, _ = resolve_runfiles([runfiles], runfiles)
+                groups, _, top_level = resolve_runfiles([runfiles], runfiles, runfiles_config.forward)
                 runfiles = groups[0]
             if can_use_executable_flag:
                 extra_args.append("--executable={}={}".format(path_in_image, exe.path))
@@ -498,8 +433,7 @@ def _layer_from_binary_impl(ctx):
                     empty_args.add_all(runfiles.empty_filenames, map_each = empty_runfile_short_path, format_each = "{}/%s".format(content_prefix))
                     extra_args.append(empty_args)
 
-                if runfiles_config.shared and runfiles:
-                    _append_shared_runfiles_symlink_args(ctx, runfiles_config, content_prefix, [runfiles], extra_args)
+                    _append_shared_runfiles_symlink_args(ctx, runfiles_config, content_prefix, top_level, extra_args)
 
                 repo_mapping_manifest = get_repo_mapping_manifest(_binary(ctx))
                 if repo_mapping_manifest != None:
@@ -526,16 +460,14 @@ def _layer_from_binary_impl(ctx):
 
         result = create_tar_layer(ctx, settings, extra_args = extra_args, extra_inputs = extra_inputs, runfiles = [runfiles] if runfiles else [])
 
+        # Opaque roots use the ordinary single binary layer.
+        group_indices = [0 if resolved != None and len(resolved.groups) == 1 else None]
+
     if resolved != None:
-        report = packager.write_report(ctx, resolved, hash_fn = hash63)
-        providers = []
-        for info in result:
-            if type(info) == "OutputGroupInfo":
-                fields = {field: getattr(info, field) for field in dir(info) if field not in ["to_json", "to_proto"]}
-                providers.append(OutputGroupInfo(**dict(fields, runfiles_groups = depset([report]))))
-            else:
-                providers.append(info)
-        result = providers
+        default, outputs, layers = result
+        report = _write_report(ctx, resolved, group_indices, layers.layers)
+        fields = {field: getattr(outputs, field) for field in dir(outputs) if field not in ["to_json", "to_proto"]}
+        result = [default, OutputGroupInfo(**dict(fields, runfiles_groups = depset([report]))), layers]
 
     return result + [
         ImageLayerConfigInfo(
@@ -543,6 +475,7 @@ def _layer_from_binary_impl(ctx):
             cmd = run_info.args,
             env = run_info.env,
             working_dir = working_dir,
+            working_dir_is_symlink = working_dir != None and runfiles_config.forward,
         ),
     ]
 
@@ -607,7 +540,13 @@ image with Dockerfile-like semantics.
 Bazel expands and tokenizes each string in the binary's `args` to form the image
 `cmd`. An explicit image `cmd` is used verbatim. The binary's `env` attribute (or
 RunEnvironmentInfo provider) becomes `env`, and the binary path becomes the `entrypoint`.
-When include_runfiles is True (default), the working directory is set to the runfiles root.
+With runfiles included, the inferred working directory is `<runfiles_path>/_main`.
+When this is a link into a shared tree, the image also defaults `PWD` to that logical
+directory so a shell launcher invoked by relative path can locate its `.runfiles` ancestor.
+An explicit `PWD` takes precedence. If you supply `env_file`, set `PWD` there if needed.
+A different working directory disables this default. For a nested JVM launcher
+invoked by absolute path, use its path through the conventional `.runfiles` tree,
+or set `JAVA_RUNFILES` to that tree so the launcher can find its repository mapping.
 Set `infer_working_dir = False` to leave the working directory unset, so the base image's
 working directory (or image_manifest's own `working_dir` attribute) applies instead.
 
@@ -634,9 +573,17 @@ With `use_runfiles_groups = True`, request `--output_groups=runfiles_groups` to 
 such as `application`, `ml#0`, `repo#main`, or `merged#<hash>`. Check `members` for the
 original groups. The hash describes membership and stays the same across content edits.
 
-The report describes the policy plan. A group with no remaining runfiles emits no
-layer unless it also carries the executable. Synthetic empty files count as content.
-If several entries claim the same destination, the binary's original default runfiles
+The report keeps all planned `groups`. A group's zero-based `layer_index` points into
+`layers`, or is `null` when the group emits nothing. Synthetic empty files from the
+binary's runfiles count as content. The executable always needs a layer.
+The `layers` list follows the output order of this target, excluding any base image
+or other targets. Each entry gives the zero-based `group_index` and execution-root
+paths `archive` and `compact_stream` (`null` when unavailable). Use these paths for
+reused layers too. An opaque binary with no matching group has a null `group_index`.
+
+Within a group, independent files are ordered by destination to avoid changing
+archive digests when only depset traversal changes. Layer order is preserved.
+If several surviving entries claim a destination, the binary's original default runfiles
 determine the payload before layers are written. An ambiguous conflict fails the build.
 Bazel 7 lacks file type information for declared symlinks. Use Bazel 8 or newer
 for runfiles containing relative symlink artifacts.
@@ -644,6 +591,11 @@ for runfiles containing relative symlink artifacts.
 Use `drop` on the policy to omit groups supplied by a base image. Check
 `excluded` in the report for removed members. In shared runfiles mode the base
 must also supply the launcher links for any repositories omitted entirely.
+The policy removes groups before collision resolution. Dropping a group leaves
+other claims on its paths in place. For example, if an ordinary file and a root
+symlink from different groups claim the same path, dropping only the symlink
+allows the file to overwrite the base. Use strict overlap checks on producers
+and omit all claims on any path that must come from the base.
 
 Renaming the entrypoint does not rewrite an ELF RUNPATH. If the binary
 searches under `$ORIGIN/app.runfiles` but is installed as `/opt/wrapped`,

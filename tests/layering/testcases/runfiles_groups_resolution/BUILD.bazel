@@ -106,6 +106,7 @@ image_from_binary(
 [contents_test(
     name = n + "_test",
     expected = expected,
+    expected_pwd = "/app.runfiles/_main" if n == "grouped" else "",
     image = ":" + n,
     target_compatible_with = ["@platforms//os:linux"],
 ) for n, expected in [
@@ -143,6 +144,16 @@ RENAMES = {
         runfiles_shared_path = "/opt/shared",
         use_runfiles_groups = True,
     ),
+    "explicit_pwd": dict(
+        env = {"PWD": "/explicit"},
+        runfiles_path = "/app.runfiles",
+        runfiles_sharing_mode = "shared",
+    ),
+    "explicit_dir": dict(
+        runfiles_path = "/app.runfiles",
+        runfiles_sharing_mode = "shared",
+        working_dir = "/custom",
+    ),
     # A shared tree at its own visible path needs no forwarding symlinks.
     "same_tree": dict(
         runfiles_path = "/app.runfiles",
@@ -161,18 +172,25 @@ RENAMES = {
     testonly = True,
     binary = ":conflicts",
     cmd = [n],
+    env = kwargs.get("env", {}),
     layers = kwargs.get("layers", []),
     path = "/wrapped",
     runfiles_path = kwargs.get("runfiles_path", ""),
     runfiles_shared_path = kwargs.get("runfiles_shared_path", ""),
     runfiles_sharing_mode = kwargs.get("runfiles_sharing_mode", "auto"),
     use_runfiles_groups = kwargs.get("use_runfiles_groups", False),
+    working_dir = kwargs.get("working_dir"),
 ) for n, kwargs in RENAMES.items()]
 
 [contents_test(
     name = n + "_test",
     entrypoint = "/wrapped",
     expected = [n],
+    expected_dir = kwargs.get("working_dir", ""),
+    expected_pwd = kwargs.get("env", {}).get(
+        "PWD",
+        "/wrapped.runfiles/_main" if n == "both_names" else "",
+    ),
     image = ":" + n,
     runfiles_path = kwargs.get("runfiles_path", ""),
     target_compatible_with = ["@platforms//os:linux"],

@@ -23,6 +23,7 @@ load("@hash63.bzl", "hash63")
 load("@rules_runfiles_group//runfiles_group:packager.bzl", "packager")
 load("//img/private/common:build.bzl", "TOOLCHAIN")
 load("//img/private/common:layer_attrs.bzl", "layer_attrs")
+load("//img/private/common:runfiles.bzl", "ordered_runfiles")
 load(
     "//img/private/common:tar_layer.bzl",
     "DEDUP_BY_CONTENT_END",
@@ -72,12 +73,13 @@ def group_layer_args(ctx, group_runfiles, content_prefix, default_metadata):
     """
     extra_args = ["--default-metadata", default_metadata] if default_metadata else []
     extra_inputs = [group_runfiles.files]
+    ordered = ordered_runfiles(group_runfiles)
 
     add_args = ctx.actions.args()
     add_args.set_param_file_format("multiline")
     add_args.use_param_file("--add-from-file=%s", use_always = True)
     add_args.add(DEDUP_BY_CONTENT_START)
-    add_args.add_all(group_runfiles.files, map_each = to_short_path_pair, format_each = "{}/%s".format(content_prefix), expand_directories = False, uniquify = True)
+    add_args.add_all(ordered.files, map_each = to_short_path_pair, format_each = "{}/%s".format(content_prefix), expand_directories = False, uniquify = True)
     add_args.add(DEDUP_BY_CONTENT_END)
     extra_args.append(add_args)
 
@@ -85,21 +87,21 @@ def group_layer_args(ctx, group_runfiles, content_prefix, default_metadata):
     symlink_add_args.set_param_file_format("multiline")
     symlink_add_args.use_param_file("--add-from-file=%s", use_always = True)
     symlink_add_args.add(DEDUP_BY_CONTENT_START)
-    symlink_add_args.add_all(group_runfiles.symlinks, map_each = symlinks_arg, format_each = "{}/%s".format(content_prefix))
-    symlink_add_args.add_all(group_runfiles.root_symlinks, map_each = root_symlinks_arg, format_each = "{}/%s".format(content_prefix))
+    symlink_add_args.add_all(ordered.symlinks, map_each = symlinks_arg, format_each = "{}/%s".format(content_prefix))
+    symlink_add_args.add_all(ordered.root_symlinks, map_each = root_symlinks_arg, format_each = "{}/%s".format(content_prefix))
     symlink_add_args.add(DEDUP_BY_CONTENT_END)
     extra_args.append(symlink_add_args)
 
     symlink_inputs = []
-    symlink_inputs.extend([se.target_file for se in group_runfiles.symlinks.to_list()])
-    symlink_inputs.extend([se.target_file for se in group_runfiles.root_symlinks.to_list()])
+    symlink_inputs.extend([se.target_file for se in ordered.symlinks])
+    symlink_inputs.extend([se.target_file for se in ordered.root_symlinks])
     if len(symlink_inputs) > 0:
         extra_inputs.append(depset(symlink_inputs))
 
     empty_args = ctx.actions.args()
     empty_args.set_param_file_format("multiline")
     empty_args.use_param_file("--empty-files-from-file=%s", use_always = True)
-    empty_args.add_all(group_runfiles.empty_filenames, map_each = empty_runfile_short_path, format_each = "{}/%s".format(content_prefix))
+    empty_args.add_all(ordered.empty_filenames, map_each = empty_runfile_short_path, format_each = "{}/%s".format(content_prefix))
     extra_args.append(empty_args)
 
     return extra_args, extra_inputs

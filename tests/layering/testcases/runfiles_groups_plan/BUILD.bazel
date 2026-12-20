@@ -1,0 +1,82 @@
+load("@bazel_skylib//rules:write_file.bzl", "write_file")
+load("@rules_img//img:layer.bzl", "layer_from_binary")
+load("@rules_runfiles_group//runfiles_group:policy.bzl", "runfiles_group_policy")
+load(":plan.bzl", "archive_test", "binary", "describer", "report_test")
+
+# gazelle:exclude_from_release
+
+describer(name = "description")
+
+# Only the paths matter to Bazel's native empty-init supplier.
+[write_file(
+    name = name,
+    out = path,
+    content = [name],
+) for name, path in [
+    ("bytecode", "pkg/__init__.pyc"),
+    ("module", "pkg/module.py"),
+    ("data", "pkg/data"),
+    ("seed", "other/module.py"),
+]]
+
+[binary(
+    name = name,
+    payload = payload,
+) for name, payload in [
+    (
+        "forward",
+        [
+            ":module",
+            ":data",
+        ],
+    ),
+    (
+        "reverse",
+        [
+            ":data",
+            ":module",
+        ],
+    ),
+]]
+
+runfiles_group_policy(
+    name = "combine",
+    groups = {"combined": [
+        "//tests/layering/testcases/runfiles_groups_plan:forward",
+        "test#payload",
+    ]},
+    require_match = True,
+)
+
+[layer_from_binary(
+    name = n,
+    binary = binary_name,
+    policy = policy,
+    use_runfiles_groups = True,
+) for n, binary_name, policy in [
+    ("split", ":forward", None),
+    ("reversed", ":reverse", None),
+    ("merged", ":forward", ":combine"),
+]]
+
+archive_test(
+    name = "order_test",
+    pair = [
+        ":split",
+        ":reversed",
+    ],
+)
+
+archive_test(
+    name = "initializer_test",
+    check_init = True,
+    pair = [
+        ":split",
+        ":merged",
+    ],
+)
+
+report_test(
+    name = "report_test",
+    target_under_test = ":split",
+)

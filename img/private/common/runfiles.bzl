@@ -30,6 +30,44 @@ def _target(component, entry):
         return entry
     return None if component == "empty_filenames" else entry.target_file
 
+def _ordered(entries, component, destination):
+    if not entries:
+        return []
+    items = entries.to_list()
+    if len(items) < 2:
+        return items
+
+    # Only reorder independent destinations. Tree artifacts expand at execution
+    # time, and whiteouts and link traversal may depend on insertion order.
+    by_path = {}
+    for entry in items:
+        path = destination(entry)
+        f = _target(component, entry)
+        if path in by_path or path.startswith(".wh.") or "/.wh." in path:
+            return items
+        if f and (f.is_directory or getattr(f, "is_symlink", False)):
+            return items
+        by_path[path] = entry
+    return [by_path[path] for path in sorted(by_path)]
+
+def ordered_runfiles(rf):
+    """Order entries within each group component for stable archive generation.
+
+    Keep the original depsets for winner selection and action inputs. Candidates
+    built by the aspect are reusable only if resolution did not change the group.
+    The archiver chooses hardlink targets as it writes, after this ordering.
+
+    Args:
+        rf: Runfiles of one group.
+
+    Returns:
+        A struct of lists with the same components as rf.
+    """
+    return struct(**{
+        component: _ordered(getattr(rf, component), component, destination)
+        for component, destination in _COMPONENTS
+    })
+
 def _filtered(rf, drops):
     # Rebuilding with ctx.runfiles would discard synthetic empty filenames.
     result = {}
@@ -40,16 +78,24 @@ def _filtered(rf, drops):
         result[component] = entries
     return struct(**result)
 
-def resolve_runfiles(groups, default_runfiles):
+def resolve_runfiles(groups, default_runfiles, collect_top_level = False):
     """Select a single payload per destination, retaining unchanged groups.
 
     Args:
         groups: Ordered runfiles objects for the selected layers.
         default_runfiles: The original binary's runfiles, before partitioning.
+        collect_top_level: Collect the forwarding links for shared placement.
 
     Returns:
-        A pair of the resolved list and the indices requiring a rebuild.
+        The resolved groups, indices requiring a rebuild and sorted forwarding names.
     """
+
+    # A native supplier (e.g. Python's legacy package initializers) runs
+    # again on a policy merge. A subset can synthesize an empty source file
+    # that the complete tree suppressed with a bytecode-only initializer.
+    # Never add back files a policy excluded. Only prune invented empties.
+    allowed_empty = {p: True for p in default_runfiles.empty_filenames.to_list()} if default_runfiles != None else None
+    drops = {}
     first = {}
     collisions = {}
     for i, rf in enumerate(groups):
@@ -58,22 +104,32 @@ def resolve_runfiles(groups, default_runfiles):
                 path = destination(entry)
                 if path.startswith("/") or path in ["", ".", ".."] or path.startswith("../"):
                     fail("Invalid runfiles destination '{}'".format(path))
+                if component == "empty_filenames" and allowed_empty != None and entry not in allowed_empty:
+                    drops.setdefault(i, {}).setdefault(component, {})[entry] = True
+                    continue
                 claim = (i, component, entry)
                 if path in first:
                     collisions.setdefault(path, [first[path]]).append(claim)
                 else:
                     first[path] = claim
-    if not collisions:
-        return groups, {}
+
+    # Collision resolution always keeps one claim. Use the same destinations
+    # for forwarding so the launcher does not depend on depset order either.
+    top_level = []
+    if collect_top_level:
+        names = {path.split("/", 1)[0]: True for path in first}
+        names.pop("_repo_mapping", None)  # Placed separately next to the launcher.
+        top_level = sorted(names)
+    if not collisions and not drops:
+        return groups, {}, top_level
 
     winners = {}
     for component, destination in _COMPONENTS:
-        for entry in getattr(default_runfiles, component).to_list() if default_runfiles != None else []:
+        for entry in getattr(default_runfiles, component).to_list() if collisions and default_runfiles != None else []:
             path = destination(entry)
             if path in collisions:
                 winners[path] = _target(component, entry)
 
-    drops = {}
     for path, claims in collisions.items():
         targets = [_target(component, entry) for _, component, entry in claims]
 
@@ -94,4 +150,4 @@ def resolve_runfiles(groups, default_runfiles):
     resolved = list(groups)
     for i, removed in drops.items():
         resolved[i] = _filtered(groups[i], removed)
-    return resolved, {i: True for i in drops}
+    return resolved, {i: True for i in drops}, top_level

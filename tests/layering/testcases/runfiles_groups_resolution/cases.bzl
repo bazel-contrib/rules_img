@@ -140,7 +140,12 @@ mkdir "$root"
 config='{config}'
 grep -F '"Cmd":{cmd}' "$config"
 grep -F '"Entrypoint":["{entrypoint}"]' "$config"
-grep -F '"WorkingDir":"{runfiles}/_main"' "$config"
+grep -F '"WorkingDir":"{working_dir}"' "$config"
+if [ -n "{pwd}" ]; then
+    grep -F '"PWD={pwd}"' "$config"
+elif grep -F '"PWD=' "$config"; then
+    exit 1
+fi
 for layer in {layers}; do
     tar -tf "$layer" >> "$TEST_TMPDIR/paths"
     tar -xf "$layer" -C "$root"
@@ -164,6 +169,8 @@ test "$(cat data)" = data
         cmd = json.encode(ctx.attr.expected),
         entrypoint = entrypoint,
         runfiles = runfiles,
+        working_dir = ctx.attr.expected_dir or runfiles + "/_main",
+        pwd = ctx.attr.expected_pwd,
         layers = " ".join(["'" + f.short_path + "'" for f in inputs[1:]]),
         package = ctx.label.package,
         check_link = check_link,
@@ -176,6 +183,8 @@ contents_test = rule(
     attrs = {
         "entrypoint": attr.string(default = "/app"),
         "expected": attr.string_list(),
+        "expected_dir": attr.string(),
+        "expected_pwd": attr.string(),
         "image": attr.label(),
         "runfiles_path": attr.string(),
     },

@@ -91,7 +91,7 @@ def _image_layer_impl(ctx):
             # also add the runfiles tree.
             executable = files_to_run.executable
             if ctx.attr.include_runfiles:
-                groups, _ = resolve_runfiles([default_info.default_runfiles], default_info.default_runfiles)
+                groups, _, _ = resolve_runfiles([default_info.default_runfiles], default_info.default_runfiles)
                 runfiles = groups[0]
                 executable_runfiles.append(runfiles)
                 extra_args.append("--executable={}={}".format(path_in_image, executable.path))
