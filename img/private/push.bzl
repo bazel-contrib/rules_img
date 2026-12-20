@@ -1,7 +1,6 @@
 """Push rule for uploading images to a registry."""
 
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
-load("@hermetic_launcher//launcher:lib.bzl", "launcher")
 load("//img/private:blob_validation.bzl", "add_blob_validation_outputs", "blob_validation_outputs", "blobs_from_cas")
 load("//img/private:push_metadata.bzl", "build_time_push_actions", "build_time_referrer_blob_actions", "compute_push_metadata")
 load("//img/private:root_symlinks.bzl", "calculate_root_symlinks", "symlink_name_prefix")
@@ -9,7 +8,7 @@ load("//img/private:sign_settings.bzl", "add_sign_setting_symlinks")
 load("//img/private:stamp.bzl", "expand_or_write")
 load("//img/private/automatic_referrers:automatic_referrers.bzl", "SBOM_OUTPUT_GROUP_ATTRS", "referrers_for_destination", "sbom_output_group")
 load("//img/private/common:build.bzl", "TOOLCHAINS")
-load("//img/private/common:default_deploy_tool.bzl", "default_deploy_tool")
+load("//img/private/common:default_deploy_tool.bzl", "LAUNCHER_REQUIREMENTS", "compile_deploy_launcher", "default_deploy_tool")
 load("//img/private/common:deploy_attrs.bzl", "COMMON_PUSH_ATTRS")
 load("//img/private/common:deploy_helpers.bzl", "add_build_time_push_outputs", "content_tracking_json_vars", "cross_mount_blob_repository", "extract_cross_mount_from", "extract_referrers", "get_image_providers", "get_tags", "image_target_vars", "push_automatic_referrers", "resolve_push_at_build_time", "resolve_push_registry", "resolve_push_strategy", "resolve_signing", "resolve_tool_settings")
 load("//img/private/providers:automatic_referrers_info.bzl", "ReferrersInfo")
@@ -170,25 +169,13 @@ def _image_push_impl(ctx):
     sign_settings = [signing.config_info] if signing != None else []
     plugin_runfiles = add_sign_setting_symlinks(ctx, root_symlinks, sign_settings)
 
-    # Keep the embedded request path below the launcher's 256-byte argument limit.
-    request_runfile = "{}request.json".format(root_symlinks_prefix)
-    root_symlinks[request_runfile] = deploy_metadata
-
     pusher = ctx.actions.declare_file(ctx.label.name + ".exe")
     deploy_tool_info = ctx.attr.deploy_tool[DeployToolInfo] if ctx.attr.deploy_tool != None else ctx.attr._deploy_tool[DeployToolInfo]
-    embedded_args, transformed_args = launcher.args_from_entrypoint(executable_file = deploy_tool_info.img_deploy_exe)
-    embedded_args.extend(["deploy", "--runfiles-root-symlinks-prefix", root_symlinks_prefix, "--request-file"])
-    embedded_args, transformed_args = launcher.append_raw_transformed_arg(
-        arg = request_runfile,
-        embedded_args = embedded_args,
-        transformed_args = transformed_args,
-    )
-    launcher.compile_stub(
+    compile_deploy_launcher(
         ctx = ctx,
-        embedded_args = embedded_args,
-        transformed_args = transformed_args,
+        deploy_tool = deploy_tool_info,
+        args = ["deploy", "--runfiles-root-symlinks-prefix", root_symlinks_prefix, "--request-file", deploy_metadata],
         output_file = pusher,
-        template_file = deploy_tool_info.launcher_template,
     )
 
     # Build environment for RunEnvironmentInfo
@@ -422,7 +409,7 @@ bazel run //path/to:push_app
 ```
 """,
     attrs = dict(
-        COMMON_PUSH_ATTRS,
+        LAUNCHER_REQUIREMENTS.attrs | COMMON_PUSH_ATTRS,
         image = attr.label(
             doc = "Image to push. Should provide ImageManifestInfo or ImageIndexInfo.",
             mandatory = True,
@@ -458,7 +445,6 @@ The signer plugin of a `signing_config` is shipped for the same platform.
         _sbom_output_group = SBOM_OUTPUT_GROUP_ATTRS["_sbom_output_group"],
     ),
     executable = True,
-    toolchains = [
-        launcher.finalizer_toolchain_type,
-    ] + TOOLCHAINS,
+    fragments = LAUNCHER_REQUIREMENTS.fragments,
+    toolchains = LAUNCHER_REQUIREMENTS.toolchains + TOOLCHAINS,
 )

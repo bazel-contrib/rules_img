@@ -155,7 +155,6 @@ bzl_library(
         "//img/private/providers:pull_info",
         "//img/private/providers:push_settings_info",
         "@bazel_skylib//rules:common_settings",
-        "@hermetic_launcher//launcher:lib_bzl",
     ],
 )
 
@@ -181,7 +180,6 @@ bzl_library(
         "//img/private/providers:oci_layout_settings_info",
         "//img/private/providers:pull_info",
         "@bazel_skylib//rules:common_settings",
-        "@hermetic_launcher//launcher:lib_bzl",
     ],
 )
 
@@ -198,7 +196,6 @@ bzl_library(
         "//img/private/providers:index_info",
         "//img/private/providers:manifest_info",
         "@bazel_skylib//rules:common_settings",
-        "@hermetic_launcher//launcher:lib_bzl",
     ],
 )
 
@@ -214,7 +211,6 @@ bzl_library(
         "//img/private/providers:index_info",
         "//img/private/providers:manifest_info",
         "@bazel_skylib//rules:common_settings",
-        "@hermetic_launcher//launcher:lib_bzl",
     ],
 )
 
@@ -275,7 +271,6 @@ bzl_library(
         "//img/private/providers:disk_image_info",
         "//img/private/providers:layers_info",
         "//img/private/providers:load_settings_info",
-        "@hermetic_launcher//launcher:lib_bzl",
     ],
 )
 
@@ -410,7 +405,6 @@ bzl_library(
         "//img/private/providers:push_settings_info",
         "//img/private/providers:stamp_setting_info",
         "@bazel_skylib//rules:common_settings",
-        "@hermetic_launcher//launcher:lib_bzl",
     ],
 )
 
@@ -418,7 +412,12 @@ bzl_library(
     name = "deploy_tool",
     srcs = ["deploy_tool.bzl"],
     visibility = ["//img:__subpackages__"],
-    deps = ["//img/private/providers:deploy_tool_info"],
+    deps = [
+        "//img/private/common:default_deploy_tool",
+        "//img/private/common:transitions",
+        "//img/private/providers:deploy_tool_info",
+        "@hermetic_launcher//launcher:lib_bzl",
+    ],
 )
 
 bzl_library(
@@ -426,8 +425,8 @@ bzl_library(
     srcs = ["pull_command.bzl"],
     visibility = ["//img:__subpackages__"],
     deps = [
+        "//img/private/common:default_deploy_tool",
         "//img/private/providers:deploy_tool_info",
-        "@hermetic_launcher//launcher:lib_bzl",
     ],
 )
 

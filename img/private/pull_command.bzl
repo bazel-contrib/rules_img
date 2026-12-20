@@ -1,35 +1,28 @@
 """Runnable targets that maintain the container images pulled in MODULE.bazel."""
 
-load("@hermetic_launcher//launcher:lib.bzl", "launcher")
+load("//img/private/common:default_deploy_tool.bzl", "LAUNCHER_REQUIREMENTS", "compile_deploy_launcher")
 load("//img/private/providers:deploy_tool_info.bzl", "DeployToolInfo")
 
 def _pull_command_impl(ctx):
     deploy_tool_info = ctx.attr._deploy_tool[DeployToolInfo]
     stub = ctx.actions.declare_file(ctx.label.name + ".exe")
-    embedded_args, transformed_args = launcher.args_from_entrypoint(executable_file = deploy_tool_info.img_deploy_exe)
 
     # The label tells the command what to show in its help and hints.
-    embedded_args.extend([
+    args = [
         "update-images",
         ctx.attr.command,
         "--bazel-target",
         "@rules_img//{}:{}".format(ctx.label.package, ctx.label.name),
-    ])
+    ]
     files = [deploy_tool_info.img_deploy_exe]
     if ctx.file.inventory != None:
-        embedded_args.append("--inventory")
-        embedded_args, transformed_args = launcher.append_runfile(
-            file = ctx.file.inventory,
-            embedded_args = embedded_args,
-            transformed_args = transformed_args,
-        )
+        args.extend(["--inventory", ctx.file.inventory])
         files.append(ctx.file.inventory)
-    launcher.compile_stub(
+    compile_deploy_launcher(
         ctx = ctx,
-        embedded_args = embedded_args,
-        transformed_args = transformed_args,
+        deploy_tool = deploy_tool_info,
+        args = args,
         output_file = stub,
-        template_file = deploy_tool_info.launcher_template,
     )
     return [DefaultInfo(executable = stub, runfiles = ctx.runfiles(files = files))]
 
@@ -39,7 +32,7 @@ pull_command = rule(
 
 Run it with `bazel run`: it reads (and can edit) the files of the workspace it
 is run in. See [docs/maintaining-pulled-images.md](/docs/maintaining-pulled-images.md).""",
-    attrs = {
+    attrs = LAUNCHER_REQUIREMENTS.attrs | {
         "command": attr.string(
             mandatory = True,
             values = ["list", "pin", "referrers", "update"],
@@ -55,5 +48,6 @@ is run in. See [docs/maintaining-pulled-images.md](/docs/maintaining-pulled-imag
         ),
     },
     executable = True,
-    toolchains = [launcher.finalizer_toolchain_type],
+    fragments = LAUNCHER_REQUIREMENTS.fragments,
+    toolchains = LAUNCHER_REQUIREMENTS.toolchains,
 )

@@ -110,8 +110,7 @@ def _layer_contents_test_impl(ctx):
     # is not executable on Windows; the native stub works everywhere.
     #
     # Everything else the verifier needs is exposed as runfiles symlinks keyed by
-    # layer index rather than as arguments (the launcher stub has a small fixed
-    # argument budget): each layer's metadata file, whose recorded digest, size
+    # layer index. This includes each layer's metadata file, whose digest, size
     # and diff_id are checked against the blob, and, when test_compact_stream is
     # set, each layer's compact stream (.cstream) and its content-addressed input
     # directory (.inputfilecas). At test time the verifier invokes
@@ -173,6 +172,8 @@ def _layer_contents_test_impl(ctx):
         providers.append(RunEnvironmentInfo(environment = {_RECONSTRUCT_ENV: "1"}))
     return providers
 
+_LAUNCHER_REQUIREMENTS = launcher.rule_requirements()
+
 layer_contents_test = rule(
     implementation = _layer_contents_test_impl,
     doc = """Validates the tar contents of every layer of `layer` against `manifests`.
@@ -191,7 +192,7 @@ each layer from its compact stream (resolving content against the layer's
 content-addressed input directory) via `img compact-stream reconstruct` and asserts the
 result is byte-for-byte identical to the layer blob built with the compact stream
 disabled. Set `test_compact_stream = False` for layer rules that never emit a compact stream.""",
-    attrs = {
+    attrs = _LAUNCHER_REQUIREMENTS.attrs | {
         "layer": attr.label(
             mandatory = True,
             providers = [LayersInfo],
@@ -220,10 +221,8 @@ that never emit a compact stream (e.g. layer_from_tar).""",
         "_windows_constraint": attr.label(default = "@platforms//os:windows"),
     },
     test = True,
-    toolchains = [
-        launcher.template_toolchain_type,
-        launcher.finalizer_toolchain_type,
-    ],
+    fragments = _LAUNCHER_REQUIREMENTS.fragments,
+    toolchains = _LAUNCHER_REQUIREMENTS.toolchains,
 )
 
 def _combine_layers_impl(ctx):

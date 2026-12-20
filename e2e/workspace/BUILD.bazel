@@ -2,6 +2,7 @@ load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@rules_img//img:image.bzl", "image_manifest")
 load("@rules_img//img:layer.bzl", "image_layer")
+load("@rules_img//img:test.bzl", "image_size_test")
 
 # Simple test file for the workspace e2e test
 write_file(
@@ -55,4 +56,12 @@ build_test(
         ":hello_image",
         ":alpine_based_image",
     ],
+)
+
+# Exercise a native launcher with the WORKSPACE toolchain registrations.
+image_size_test(
+    name = "hello_size_test",
+    size = "small",
+    image = ":hello_image",
+    max_wasted_bytes = "0",
 )

@@ -1,11 +1,10 @@
-"""Defines a set of prebuilt deploy tools for the host platform"""
+"""Defines the deploy tool for the host platform"""
 
-load("//img:deploy_tool.bzl", "img_deploy_tool")
+load("//img/private:deploy_tool.bzl", "img_deploy_tool_for_host")
 
-img_deploy_tool(
+img_deploy_tool_for_host(
     name = "for_host",
-    img_deploy_exe = "@img_toolchain//host",
-    launcher_template = "@hermetic_launcher//launcher/template:prebuilt_for_host",
+    img_deploy_exe = "@img_toolchain//target",
     visibility = ["//visibility:public"],
 )
 

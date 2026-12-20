@@ -1,8 +1,7 @@
 """Rule that writes the bytes of a disk image or a layer, like dd."""
 
-load("@hermetic_launcher//launcher:lib.bzl", "launcher")
 load("//img/private/common:build.bzl", "TOOLCHAIN", "TOOLCHAINS")
-load("//img/private/common:default_deploy_tool.bzl", "default_deploy_tool")
+load("//img/private/common:default_deploy_tool.bzl", "LAUNCHER_REQUIREMENTS", "compile_deploy_launcher", "default_deploy_tool", "rlocation_path")
 load("//img/private/common:transitions.bzl", "compact_image_transition")
 load("//img/private/providers:deploy_tool_info.bzl", "DeployToolInfo")
 load("//img/private/providers:disk_image_info.bzl", "DiskImageInfo")
@@ -109,43 +108,26 @@ def _image_dd_impl(ctx):
     source, is_descriptor, cas_dirs = _source(ctx, strategy)
 
     deploy_tool_info = ctx.attr.deploy_tool[DeployToolInfo] if ctx.attr.deploy_tool != None else ctx.attr._deploy_tool[DeployToolInfo]
-    embedded_args, transformed_args = launcher.args_from_entrypoint(executable_file = deploy_tool_info.img_deploy_exe)
-    embedded_args.extend(["dd", "--blob-descriptor" if is_descriptor else "--if"])
-    embedded_args, transformed_args = launcher.append_runfile(
-        file = source,
-        embedded_args = embedded_args,
-        transformed_args = transformed_args,
-    )
+    args = ["dd", "--blob-descriptor" if is_descriptor else "--if", source]
     runfiles_files = [deploy_tool_info.img_deploy_exe, source] + cas_dirs
 
-    # The content-addressed directories are passed in a file, not as a --cas-dir
-    # flag each: a launcher embeds only a handful of arguments, and a disk image
-    # has a directory per partition. The tool resolves the runfiles paths in it.
+    # A disk image has a content-addressed directory per partition. Keep the
+    # launcher small by passing a manifest of runfiles paths for img to resolve.
     if len(cas_dirs) > 0:
         cas_dir_manifest = ctx.actions.declare_file(ctx.label.name + ".cas_dirs.txt")
         ctx.actions.write(
             output = cas_dir_manifest,
-            content = "".join([launcher.to_rlocation_path(cas_dir) + "\n" for cas_dir in cas_dirs]),
+            content = "".join([rlocation_path(ctx, cas_dir) + "\n" for cas_dir in cas_dirs]),
         )
         runfiles_files.append(cas_dir_manifest)
-        embedded_args, transformed_args = launcher.append_embedded_arg(
-            arg = "--cas-dir-manifest",
-            embedded_args = embedded_args,
-            transformed_args = transformed_args,
-        )
-        embedded_args, transformed_args = launcher.append_runfile(
-            file = cas_dir_manifest,
-            embedded_args = embedded_args,
-            transformed_args = transformed_args,
-        )
+        args.extend(["--cas-dir-manifest", cas_dir_manifest])
 
     writer = ctx.actions.declare_file(ctx.label.name + ".exe")
-    launcher.compile_stub(
+    compile_deploy_launcher(
         ctx = ctx,
-        embedded_args = embedded_args,
-        transformed_args = transformed_args,
+        deploy_tool = deploy_tool_info,
+        args = args,
         output_file = writer,
-        template_file = deploy_tool_info.launcher_template,
     )
 
     environment = {
@@ -230,7 +212,7 @@ Operands that should always be passed can be set with the `args` attribute
 
 The image is written by the `img dd` command.
 """,
-    attrs = {
+    attrs = LAUNCHER_REQUIREMENTS.attrs | {
         "image": attr.label(
             doc = "The `disk_image` or the layer (a target of `image_layer` or `layer_from_tar` that produces one layer) to write.",
             mandatory = True,
@@ -278,5 +260,6 @@ This changes the configuration of `image` and everything it depends on, so it is
         ),
     },
     executable = True,
-    toolchains = [launcher.finalizer_toolchain_type] + TOOLCHAINS,
+    fragments = LAUNCHER_REQUIREMENTS.fragments,
+    toolchains = LAUNCHER_REQUIREMENTS.toolchains + TOOLCHAINS,
 )

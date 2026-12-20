@@ -106,6 +106,7 @@ bzl_library(
     name = "default_deploy_tool",
     srcs = ["default_deploy_tool.bzl"],
     visibility = ["//img:__subpackages__"],
+    deps = ["@hermetic_launcher//launcher:lib_bzl"],
 )
 
 bzl_library(

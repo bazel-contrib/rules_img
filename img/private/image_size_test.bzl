@@ -13,9 +13,8 @@ an OCI image layout directory) are rejected in the aspect.
 """
 
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
-load("@hermetic_launcher//launcher:lib.bzl", "launcher")
 load("//img/private/common:build.bzl", "TOOLCHAINS")
-load("//img/private/common:default_deploy_tool.bzl", "default_deploy_tool")
+load("//img/private/common:default_deploy_tool.bzl", "LAUNCHER_REQUIREMENTS", "compile_deploy_launcher", "default_deploy_tool", "rlocation_path")
 load(
     "//img/private/common:layer_helper.bzl",
     "LAYER_MTREE_ATTRS",
@@ -103,13 +102,13 @@ def _manifest_image(ctx, name_prefix, manifest_info, disambiguate_runfiles = Fal
         if metadata != None:
             if disambiguate_runfiles:
                 metadata = _unique_runfile(ctx, "{}/layer_{}.metadata.json".format(name_prefix, i), metadata)
-            spec["metadata"] = launcher.to_rlocation_path(metadata)
+            spec["metadata"] = rlocation_path(ctx, metadata)
             files.append(metadata)
         mtree_file = layer_mtree_or_none(ctx, layer, "{}_layer_{}".format(name_prefix, i))
         if mtree_file != None:
             if disambiguate_runfiles:
                 mtree_file = _unique_runfile(ctx, "{}/layer_{}.mtree".format(name_prefix, i), mtree_file)
-            spec["mtree"] = launcher.to_rlocation_path(mtree_file)
+            spec["mtree"] = rlocation_path(ctx, mtree_file)
             files.append(mtree_file)
         elif media_type_ships_no_filesystem(getattr(layer, "media_type", None)):
             spec["non_tar"] = True
@@ -223,25 +222,17 @@ def _image_size_test_impl(ctx):
 
     request = ctx.actions.declare_file(ctx.label.name + ".request.json")
     ctx.actions.write(request, json.encode(struct(
-        spec = launcher.to_rlocation_path(input.spec),
+        spec = rlocation_path(ctx, input.spec),
         max_wasted_bytes = max_wasted_bytes,
         max_duplicated_bytes = max_duplicated_bytes,
     )))
 
     stub = ctx.actions.declare_file(ctx.label.name + ".exe")
-    embedded_args, transformed_args = launcher.args_from_entrypoint(executable_file = deploy_tool_info.img_deploy_exe)
-    embedded_args.extend(["image-size-test", "--request"])
-    embedded_args, transformed_args = launcher.append_runfile(
-        file = request,
-        embedded_args = embedded_args,
-        transformed_args = transformed_args,
-    )
-    launcher.compile_stub(
+    compile_deploy_launcher(
         ctx = ctx,
-        embedded_args = embedded_args,
-        transformed_args = transformed_args,
+        deploy_tool = deploy_tool_info,
+        args = ["image-size-test", "--request", request],
         output_file = stub,
-        template_file = deploy_tool_info.launcher_template,
     )
 
     runfiles = ctx.runfiles(
@@ -294,7 +285,7 @@ image_size_test(
 )
 ```
 """,
-    attrs = {
+    attrs = LAUNCHER_REQUIREMENTS.attrs | {
         "image": attr.label(
             doc = "Image to check: a rules_img image_manifest or image_index.",
             mandatory = True,
@@ -342,5 +333,6 @@ Available options:
         ),
     },
     test = True,
-    toolchains = [launcher.finalizer_toolchain_type] + TOOLCHAINS,
+    fragments = LAUNCHER_REQUIREMENTS.fragments,
+    toolchains = LAUNCHER_REQUIREMENTS.toolchains + TOOLCHAINS,
 )

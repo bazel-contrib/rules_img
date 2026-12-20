@@ -68,10 +68,19 @@ def rules_img_dependencies():
         url = "https://github.com/bazel-contrib/rules_runfiles_group/releases/download/v0.1.0/rules_runfiles_group-v0.1.0.tar.gz",
     )
 
+    # hermetic_launcher loads the C++ API even when using prebuilt launchers.
+    # Use rules_cc with native cc_common support for Bazel 7 WORKSPACE builds.
+    http_archive(
+        name = "rules_cc",
+        sha256 = "b8b918a85f9144c01f6cfe0f45e4f2838c7413961a8ff23bc0c6cdf8bb07a3b6",
+        strip_prefix = "rules_cc-0.1.5",
+        url = "https://github.com/bazelbuild/rules_cc/releases/download/0.1.5/rules_cc-0.1.5.tar.gz",
+    )
+
     http_archive(
         name = "hermetic_launcher",
-        sha256 = "eeb520ca97697368a4d459e06f37600550971291171a1257f02a33e17fdd2df9",
-        url = "https://github.com/hermeticbuild/hermetic-launcher/releases/download/v0.0.10/hermetic_launcher-v0.0.10.tar.gz",
+        sha256 = "089a451d5a7dcd003521e58d3547bec2e248ec8cdd4ded58ba393bb682d39d4f",
+        url = "https://github.com/hermeticbuild/hermetic-launcher/releases/download/v1.0.0/hermetic_launcher-v1.0.0.tar.gz",
     )
 
     http_archive(

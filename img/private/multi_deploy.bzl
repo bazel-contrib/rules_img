@@ -1,12 +1,11 @@
 """Multi deploy rule for deploying multiple operations as a unified command."""
 
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
-load("@hermetic_launcher//launcher:lib.bzl", "launcher")
 load("//img/private:blob_validation.bzl", "add_blob_validation_outputs", "blob_validation_outputs", "blobs_from_cas")
 load("//img/private:root_symlinks.bzl", "calculate_root_symlinks", "symlink_name_prefix")
 load("//img/private:sign_settings.bzl", "add_sign_setting_symlinks")
 load("//img/private/common:build.bzl", "TOOLCHAIN", "TOOLCHAINS")
-load("//img/private/common:default_deploy_tool.bzl", "default_deploy_tool")
+load("//img/private/common:default_deploy_tool.bzl", "LAUNCHER_REQUIREMENTS", "compile_deploy_launcher", "default_deploy_tool")
 load("//img/private/common:deploy_helpers.bzl", "add_tool_settings_args", "resolve_tool_settings")
 load("//img/private/providers:deploy_info.bzl", "DeployInfo")
 load("//img/private/providers:deploy_tool_info.bzl", "DeployToolInfo")
@@ -203,25 +202,18 @@ def _multi_deploy_impl(ctx):
     root_symlinks_prefix = symlink_name_prefix(ctx)
     deployer = ctx.actions.declare_file(ctx.label.name + ".exe")
     deploy_tool_info = ctx.attr.deploy_tool[DeployToolInfo] if ctx.attr.deploy_tool != None else ctx.attr._deploy_tool[DeployToolInfo]
-    embedded_args, transformed_args = launcher.args_from_entrypoint(executable_file = deploy_tool_info.img_deploy_exe)
-    embedded_args.extend(["deploy", "--runfiles-root-symlinks-prefix", root_symlinks_prefix])
+    args = ["deploy", "--runfiles-root-symlinks-prefix", root_symlinks_prefix]
 
     # Every operation expanded to an empty MultipleDeployInfo, so the merged
     # manifest is empty on purpose.
     if not deploy_infos:
-        embedded_args.append("--allow-empty")
-    embedded_args.append("--request-file")
-    embedded_args, transformed_args = launcher.append_runfile(
-        file = deploy_metadata,
-        embedded_args = embedded_args,
-        transformed_args = transformed_args,
-    )
-    launcher.compile_stub(
+        args.append("--allow-empty")
+    args.extend(["--request-file", deploy_metadata])
+    compile_deploy_launcher(
         ctx = ctx,
-        embedded_args = embedded_args,
-        transformed_args = transformed_args,
+        deploy_tool = deploy_tool_info,
+        args = args,
         output_file = deployer,
-        template_file = deploy_tool_info.launcher_template,
     )
 
     # Collect all image providers for root symlinks
@@ -371,7 +363,7 @@ Runtime usage:
 bazel run //path/to:deploy_all
 ```
 """,
-    attrs = {
+    attrs = LAUNCHER_REQUIREMENTS.attrs | {
         "operations": attr.label_list(
             doc = """List of operations to deploy together.
 
@@ -460,7 +452,6 @@ The signer plugin of a `signing_config` is shipped for the same platform.
         ),
     },
     executable = True,
-    toolchains = [
-        launcher.finalizer_toolchain_type,
-    ] + TOOLCHAINS,
+    fragments = LAUNCHER_REQUIREMENTS.fragments,
+    toolchains = LAUNCHER_REQUIREMENTS.toolchains + TOOLCHAINS,
 )
