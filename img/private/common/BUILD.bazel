@@ -82,6 +82,13 @@ bzl_library(
 )
 
 bzl_library(
+    name = "runfiles",
+    srcs = ["runfiles.bzl"],
+    visibility = ["//img:__subpackages__"],
+    deps = ["@bazel_skylib//lib:paths"],
+)
+
+bzl_library(
     name = "tar_layer",
     srcs = ["tar_layer.bzl"],
     visibility = ["//img:__subpackages__"],
@@ -89,6 +96,7 @@ bzl_library(
         ":build",
         ":layer_helper",
         ":media_types",
+        ":runfiles",
         "//img/private/providers:layers_info",
         "//img/private/providers:single_layer_info",
         "@bazel_skylib//lib:paths",

@@ -15,6 +15,7 @@ load(
 )
 load("//img/private/common:build.bzl", "TOOLCHAINS")
 load("//img/private/common:layer_attrs.bzl", "layer_attrs")
+load("//img/private/common:runfiles.bzl", "resolve_runfiles", "workspace_link_path")
 load(
     "//img/private/common:tar_layer.bzl",
     "DEDUP_BY_CONTENT_END",
@@ -63,7 +64,7 @@ def _binary_run_info_extraction_aspect_impl(target, ctx):
         for arg in ctx.rule.attr.args:
             arg = ctx.expand_location(arg, targets = targets_for_expansion)
             arg = ctx.expand_make_variables("args", arg, {})
-            extracted_args.append(arg)
+            extracted_args.extend(ctx.tokenize(arg))
     if RunEnvironmentInfo in target:
         env_info = target[RunEnvironmentInfo]
         extracted_env.update(env_info.environment)
@@ -176,15 +177,8 @@ def _extract_root_symlink_top_level_dir(entry):
         return None
     return first
 
-def _main_workspace_dir(_entry):
-    """Return the top-level directory of a non-root runfiles symlink.
-
-    A non-root symlink's path is relative to the workspace directory inside the
-    runfiles tree, not to the runfiles root, and symlinks_arg places it under
-    "_main/" accordingly. Every such entry therefore needs a link for "_main" and
-    for nothing else, whatever its own first segment says.
-    """
-    return "_main"
+def _workspace_link_top_level_dir(entry):
+    return workspace_link_path(entry).split("/", 1)[0]
 
 def _default_metadata_args(ctx):
     """The --default-metadata flag, as image_layer passes it.
@@ -236,7 +230,7 @@ def _append_shared_runfiles_symlink_args(ctx, runfiles_config, content_prefix, r
     for component, map_each in [
         ([rf.files for rf in runfiles_objects], _extract_runfiles_top_level_dir),
         ([rf.root_symlinks for rf in runfiles_objects], _extract_root_symlink_top_level_dir),
-        ([rf.symlinks for rf in runfiles_objects], _main_workspace_dir),
+        ([rf.symlinks for rf in runfiles_objects], _workspace_link_top_level_dir),
         ([rf.empty_filenames for rf in runfiles_objects], _extract_empty_filename_top_level_dir),
     ]:
         symlink_args.add_all(
@@ -302,19 +296,24 @@ def _create_grouped_layers(ctx, settings, exe, path_in_image, ordered_groups, ru
     # by the same code below.
     all_group_runfiles = [packager.runfiles(ctx, group.handle.content) for group in ordered_groups]
 
+    all_group_runfiles, changed = resolve_runfiles(all_group_runfiles, default_info.default_runfiles)
+
     for i in range(len(ordered_groups)):
+        rf = all_group_runfiles[i]
+        if i != executable_group_index and not (rf.files or rf.symlinks or rf.root_symlinks or rf.empty_filenames):
+            continue
         layer_name = "{}_{}".format(ctx.attr.name, i)
         handle = ordered_groups[i].handle
 
         # The executable group's layer also carries the binary, so it is never the
         # aspect's layer.
-        if i != executable_group_index and reuse_key != None and handle.layer != None and handle.key == reuse_key:
+        if i != executable_group_index and i not in changed and reuse_key != None and handle.layer != None and handle.key == reuse_key:
             created = thaw_layer(handle.layer)
         else:
-            extra_args, extra_inputs = group_layer_args(ctx, all_group_runfiles[i], content_prefix, ctx.attr.default_metadata)
+            extra_args, extra_inputs = group_layer_args(ctx, rf, content_prefix, ctx.attr.default_metadata)
             if i == executable_group_index:
                 _append_binary_args(ctx, exe, path_in_image, all_group_runfiles, runfiles_config, content_prefix, extra_args, extra_inputs, default_info.files)
-            created = create_single_layer(ctx, settings, layer_name, extra_args, extra_inputs)
+            created = create_single_layer(ctx, settings, layer_name, extra_args, extra_inputs, runfiles = [rf])
 
         layer_info, out, metadata, compact_stream, mtree, ztoc = created
         all_layers.append(layer_info)
@@ -406,7 +405,7 @@ def _layer_from_binary_impl(ctx):
         # annotations. Its layers are this target's only if all of that holds here.
         reuse_key = None
         if (runfiles_config.shared and ctx.attr.format_config == None and not ctx.attr.default_metadata and
-            not ctx.attr.annotations and ctx.attr.annotations_file == None):
+            not ctx.attr.annotations and ctx.file.annotations_file == None):
             reuse_key = layer_reuse_key(settings, _normalize_path(runfiles_config.runfiles_content_path))
         result = _create_grouped_layers(ctx, settings, exe, path_in_image, ordered_groups, runfiles_config, executable_group_index, reuse_key)
     else:
@@ -416,13 +415,17 @@ def _layer_from_binary_impl(ctx):
         default_info = _binary(ctx)[DefaultInfo]
         extra_inputs.append(default_info.files)
 
+        runfiles = None
         if ctx.attr.include_runfiles:
             content_prefix = _normalize_path(runfiles_config.runfiles_content_path)
 
+            runfiles = default_info.default_runfiles
+            if runfiles:
+                groups, _ = resolve_runfiles([runfiles], runfiles)
+                runfiles = groups[0]
             if can_use_executable_flag:
                 extra_args.append("--executable={}={}".format(path_in_image, exe.path))
 
-                runfiles = default_info.default_runfiles
                 if runfiles:
                     runfiles_args = ctx.actions.args()
                     runfiles_args.set_param_file_format("multiline")
@@ -465,7 +468,6 @@ def _layer_from_binary_impl(ctx):
                 binary_args.add_all([exe], map_each = files_arg, format_each = "{}\0%s".format(_normalize_path(path_in_image)), expand_directories = False)
                 extra_args.append(binary_args)
 
-                runfiles = default_info.default_runfiles
                 if runfiles:
                     runfiles_add_args = ctx.actions.args()
                     runfiles_add_args.set_param_file_format("multiline")
@@ -516,7 +518,7 @@ def _layer_from_binary_impl(ctx):
             extra_args.append(binary_file_args)
             _append_extra_default_files(ctx, default_info.files, exe, path_in_image, extra_args, extra_inputs)
 
-        result = create_tar_layer(ctx, settings, extra_args = extra_args, extra_inputs = extra_inputs)
+        result = create_tar_layer(ctx, settings, extra_args = extra_args, extra_inputs = extra_inputs, runfiles = [runfiles] if runfiles else [])
 
     if resolved != None:
         report = packager.write_report(ctx, resolved, hash_fn = hash63)
@@ -596,7 +598,8 @@ provides image configuration (entrypoint, cmd, env, working_dir) via ImageLayerC
 When used as a layer in image_manifest, the configuration is automatically applied to the
 image with Dockerfile-like semantics.
 
-The binary's `args` attribute becomes the image `cmd`, its `env` attribute (or
+Bazel expands and tokenizes each string in the binary's `args` to form the image
+`cmd`. An explicit image `cmd` is used verbatim. The binary's `env` attribute (or
 RunEnvironmentInfo provider) becomes `env`, and the binary path becomes the `entrypoint`.
 When include_runfiles is True (default), the working directory is set to the runfiles root.
 Set `infer_working_dir = False` to leave the working directory unset, so the base image's
@@ -624,6 +627,13 @@ With `use_runfiles_groups = True`, request `--output_groups=runfiles_groups` to 
 `<target>.runfiles_groups.json`. Each entry in `groups` has a readable `display_name`,
 such as `application`, `ml#0`, `repo#main`, or `merged#<hash>`. Check `members` for the
 original groups. The hash describes membership and stays the same across content edits.
+
+The report describes the policy plan. A group with no remaining runfiles emits no
+layer unless it also carries the executable. Synthetic empty files count as content.
+If several entries claim the same destination, the binary's original default runfiles
+determine the payload before layers are written. An ambiguous conflict fails the build.
+Bazel 7 lacks file type information for declared symlinks. Use Bazel 8 or newer
+for runfiles containing relative symlink artifacts.
 
 Use `drop` on the policy to omit groups supplied by a base image. Check
 `excluded` in the report for removed members. In shared runfiles mode the base
@@ -694,9 +704,9 @@ Whether to split the binary's runfiles into one layer per runfiles group.
 Off by default: the binary is packaged as a single layer, and the aspect that collects
 runfiles groups does not walk the binary's dependencies (on Bazel 9 and newer; older
 versions visit them but do no work). When True, and the binary's rules describe their
-runfiles groups (see rules_runfiles_group), each resolved group becomes a layer.
-The aspect shares layers for target-owned groups and merges. Other contributions
-are packaged after grouping.
+runfiles groups (see rules_runfiles_group), each nonempty group becomes a layer.
+The aspect can share target-owned layers, named foundation and third-party
+layers, and merges. Other contributions are packaged after grouping.
 
 Must not be a select(): it is passed to that aspect as a parameter, and Bazel rejects a
 configurable value there.

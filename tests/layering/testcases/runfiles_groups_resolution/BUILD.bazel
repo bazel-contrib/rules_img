@@ -1,0 +1,147 @@
+load("@rules_img//img:image.bzl", "image_from_binary")
+load("@rules_img//img:layer.bzl", "file_metadata", "layer_from_binary")
+load(":cases.bzl", "ambiguity_test", "app", "app_description", "contents_test", "library", "library_description", "reuse_test")
+
+# gazelle:exclude_from_release
+
+library_description(name = "library_description")
+
+app_description(name = "app_description")
+
+library(name = "library")
+
+[app(name = n) for n in [
+    "one",
+    "two",
+]]
+
+layer_from_binary(
+    name = "left",
+    binary = ":one",
+    use_runfiles_groups = True,
+)
+
+layer_from_binary(
+    name = "right",
+    binary = ":two",
+    use_runfiles_groups = True,
+)
+
+layer_from_binary(
+    name = "mode",
+    binary = ":two",
+    default_metadata = file_metadata(mode = "0644"),
+    use_runfiles_groups = True,
+)
+
+layer_from_binary(
+    name = "annotated",
+    annotations_file = "annotation.txt",
+    binary = ":two",
+    use_runfiles_groups = True,
+)
+
+layer_from_binary(
+    name = "codec",
+    binary = ":two",
+    compress = "none",
+    use_runfiles_groups = True,
+)
+
+layer_from_binary(
+    name = "path",
+    binary = ":two",
+    runfiles_shared_path = "/different",
+    use_runfiles_groups = True,
+)
+
+reuse_test(
+    name = "reuse_test",
+    pair = [
+        ":left",
+        ":right",
+    ],
+    rebuilt = [
+        ":annotated",
+        ":codec",
+        ":path",
+        ":mode",
+    ],
+)
+
+app(
+    name = "conflicts",
+    testonly = True,
+    src = "payload.txt",
+    args = [
+        "one two",
+        "'three four'",
+        "five",
+        "six\\ seven",
+        "''",
+        "",
+    ],
+    tags = ["manual"],
+)
+
+image_from_binary(
+    name = "grouped",
+    testonly = True,
+    binary = ":conflicts",
+    path = "/app",
+    use_runfiles_groups = True,
+)
+
+image_from_binary(
+    name = "flat",
+    testonly = True,
+    binary = ":conflicts",
+    cmd = [
+        "literal value",
+        "",
+    ],
+    path = "/app",
+)
+
+[contents_test(
+    name = n + "_test",
+    expected = expected,
+    image = ":" + n,
+    target_compatible_with = ["@platforms//os:linux"],
+) for n, expected in [
+    (
+        "grouped",
+        [
+            "one",
+            "two",
+            "three four",
+            "five",
+            "six seven",
+            "",
+        ],
+    ),
+    (
+        "flat",
+        [
+            "literal value",
+            "",
+        ],
+    ),
+]]
+
+app(
+    name = "ambiguous",
+    ambiguous = True,
+)
+
+layer_from_binary(
+    name = "ambiguous_layer",
+    binary = ":ambiguous",
+    tags = ["manual"],
+    use_runfiles_groups = True,
+)
+
+ambiguity_test(
+    name = "ambiguity_test",
+    target_under_test = ":ambiguous_layer",
+)

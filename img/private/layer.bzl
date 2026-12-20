@@ -4,6 +4,7 @@ load("//img/private:pkg_mappings.bzl", "MAPPING_PROVIDERS", "collect_mappings")
 load("//img/private/common:build.bzl", "TOOLCHAINS")
 load("//img/private/common:layer_attrs.bzl", "layer_attrs")
 load("//img/private/common:layer_helper.bzl", "history_attr")
+load("//img/private/common:runfiles.bzl", "resolve_runfiles")
 load(
     "//img/private/common:tar_layer.bzl",
     "DEDUP_BY_CONTENT_END",
@@ -47,6 +48,7 @@ def _image_layer_impl(ctx):
 
     extra_args = []
     extra_inputs = []
+    executable_runfiles = []
 
     mappings, ordinary_srcs = collect_mappings(ctx)
     if ctx.attr.default_metadata:
@@ -89,7 +91,9 @@ def _image_layer_impl(ctx):
             # also add the runfiles tree.
             executable = files_to_run.executable
             if ctx.attr.include_runfiles:
-                runfiles = default_info.default_runfiles
+                groups, _ = resolve_runfiles([default_info.default_runfiles], default_info.default_runfiles)
+                runfiles = groups[0]
+                executable_runfiles.append(runfiles)
                 extra_args.append("--executable={}={}".format(path_in_image, executable.path))
                 executable_runfiles_args = ctx.actions.args()
                 executable_runfiles_args.set_param_file_format("multiline")
@@ -147,7 +151,7 @@ def _image_layer_impl(ctx):
         extra_args.append(symlink_args)
     extra_args.append(files_args)
 
-    return create_tar_layer(ctx, settings, extra_args = extra_args, extra_inputs = extra_inputs)
+    return create_tar_layer(ctx, settings, extra_args = extra_args, extra_inputs = extra_inputs, runfiles = executable_runfiles)
 
 image_layer = rule(
     implementation = _image_layer_impl,

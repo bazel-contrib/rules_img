@@ -7,6 +7,7 @@ load("//img/private/common:layer_helper.bzl", "build_layer_mtree", "compression_
 load("//img/private/common:media_types.bzl", "layer_file_type")
 load("//img/private/providers:layers_info.bzl", "LayersInfo")
 load("//img/private/providers:single_layer_info.bzl", "SingleLayerInfo")
+load(":runfiles.bzl", "runfile_path", "workspace_link_path")
 
 # Parameter file directive lines bracketing entries whose metadata nothing
 # depends on, such as the files of a runfiles tree. Between them, the img tool
@@ -39,20 +40,9 @@ def files_arg(f):
 
 def to_short_path_pair(f):
     type = file_type(f)
-    if f.short_path.startswith("../"):
-        return "{}\0{}{}".format(f.short_path[3:], type, f.path)
-    return "_main/{}\0{}{}".format(f.short_path, type, f.path)
+    return "{}\0{}{}".format(runfile_path(f.short_path), type, f.path)
 
-def empty_runfile_short_path(empty_filename):
-    # runfiles.empty_filenames use the same convention as File.short_path:
-    # external-repo entries start with "../<repo>/", main-repo entries are
-    # repo-relative. Mirror to_short_path_pair so empty (e.g. __init__.py)
-    # runfiles land in the same namespace as real runfiles: external repos keep
-    # their name and main-repo files are anchored under _main/. Meant to be used
-    # as an add_all(map_each=...) callback ahead of the runfiles-root format_each.
-    if empty_filename.startswith("../"):
-        return empty_filename[3:]
-    return "_main/{}".format(empty_filename)
+empty_runfile_short_path = runfile_path
 
 def root_symlinks_arg(x):
     type = file_type(x.target_file)
@@ -60,7 +50,7 @@ def root_symlinks_arg(x):
 
 def symlinks_arg(x):
     type = file_type(x.target_file)
-    return "_main/{}\0{}{}".format(x.path, type, x.target_file.path)
+    return "{}\0{}{}".format(workspace_link_path(x), type, x.target_file.path)
 
 def is_executable_target(default_info):
     """Returns True if a src should be treated as an executable with runfiles.
@@ -298,7 +288,52 @@ def resolve_layer_settings(ctx):
         format_config = format_config,
     )
 
-def create_single_layer(ctx, settings, name, extra_args = [], extra_inputs = []):
+def _check_legacy_links(ctx, name, runfiles):
+    # Bazel 7 does not expose File.is_symlink. Following a relative link as a
+    # regular file can silently copy the wrong bytes or fail inside LayerTar
+    # when its target lives in another layer. Inspect only generated inputs.
+    generated = {}
+    for rf in runfiles:
+        files = rf.files.to_list()
+        files.extend([link.target_file for link in rf.symlinks.to_list()])
+        files.extend([link.target_file for link in rf.root_symlinks.to_list()])
+        for f in files:
+            if not f.is_source and not f.is_directory:
+                generated[f] = True
+    if not generated:
+        return []
+    stamp = ctx.actions.declare_file(name + ".runfiles_checked")
+    args = ctx.actions.args()
+    args.set_param_file_format("multiline")
+    args.use_param_file("%s", use_always = True)
+    args.add_all(generated.keys())
+    ctx.actions.run_shell(
+        inputs = generated.keys(),
+        outputs = [stamp],
+        arguments = [stamp.path, args],
+        mnemonic = "CheckRunfilesSymlinks",
+        # A sandbox can stage the input via an absolute symlink to the
+        # execroot. Peel off that wrapper before inspecting the link itself.
+        command = """
+set -eu
+while IFS= read -r input; do
+    [ -L "$input" ] || continue
+    target=$(readlink "$input")
+    case "$target" in
+        */"$input") if [ -L "$target" ]; then target=$(readlink "$target"); fi ;;
+    esac
+    case "$target" in
+        /*) [ -e "$input" ] && continue ;;
+    esac
+    echo "Cannot package runfiles symlink $input -> $target with Bazel 7. Use Bazel 8 or newer to preserve symlinks." >&2
+    exit 1
+done < "$2"
+: > "$1"
+""",
+    )
+    return [depset([stamp])]
+
+def create_single_layer(ctx, settings, name, extra_args = [], extra_inputs = [], runfiles = []):
     """Create a single layer using 'img layer'.
 
     Lower-level variant of create_tar_layer that accepts an explicit output
@@ -318,6 +353,7 @@ def create_single_layer(ctx, settings, name, extra_args = [], extra_inputs = [])
         extra_args: list of strings and/or ctx.actions.args() objects to insert
             between the base arguments and the output path.
         extra_inputs: list of depset objects to merge with base inputs.
+        runfiles: Runfiles objects to check on Bazel versions without File.is_symlink.
 
     Returns:
         tuple of (SingleLayerInfo, out_file_or_None, metadata_file, compact_stream_file_or_None, mtree_file, ztoc_file_or_None).
@@ -371,6 +407,8 @@ def create_single_layer(ctx, settings, name, extra_args = [], extra_inputs = [])
     if ctx.file.annotations_file != None:
         inputs.append(depset([ctx.file.annotations_file]))
     inputs.extend(extra_inputs)
+    if runfiles and not hasattr(metadata_out, "is_symlink"):
+        inputs.extend(_check_legacy_links(ctx, name, runfiles))
 
     outputs = [metadata_out]
     if out:
@@ -493,7 +531,7 @@ def _build_input_files_cas(ctx, name, extra_inputs):
     )
     return output_dir
 
-def create_tar_layer(ctx, settings, extra_args = [], extra_inputs = []):
+def create_tar_layer(ctx, settings, extra_args = [], extra_inputs = [], runfiles = []):
     """Create a tar layer using 'img layer' and return providers.
 
     Declares output files, builds base arguments for the 'img layer' command,
@@ -506,11 +544,12 @@ def create_tar_layer(ctx, settings, extra_args = [], extra_inputs = []):
         extra_args: list of strings and/or ctx.actions.args() objects to insert
             between the base arguments and the output path.
         extra_inputs: list of depset objects to merge with base inputs.
+        runfiles: Runfiles objects to check on Bazel versions without File.is_symlink.
 
     Returns:
         list of [DefaultInfo, OutputGroupInfo, LayersInfo].
     """
-    layer_info, out, metadata_out, compact_stream_out, mtree_out, ztoc_out = create_single_layer(ctx, settings, ctx.attr.name, extra_args, extra_inputs)
+    layer_info, out, metadata_out, compact_stream_out, mtree_out, ztoc_out = create_single_layer(ctx, settings, ctx.attr.name, extra_args, extra_inputs, runfiles = runfiles)
     output_groups = dict(
         metadata = depset([metadata_out]),
         mtree = depset([mtree_out]),

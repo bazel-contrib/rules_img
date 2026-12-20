@@ -84,6 +84,7 @@ def _image_from_binary_impl(name, binary, path, include_runfiles, infer_working_
         policy = policy,
         visibility = visibility,
         tags = intermediate_tags,
+        testonly = kwargs.get("testonly"),
         **layer_kwargs
     )
     layers = layers + [name + ".layer"]
@@ -115,6 +116,7 @@ def _image_from_binary_impl(name, binary, path, include_runfiles, infer_working_
             manifests = [manifest_name],
             platforms = platforms,
             tags = tags,
+            testonly = kwargs.get("testonly"),
             visibility = visibility,
             **index_extra_kwargs
         )

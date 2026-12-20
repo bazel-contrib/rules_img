@@ -1,7 +1,7 @@
 """Builds container image layers for runfiles groups while walking a binary's graph.
 
 layer_from_binary attaches runfiles_group_layers_aspect to its binary. The aspect
-builds layers for target-owned groups and for groups merged during traversal.
+builds reusable layers for target-owned groups, shared runtimes and merges.
 Other contributions keep their runfiles until a merge or final packaging.
 
 An aspect cannot see the layer_from_binary target it was applied from, and aspect
@@ -211,8 +211,8 @@ def _layer_ctx(ctx):
 def _layer_file_name(ctx, kind, name):
     """The base name of a group layer's outputs, in the visited target's package.
 
-    A target can own one group under its own label. Merges use a distinct
-    suffix because the same target may also combine several shared groups.
+    One candidate per name and operation. A merge may replace a candidate
+    when more pieces of the same group arrive on this target.
     """
     base = ctx.label.name + ".runfiles_group"
     if kind == "add" and name == ctx.label:
@@ -228,9 +228,12 @@ def _build_layer(ctx, kind, name, content):
     lctx = _layer_ctx(ctx)
     settings = resolve_layer_settings(lctx)
     content_prefix = normalize_path(ctx.attr._default_runfiles_shared_path[BuildSettingInfo].value)
-    extra_args, extra_inputs = group_layer_args(ctx, packager.runfiles(ctx, content), content_prefix, "")
+    rf = packager.runfiles(ctx, content)
+    if not (rf.files or rf.symlinks or rf.root_symlinks or rf.empty_filenames):
+        return None, None
+    extra_args, extra_inputs = group_layer_args(ctx, rf, content_prefix, "")
 
-    created = create_single_layer(lctx, settings, _layer_file_name(ctx, kind, name), extra_args, extra_inputs)
+    created = create_single_layer(lctx, settings, _layer_file_name(ctx, kind, name), extra_args, extra_inputs, runfiles = [rf])
     return _freeze_layer(created), layer_reuse_key(settings, content_prefix)
 
 def _is_aspect_ctx(ctx):
@@ -238,15 +241,33 @@ def _is_aspect_ctx(ctx):
     # only fails when read -- but the two contexts print differently.
     return repr(ctx).startswith("<aspect context")
 
-def _materialize(ctx, entry):
-    # Two on_described callbacks on the same parent can contribute different
-    # content under one name. A layer action keyed by that name would collide.
-    # Only the target's own group is unique here. Keep other pieces intact
-    # until _merge sees the union or layer_from_binary handles a singleton.
-    if entry.name != ctx.label:
-        return struct(content = entry.content, layer = None, key = None)
-    layer, key = _build_layer(ctx, "add", entry.name, entry.content)
-    return struct(content = entry.content, layer = layer, key = key)
+def _defer(_ctx, entry):
+    return struct(content = entry.content, layer = None, key = None)
+
+def _aspect_ops(ctx):
+    # With no rule hints the protocol can only synthesize fallback content.
+    # Most such targets are never packaged. Do not register speculative layers.
+    if not getattr(ctx.rule.attr, "_aspect_rule_hints", None):
+        return RUNFILES_GROUP_LAYERS_OPS
+
+    # A name identifies a group, not an individual add() or edge callback.
+    # Keep the first candidate per name on this aspect invocation. Later
+    # distinct contributions stay content-only until the protocol folds them.
+    # An unchanged candidate can be shared by all downstream binaries.
+    candidates = {}
+
+    def _materialize(ctx, entry):
+        if entry.name != ctx.label and (type(entry.name) != "string" or entry.kind not in ["foundation", "third_party"]):
+            return _defer(ctx, entry)
+        candidate = candidates.get(entry.name)
+        if candidate != None:
+            return candidate if candidate.content == entry.content else _defer(ctx, entry)
+        layer, key = _build_layer(ctx, "add", entry.name, entry.content)
+        candidate = struct(content = entry.content, layer = layer, key = key)
+        candidates[entry.name] = candidate
+        return candidate
+
+    return packager.packager_ops(materialize = _materialize, merge = _merge)
 
 def _merge(ctx, name, partials):
     # The partials' pieces are disjoint, so the union of their contents is exactly
@@ -261,7 +282,7 @@ def _merge(ctx, name, partials):
     return struct(content = content, layer = layer, key = key)
 
 RUNFILES_GROUP_LAYERS_OPS = packager.packager_ops(
-    materialize = _materialize,
+    materialize = _defer,
     merge = _merge,
 )
 
@@ -280,7 +301,7 @@ def _runfiles_group_layers_aspect_impl(target, ctx):
     return [RulesImgRunfilesGroupsInfo(**packager.aspect_step(
         target,
         ctx,
-        RUNFILES_GROUP_LAYERS_OPS,
+        _aspect_ops(ctx),
         info = RulesImgRunfilesGroupsInfo,
     ))]
 

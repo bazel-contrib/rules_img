@@ -475,7 +475,8 @@ provides image configuration (entrypoint, cmd, env, working_dir) via ImageLayerC
 When used as a layer in image_manifest, the configuration is automatically applied to the
 image with Dockerfile-like semantics.
 
-The binary's `args` attribute becomes the image `cmd`, its `env` attribute (or
+Bazel expands and tokenizes each string in the binary's `args` to form the image
+`cmd`. An explicit image `cmd` is used verbatim. The binary's `env` attribute (or
 RunEnvironmentInfo provider) becomes `env`, and the binary path becomes the `entrypoint`.
 When include_runfiles is True (default), the working directory is set to the runfiles root.
 Set `infer_working_dir = False` to leave the working directory unset, so the base image's
@@ -503,6 +504,13 @@ With `use_runfiles_groups = True`, request `--output_groups=runfiles_groups` to 
 `<target>.runfiles_groups.json`. Each entry in `groups` has a readable `display_name`,
 such as `application`, `ml#0`, `repo#main`, or `merged#<hash>`. Check `members` for the
 original groups. The hash describes membership and stays the same across content edits.
+
+The report describes the policy plan. A group with no remaining runfiles emits no
+layer unless it also carries the executable. Synthetic empty files count as content.
+If several entries claim the same destination, the binary's original default runfiles
+determine the payload before layers are written. An ambiguous conflict fails the build.
+Bazel 7 lacks file type information for declared symlinks. Use Bazel 8 or newer
+for runfiles containing relative symlink artifacts.
 
 Use `drop` on the policy to omit groups supplied by a base image. Check
 `excluded` in the report for removed members. In shared runfiles mode the base
@@ -574,7 +582,7 @@ layer_from_binary(
 | <a id="layer_from_binary-runfiles_sharing_mode"></a>runfiles_sharing_mode |  How to process runfiles. Runfiles can either be placed next to the executable (in a directory with a .runfiles suffix, the runfiles_path attribute), or placed in a shared runfiles path. When sharing runfiles, there will be symlink added: {runfiles_path} -> {runfiles_shared_path}.<br><br>Possible settings:<br><br>* `"auto"`: Share runfiles based on the global default and based on the presence of `RunfilesGroupInfo`.     Globally, runfiles sharing can be set to `"shared"`, `"private"`, or `"auto"`, where auto shares runfiles if `RunfilesGroupInfo` is provided. * `"shared"`: Always share runfiles. * `"private"`: Never share runfiles   | String | optional |  `"auto"`  |
 | <a id="layer_from_binary-soci"></a>soci |  Whether to emit a SOCI ztoc (table of contents) for this layer. If set to 'auto', uses the global default //img/settings:soci setting. When enabled and the layer is gzip-compressed, a ztoc is produced in the layer action and recorded on the SingleLayerInfo provider, so images that build a SOCI Index Manifest v2 can reuse it instead of regenerating it. Non-gzip layers never emit a ztoc.   | String | optional |  `"auto"`  |
 | <a id="layer_from_binary-tree_artifact_handling"></a>tree_artifact_handling |  How to handle duplicate tree artifacts (directories) in the layer. If set to 'full', each tree artifact is stored at its intended path (no deduplication). If set to 'deduplicate_symlink', duplicate tree artifacts are replaced with symlinks to the first occurrence. If set to 'auto', uses the global default from --@rules_img//img/settings:layer_tree_artifact_handling. When file metadata is configured, trees are stored in full so path-specific metadata is preserved. Regular files with identical contents and metadata still deduplicate.   | String | optional |  `"auto"`  |
-| <a id="layer_from_binary-use_runfiles_groups"></a>use_runfiles_groups |  Whether to split the binary's runfiles into one layer per runfiles group.<br><br>Off by default: the binary is packaged as a single layer, and the aspect that collects runfiles groups does not walk the binary's dependencies (on Bazel 9 and newer; older versions visit them but do no work). When True, and the binary's rules describe their runfiles groups (see rules_runfiles_group), each resolved group becomes a layer. The aspect shares layers for target-owned groups and merges. Other contributions are packaged after grouping.<br><br>Must not be a select(): it is passed to that aspect as a parameter, and Bazel rejects a configurable value there.   | Boolean | optional |  `False`  |
+| <a id="layer_from_binary-use_runfiles_groups"></a>use_runfiles_groups |  Whether to split the binary's runfiles into one layer per runfiles group.<br><br>Off by default: the binary is packaged as a single layer, and the aspect that collects runfiles groups does not walk the binary's dependencies (on Bazel 9 and newer; older versions visit them but do no work). When True, and the binary's rules describe their runfiles groups (see rules_runfiles_group), each nonempty group becomes a layer. The aspect can share target-owned layers, named foundation and third-party layers, and merges. Other contributions are packaged after grouping.<br><br>Must not be a select(): it is passed to that aspect as a parameter, and Bazel rejects a configurable value there.   | Boolean | optional |  `False`  |
 | <a id="layer_from_binary-zstd_chunked"></a>zstd_chunked |  Whether to use the zstd:chunked format. If set to 'auto', uses the global default zstd_chunked setting. When enabled, the layer is written with content-defined chunks and a table of contents, so compatible runtimes (podman, CRI-O) can fetch and deduplicate individual chunks. Requires zstd compression and cannot be combined with estargz.   | String | optional |  `"auto"`  |
 
 
