@@ -237,3 +237,26 @@ func TestExpandTemplatesExposeKVPreservesLeadingWhitespace(t *testing.T) {
 		t.Errorf("message = %q, want %q", got, want)
 	}
 }
+
+func TestMakeCaseInsensitiveMapCollisions(t *testing.T) {
+	// Both spellings can occur in a base image's labels. Value selection
+	// must not depend on the iteration order of the decoded JSON object.
+	input := map[string]any{
+		"Config": map[string]any{
+			"Labels": map[string]any{
+				"OWNER":   "alias",
+				"owner":   "exact",
+				"REGION":  "first",
+				"Region":  "second",
+				"Channel": "only",
+			},
+		},
+	}
+	got, err := expandTemplate(`{{.config.labels.owner}} {{.config.labels.region}} {{.config.labels.channel}}`, makeCaseInsensitiveMap(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "exact first only"; got != want {
+		t.Errorf("normalized labels = %q, want %q", got, want)
+	}
+}

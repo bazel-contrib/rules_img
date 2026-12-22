@@ -689,12 +689,22 @@ func processJSONVar(jsonVar string, templateData map[string]any) error {
 
 // makeCaseInsensitiveMap recursively converts all map keys to lowercase for case-insensitive access
 func makeCaseInsensitiveMap(data map[string]any) map[string]any {
-	result := make(map[string]any)
-
+	result := make(map[string]any, len(data))
+	aliases := make(map[string]string)
 	for k, v := range data {
-		// Convert keys to lowercase
-		lowerKey := strings.ToLower(k)
-		result[lowerKey] = makeCaseInsensitiveValue(v)
+		lower := strings.ToLower(k)
+		if lower != k {
+			// Prefer the exact lowercase key. Otherwise, the lexically
+			// first spelling wins regardless of map iteration order.
+			if _, exact := data[lower]; exact {
+				continue
+			}
+			if prev, ok := aliases[lower]; ok && prev < k {
+				continue
+			}
+			aliases[lower] = k
+		}
+		result[lower] = makeCaseInsensitiveValue(v)
 	}
 
 	return result
