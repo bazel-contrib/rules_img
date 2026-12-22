@@ -46,11 +46,12 @@ to date for you, even when several pushes run at once.
 
 ## How signing works in `rules_img`
 
-Signing happens as the last step of `img deploy` — the tool behind
+Signing runs near the end of `img deploy` — the tool behind
 [`image_push`](push.md#image_push), [`image_push_spec`](push.md#image_push_spec),
-and [`multi_deploy`](multi_deploy.md#multi_deploy). After an image has been
-pushed, `img` signs the requested descriptors and attaches the resulting
-signatures to the same repository as referrers.
+and [`multi_deploy`](multi_deploy.md#multi_deploy). After pushing an image by
+digest, `img` signs the requested descriptors, attaches the resulting signatures
+to the same repository as referrers, and only then
+[writes the image's tags](#tags-are-written-after-signing).
 
 ### The core tool carries no cryptography
 
@@ -165,6 +166,38 @@ The `targets` attribute of `signing_config` selects **what** gets signed:
 
 `all` stands for the first three. For SBOMs, their signatures and attestations,
 and how to verify them, see [supply chain security](supply-chain.md).
+
+### Tags are written after signing
+
+When signing is enabled for an image, `img deploy` pushes the image by digest
+first, signs it, and writes its tags last. Any consumer that resolves a tag and
+verifies the image — such as an admission controller or a GitOps tool polling
+the tag — sees the signature already in place.
+
+- **Signing failures** — if required signing fails, the deploy fails and the
+  image's tags are not created or updated. With `best_effort`, signing failures
+  log a warning and the tags are still written.
+- **`multi_deploy`** — tags for signed images wait until every signature in the
+  deploy succeeds, so one failed required signature holds back the tags for all
+  signed images (as well as all `manifest_tags`). Unsigned images are tagged
+  during the push step as usual, except for their `manifest_tags`, which are
+  always written in the final tagging step.
+- **`manifest_tags`** — `manifest_tags` point to an index's individual platform
+  manifests rather than the index itself. Although they are written after
+  signing, those platform manifests are only signed if `targets` includes
+  `child_manifests` (the default `roots` only signs the index).
+- **Push at build time** — when `push_at_build_time` is enabled, the default
+  `push_at_build_time_content = "all"` writes tags during the build, before
+  `img deploy` signs anything. Use `blobs_and_manifests` (or `blobs`) to leave
+  tagging to `img deploy`.
+- **`bes` push strategy** — the [`bes` push strategy](push-strategies.md#bes-push)
+  does not support signing: the BES backend writes the tags directly, and the
+  image stays unsigned.
+- **Replacing existing signatures** — `--clear-referrers` removes existing
+  referrers (including signatures) before pushing, and
+  `--same-type-referrers=replace` removes existing referrers of the same kind.
+  If a tag already points to the image you are re-deploying, verification
+  against that tag can fail until the new signature is uploaded.
 
 ### Deploy-time overrides
 
