@@ -299,6 +299,7 @@ When using a `base` image in `image_manifest`, the following template variables 
 - **`.base.manifest`** - The base image's OCI manifest JSON
 
 **Important**: All JSON field names are automatically converted to lowercase for case-insensitive access. For example, if the parent config has `"Architecture": "amd64"`, you access it as `.base.config.architecture`.
+If multiple keys normalize to the same name, the exact lowercase key wins. If none is lowercase, the lexicographically first original key wins.
 
 ### Common Use Cases
 
