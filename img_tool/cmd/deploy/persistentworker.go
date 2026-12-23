@@ -288,6 +288,9 @@ func (h *deployWorkerHandler) processRequest(ctx context.Context, req persistent
 
 	var output strings.Builder
 
+	// Defer tags for signed images until after signing. Worker requests do not
+	// support --tag (extra tags) or --sign_force.
+	ops, _ = deferSignedTags(ops, nil, false)
 	pushOps, registryTagOps := ops.pushes, ops.tags
 	// dedupVFS is how the operations that opted into the deduplicated push see the
 	// blobs: one view per destination registry, planned across all of them together.
@@ -481,6 +484,7 @@ func (h *deployWorkerHandler) registryTagOps(ctx context.Context, vfsForOperatio
 	}
 	var items []pushItem
 	var tagNames []string
+	itemOf := map[string]int{}
 
 	for _, op := range ops {
 		opRegistry := op.Registry
@@ -506,6 +510,12 @@ func (h *deployWorkerHandler) registryTagOps(ctx context.Context, vfsForOperatio
 			if err != nil {
 				return nil, fmt.Errorf("creating registry_tag ref %q: %w", tag, err)
 			}
+			// Deduplicate tags so the last operation wins, matching applyRegistryTagOperations.
+			if i, ok := itemOf[ref.Name()]; ok {
+				items[i].taggable = taggable
+				continue
+			}
+			itemOf[ref.Name()] = len(items)
 			items = append(items, pushItem{ref: ref, taggable: taggable})
 			tagNames = append(tagNames, baseRef+":"+tag)
 		}
