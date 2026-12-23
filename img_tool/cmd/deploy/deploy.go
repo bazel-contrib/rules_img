@@ -809,7 +809,7 @@ func applyRegistryTagOperations(ctx context.Context, vfsForOperation func(string
 	}
 
 	g, ctx := errgroup.WithContext(ctx)
-	g.SetLimit(jobs)
+	g.SetLimit(max(jobs, 1)) // a limit of 0 would block forever
 
 	for _, item := range items {
 		item := item

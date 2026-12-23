@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	registryv1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
@@ -432,6 +433,39 @@ func TestDeployChildTagWinsOverDeferredTag(t *testing.T) {
 				t.Errorf("%s did not resolve to the child manifest", tag)
 			}
 		})
+	}
+}
+
+// TestDeployWithoutJobsWritesDeferredTags verifies that --jobs=0, which the
+// uploader accepts, does not block the step that writes the deferred tags.
+func TestDeployWithoutJobsWritesDeferredTags(t *testing.T) {
+	isolateDeployTransport(t)
+	const host = "registry.example"
+	registry := newNaiveRegistry()
+	remote.DefaultTransport = registryFleet{host: registry}.transport()
+
+	layouts, dm, images := buildSharedLayerLayouts(t, host, 1, 1)
+	dm = withDedupSettingsOnEveryOp(t, dm, api.DeduplicatedPushDisabled, "", "")
+	raw, err := json.Marshal(withSigning(t, dm, api.SignConfig{BestEffort: true}))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A blocked errgroup does not react to its context, so wait from outside.
+	done := make(chan error, 1)
+	go func() {
+		done <- DeployWithExtras(t.Context(), raw, DeployOptions{Jobs: 0, OCILayouts: layouts})
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("deploy hangs with --jobs=0")
+	}
+	if _, ok := registry.storedManifestFor(images.repositories[0], "latest"); !ok {
+		t.Errorf("%s:latest was not written", images.repositories[0])
 	}
 }
 
