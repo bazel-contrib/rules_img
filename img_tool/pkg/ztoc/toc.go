@@ -71,7 +71,7 @@ func buildTOC(data []byte) (TOC, Offset, error) {
 			GID:                hdr.Gid,
 			Uname:              hdr.Uname,
 			Gname:              hdr.Gname,
-			ModTime:            hdr.ModTime,
+			ModTime:            hdr.ModTime.UTC(), // independent of the host time zone, unlike soci
 			Devmajor:           hdr.Devmajor,
 			Devminor:           hdr.Devminor,
 			PAXHeaders:         hdr.PAXRecords,
