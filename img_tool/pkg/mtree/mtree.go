@@ -49,6 +49,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -288,11 +289,12 @@ func collectTar(r io.Reader, digester ContentDigester, input int) ([]collectedEn
 // encoding. It replaces go-mtree's Entry.Path() method, which calls
 // filepath.Clean and filepath.Join internally: on Windows those convert '/'
 // to '\', corrupting forward-slash paths written by buildEntry and making the
-// format platform-dependent. This version uses strings.ReplaceAll to undo any
-// '\' → '/' corruption introduced by ParseSpec (parse.go:103) and path.Join
-// (always '/') to reassemble relative paths.
+// format platform-dependent. This version uses filepath.ToSlash to undo the
+// '/' → '\' conversion ParseSpec (parse.go:103) does on Windows, leaving vis
+// escapes intact elsewhere, and path.Join (always '/') to reassemble relative
+// paths.
 func mtreeEntryPath(e *gomtree.Entry) (string, error) {
-	name := strings.ReplaceAll(e.Name, `\`, `/`)
+	name := filepath.ToSlash(e.Name)
 	decoded, err := govis.Unvis(name, gomtree.DefaultVisFlags)
 	if err != nil {
 		return "", err
