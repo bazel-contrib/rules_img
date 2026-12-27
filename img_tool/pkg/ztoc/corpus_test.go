@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"testing"
+	"time"
 )
 
 //go:embed testdata/vectors
@@ -79,6 +80,15 @@ func TestCorpusMatchesSociGolden(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestCorpusMatchesSociGoldenOutsideUTC checks that the ztoc bytes do not depend
+// on the time zone of the build machine.
+func TestCorpusMatchesSociGoldenOutsideUTC(t *testing.T) {
+	local := time.Local
+	t.Cleanup(func() { time.Local = local })
+	time.Local = time.FixedZone("", -5*60*60)
+	TestCorpusMatchesSociGolden(t)
 }
 
 // TestCorpusUnmarshalRoundTrip verifies that decoding a soci golden and
