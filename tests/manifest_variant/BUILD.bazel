@@ -1,0 +1,167 @@
+load("@bazel_skylib//rules:write_file.bzl", "write_file")
+load("@rules_go//go:def.bzl", "go_test")
+load("@rules_img//img:image.bzl", "image_index", "image_manifest")
+load("@rules_img//img:layer.bzl", "image_layer")
+load("@rules_img//img:push.bzl", "image_push")
+
+# gazelle:exclude_from_release
+
+platform(
+    name = "amd64",
+    constraint_values = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+)
+
+platform(
+    name = "amd64_v1",
+    constraint_values = ["//img/constraints/amd64:v1"],
+    parents = [":amd64"],
+)
+
+# Rebasing retains the explicit v1 spelling. The next default target must
+# still be able to select that child through an index.
+image_manifest(
+    name = "baseline",
+    platform = ":amd64_v1",
+)
+
+image_manifest(
+    name = "rebased1",
+    base = ":baseline",
+    platform = ":amd64",
+)
+
+image_index(
+    name = "baseline_index",
+    manifests = [":rebased1"],
+)
+
+image_manifest(
+    name = "default_amd64",
+    base = ":baseline_index",
+    platform = ":amd64",
+)
+
+platform(
+    name = "arm",
+    constraint_values = [
+        "@platforms//cpu:aarch64",
+        "@platforms//os:linux",
+    ],
+)
+
+platform(
+    name = "armv9",
+    constraint_values = ["//img/constraints/arm64:v9"],
+    parents = [":arm"],
+)
+
+image_manifest(
+    name = "requires9",
+    labels = {"marker": "from-v9"},
+    platform = ":armv9",
+)
+
+write_file(
+    name = "payload",
+    out = "payload.txt",
+    content = ["hello"],
+)
+
+image_layer(
+    name = "layer",
+    srcs = {"/payload": ":payload"},
+    compress = "gzip",
+)
+
+image_manifest(
+    name = "rebased8",
+    base = ":requires9",
+    layers = [":layer"],
+    platform = ":arm",
+    soci = "enabled",
+)
+
+image_manifest(
+    name = "actual8",
+    labels = {"marker": "true-v8"},
+    platform = ":arm",
+)
+
+# The first child still requires v9. A v8 consumer must skip it.
+image_index(
+    name = "children",
+    manifests = [
+        ":rebased8",
+        ":actual8",
+    ],
+)
+
+image_manifest(
+    name = "downstream",
+    base = ":children",
+    platform = ":arm",
+)
+
+# Tag expansion reads ImageManifestInfo.variant during analysis. Only build
+# the deploy manifest so the test never contacts a registry.
+image_index(
+    name = "single",
+    manifests = [":rebased8"],
+)
+
+image_push(
+    name = "push",
+    image = ":single",
+    manifest_tags = ["demo-{{.architecture}}-{{.variant}}"],
+    registry = "example.com",
+    repository = "test/variants",
+)
+
+filegroup(
+    name = "deploy",
+    srcs = [":push"],
+    output_group = "deploy_manifest",
+)
+
+filegroup(
+    name = "index",
+    srcs = [":single"],
+    output_group = "root_blob",
+)
+
+[
+    filegroup(
+        name = image + ".descriptor",
+        srcs = [":" + image],
+        output_group = "descriptor",
+    )
+    for image in [
+        "actual8",
+        "default_amd64",
+        "downstream",
+    ]
+]
+
+go_test(
+    name = "manifest_variant_test",
+    size = "small",
+    srcs = ["manifest_variant_test.go"],
+    data = [
+        ":actual8.descriptor",
+        ":default_amd64.descriptor",
+        ":deploy",
+        ":downstream.descriptor",
+        ":index",
+    ],
+    env = {
+        "ACTUAL": "$(rlocationpath :actual8.descriptor)",
+        "DEFAULT_AMD64": "$(rlocationpath :default_amd64.descriptor)",
+        "DEPLOY": "$(rlocationpath :deploy)",
+        "DOWNSTREAM": "$(rlocationpath :downstream.descriptor)",
+        "INDEX": "$(rlocationpath :index)",
+    },
+    deps = ["@rules_go//go/runfiles"],
+)
