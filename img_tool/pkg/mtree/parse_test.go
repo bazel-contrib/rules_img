@@ -3,6 +3,8 @@ package mtree
 import (
 	"archive/tar"
 	"bytes"
+	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -40,5 +42,23 @@ func TestParseEntriesDecodesLink(t *testing.T) {
 	}
 	if l := got["file"].Link; l != "" {
 		t.Errorf("file Link = %q, want empty", l)
+	}
+}
+
+// TestParseEntriesDecodesPath checks that paths with characters that mtree
+// escapes (glob characters, spaces, non-ASCII, backslashes) are read back unchanged.
+func TestParseEntriesDecodesPath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("go-mtree's ParseSpec turns the escapes into path separators on Windows")
+	}
+	for _, name := range []string{"usr/bin/[", "opt/my app/run.sh", "etc/ssl/Főtanúsítvány.crt", `etc/dev-disk\x2d.swap`} {
+		spec := renderString(t, DefaultOptions(), []Input{tarInput(singleFileTar(t, name, "x"))})
+		entries, err := ParseEntries(strings.NewReader(spec))
+		if err != nil {
+			t.Fatalf("ParseEntries: %v", err)
+		}
+		if len(entries) != 1 || entries[0].Path != name {
+			t.Errorf("entries = %+v, want only %q", entries, name)
+		}
 	}
 }
