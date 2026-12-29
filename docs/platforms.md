@@ -72,6 +72,48 @@ See [x86-64 microarchitecture levels](https://en.wikipedia.org/wiki/X86-64#Micro
 
 See `img/constraints/{arch}/BUILD.bazel` for the complete list (or print it with `bazel query @rules_img//img/constraints/...`)
 
+### Inheriting a Base Image Variant
+
+When you supply a single base manifest, `image_manifest` chooses the lowest
+known variant that supports both the base and the target. An explicit base
+variant is preserved when compatibility is unknown. A base without a variant
+uses the target variant, which defaults to `v8` on ARM64.
+
+| ARM64 base | Target | Result |
+|---|---|---|
+| `v9` | `v8` or default | `v9` |
+| `v8.5` | `v9` | `v9` |
+| `v8.6` | `v9` | `v9.1` |
+| `vendor` | `v9` | `vendor` |
+
+The third case follows [containerd's compatibility table](https://github.com/containerd/platforms/blob/v1.0.0-rc.5/compare.go).
+ARM64 `v9` supports `v8.5`, and `v9.1` adds support for `v8.6`.
+
+The resulting variant appears in the image config, descriptor, and
+`ImageManifestInfo.variant`. Per-manifest tag templates use this value too.
+When the base is an index, Bazel selects a compatible child first. A `v8`
+target skips children that require `v9`, even if they were built for a `v8`
+target using a `v9` base. A `v9` target prefers an exact `v9` child, then an
+equivalent spelling such as `v9.0`, before falling back to a compatible `v8.x`.
+
+For AMD64, the default variant and `v1` are equivalent. Index selection
+prefers the exact spelling. On 32-bit ARM, an implicit target means `v7`
+when merging an explicit base variant. A `v6` base therefore produces `v7`,
+while a `v8` base retains `v8`.
+
+When converting an OCI layout, Bazel needs the platform before the build
+action can read the image config. If the source descriptor omits its
+variant, you can supply it in the import rule. For an ARM64 config that
+requires `v9`, use `variant = "v9"` on `image_manifest_from_oci_layout`
+or `"linux/arm64/v9"` in the `manifests` list of `image_index_from_oci_layout`.
+The declared variant must match any explicit descriptor variant and
+support the config variant. The default `v8` would fail this check.
+
+On 32-bit ARM, an OCI layout imported without a variant can contain a
+`v7` config. Building on that layout for `v6` fails because Bazel would
+advertise `v6` in tags for an image that requires `v7`. Declare
+`variant = "v7"` on the imported manifest so Bazel can inherit `v7`.
+
 ### Using Variants with Language Toolchains
 
 When building binaries with language-specific toolchains (Go, Rust, etc.), you need to specify **both** the language toolchain's variant constraint **and** the `rules_img` variant constraint.

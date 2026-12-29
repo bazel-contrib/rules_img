@@ -1,6 +1,7 @@
 package manifest
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -9,12 +10,105 @@ import (
 	specv1 "github.com/opencontainers/image-spec/specs-go/v1"
 )
 
+func TestManifestVariant(t *testing.T) {
+	tests := []struct {
+		name, arch, base, target, want string
+	}{
+		{"arm64 default", "arm64", "", "", "v8"},
+		{"newer base with default target", "arm64", "v9", "", "v9"},
+		{"newer base with explicit target", "arm64", "v9", "v8", "v9"},
+		{"preserve inherited spelling", "arm64", "v9.0", "v8", "v9.0"},
+		{"newer target", "arm64", "v8", "v9", "v9"},
+		{"normalized target", "arm64", "v8", "v9.0", "v9.0"},
+		{"compatible minor", "arm64", "v8.5", "v9", "v9"},
+		{"compatible minor on v9.1", "arm64", "v8.6", "v9.1", "v9.1"},
+		{"incomparable minors", "arm64", "v8.6", "v9", "v9.1"},
+		{"incomparable minors reversed", "arm64", "v9", "v8.6", "v9.1"},
+		{"highest v8 minor", "arm64", "v8.9", "v9.2", "v9.4"},
+		{"unknown base", "arm64", "vendor", "v9", "vendor"},
+		{"unknown target", "arm64", "v9", "v9.99", "v9"},
+		{"no base variant", "amd64", "", "custom", "custom"},
+		{"no target variant", "amd64", "v3", "", "v3"},
+		{"higher amd64 target", "amd64", "v2", "v4", "v4"},
+		{"unknown amd64 target", "amd64", "v2", "v99", "v2"},
+		{"higher arm base", "arm", "v7", "v6", "v7"},
+		{"higher arm target", "arm", "v6", "v7", "v7"},
+		{"implicit arm target with v6 base", "arm", "v6", "", "v7"},
+		{"implicit arm target with v7 base", "arm", "v7", "", "v7"},
+		{"implicit arm target with v8 base", "arm", "v8", "", "v8"},
+		{"implicit arm target without a base variant", "arm", "", "", ""},
+		{"unknown arm target", "arm", "v6", "v9", "v6"},
+		{"unknown architecture variants", "riscv64", "v1", "v2", "v1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			baseJSON, err := json.Marshal(specv1.Platform{OS: "linux", Architecture: tt.arch, Variant: tt.base})
+			if err != nil {
+				t.Fatal(err)
+			}
+			base := writeTestFile(t, dir, "base.json", string(baseJSON))
+			configPath := filepath.Join(dir, "config.json")
+			args := []string{"--architecture", tt.arch, "--base-config", base, "--config", configPath}
+			if tt.target != "" {
+				args = append(args, "--variant", tt.target)
+			}
+			_, descriptor := buildManifest(t, dir, args...)
+			raw, err := os.ReadFile(configPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var config specv1.Platform
+			if err := json.Unmarshal(raw, &config); err != nil {
+				t.Fatal(err)
+			}
+			if got := config.Variant; got != tt.want {
+				t.Errorf("config variant = %q, want %q", got, tt.want)
+			}
+			if descriptor.Platform == nil || descriptor.Platform.Variant != tt.want {
+				t.Errorf("descriptor platform = %+v, want variant %q", descriptor.Platform, tt.want)
+			}
+		})
+	}
+}
+
+func TestRequireVariant(t *testing.T) {
+	// With no variant declared on an ARM layout, Bazel only sees the
+	// target variant. The config becomes available when the action runs.
+	for _, tt := range []struct {
+		base, target string
+		wantErr      bool
+	}{
+		{"", "v6", false},
+		{"v5", "v6", false},
+		{"v6", "v6", false},
+		{"v7", "v6", true},
+		{"v7", "v7", false},
+		{"v7", "", false}, // The implicit ARM target also supports v7.
+	} {
+		t.Run(tt.base+"-as-"+tt.target, func(t *testing.T) {
+			resetManifestFlags()
+			t.Cleanup(resetManifestFlags)
+			architecture, variant, requireVariant = "arm", tt.target, true
+			config := specv1.Image{Platform: specv1.Platform{OS: "linux", Architecture: "arm", Variant: tt.base}}
+			err := overlayNewConfigValues(&config, nil, nil)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("overlayNewConfigValues() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if err == nil && config.Variant != tt.target {
+				t.Errorf("config variant = %q, want advertised variant %q", config.Variant, tt.target)
+			}
+		})
+	}
+}
+
 // resetManifestFlags clears the package-level flag variables so each test case
 // starts from a clean slate (flags must not leak between cases).
 func resetManifestFlags() {
 	operatingSystem = "linux"
 	architecture = "amd64"
 	variant = ""
+	requireVariant = false
 	user = ""
 	env = stringMap{}
 	envFile = ""
