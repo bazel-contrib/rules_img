@@ -1,6 +1,7 @@
 module(
     name = "rules_img",
     version = "0.3.28",
+    bazel_compatibility = [">=8.0.0"],
 )
 
 bazel_dep(name = "bazel_features", version = "1.47.0")
