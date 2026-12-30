@@ -193,7 +193,7 @@ jobs:
         MSYS_NO_PATHCONV: 1
       run: |
         # Inject a copy of the outer rc without the startup lines (the nested
-        # runs cover Bazel 7 and 8, which reject the Bazel 9-only
+        # runs include Bazel 8, which rejects the Bazel 9-only
         # --experimental_remote_repo_contents_cache) and without
         # --remote_download_minimal (the e2e tests read their inner build's
         # outputs from disk).
