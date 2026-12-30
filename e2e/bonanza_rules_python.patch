@@ -1,0 +1,12 @@
+--- python/private/attributes.bzl
++++ python/private/attributes.bzl
+@@ -543 +543 @@
+-AGNOSTIC_BINARY_ATTRS = dicts.add(AGNOSTIC_EXECUTABLE_ATTRS)
++AGNOSTIC_BINARY_ATTRS = dicts.add(AGNOSTIC_EXECUTABLE_ATTRS, {"args": lambda: attrb.StringList()})
+--- python/private/pypi/pip_compile.bzl
++++ python/private/pypi/pip_compile.bzl
+@@ -189,3 +189,3 @@
+         env = select({
+-            "@@platforms//os:windows": {"USERPROFILE": "Z:\\FakeSetuptoolsHomeDirectoryHack"},
++            "@platforms//os:windows": {"USERPROFILE": "Z:\\FakeSetuptoolsHomeDirectoryHack"},
+             "//conditions:default": {},

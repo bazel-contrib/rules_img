@@ -5,10 +5,11 @@ _host_platform_setting = "//command_line_option:host_platform"
 _multiarch_platform = str(Label("//img/private/platforms:multiarch"))
 _index_platform_setting = str(Label("//img/settings:index_platform"))
 
-def _multi_platform_image_transition_impl(_settings, attr):
+# Bonanza requires every declared transition output, including when a
+# manifest or index inherits the incoming platform unchanged.
+def _multi_platform_image_transition_impl(settings, attr):
     if len(attr.platforms) == 0:
-        # No platforms specified, no transition needed
-        return []
+        return {_platforms_setting: settings[_platforms_setting]}
     return {
         str(i): {_platforms_setting: str(platform)}
         for (i, platform) in enumerate(attr.platforms)
@@ -16,7 +17,7 @@ def _multi_platform_image_transition_impl(_settings, attr):
 
 multi_platform_image_transition = transition(
     implementation = _multi_platform_image_transition_impl,
-    inputs = [],
+    inputs = [_platforms_setting],
     outputs = [_platforms_setting],
 )
 
@@ -32,25 +33,24 @@ def _image_index_transition_impl(settings, attr):
         index_platform = settings[_index_platform_setting]
     if index_platform == "multiarch" and hasattr(attr, "platforms") and len(attr.platforms) > 0:
         return {_platforms_setting: _multiarch_platform}
-    return {}
+    return {_platforms_setting: settings[_platforms_setting]}
 
 image_index_transition = transition(
     implementation = _image_index_transition_impl,
-    inputs = [_index_platform_setting],
+    inputs = [_index_platform_setting, _platforms_setting],
     outputs = [_platforms_setting],
 )
 
-def _single_platform_transition_impl(_settings, attr):
+def _single_platform_transition_impl(settings, attr):
     """Transition to a single target platform if specified."""
     if not hasattr(attr, "platform") or not attr.platform:
-        # No platform specified, no transition needed
-        return {}
+        return {_platforms_setting: settings[_platforms_setting]}
 
     return {_platforms_setting: str(attr.platform)}
 
 single_platform_transition = transition(
     implementation = _single_platform_transition_impl,
-    inputs = [],
+    inputs = [_platforms_setting],
     outputs = [_platforms_setting],
 )
 

@@ -38,6 +38,27 @@ filegroup(
     visibility = ["//img/private/release:__subpackages__"],
 )
 
+# Bonanza uploads local_path_override modules from the source tree. The
+# Python fixture also builds rules_img_sbom from source.
+filegroup(
+    name = "bonanza_test_sources",
+    testonly = True,
+    srcs = [
+        "prebuilt_lockfile.json",
+        ":sbom_source_files",
+        ":tool_source_files",
+    ] + glob(
+        [
+            "modules/rules_img_sbom/cmd/**",
+            "modules/rules_img_sbom/go.*",
+            "modules/rules_img_sbom/internal/**",
+            "modules/rules_img_sbom/third_party/**",
+        ],
+        allow_empty = True,
+    ),
+    visibility = ["//e2e:__pkg__"],
+)
+
 # Source files of the independently released modules (the signer plugins and the
 # SBOM toolchain), packaged into their release archives and into the offline BCR
 # the e2e tests consume (see //e2e/sbom). Allowlists: a released module resolves

@@ -15,6 +15,8 @@ load(":integration_test.bzl", "img_integration_tests")
 # gazelle:exclude workspace
 # gazelle:exclude_from_release
 
+ALL_VERSIONS = bazel_binaries.versions.all + ["bonanza"]
+
 TAGS = integration_test_utils.DEFAULT_INTEGRATION_TEST_TAGS + ["requires-network"]
 
 # BUILD/MODULE files of every e2e workspace, consumed by the main-repo
@@ -35,7 +37,7 @@ filegroup(
 
 img_integration_tests(
     name = "go",
-    bazel_versions = bazel_binaries.versions.all,
+    bazel_versions = ALL_VERSIONS,
     tags = TAGS,
     test_runner = "@rules_img_internal_tools//integration_test_runner",
     workspace_files = integration_test_utils.glob_workspace_files("go") + [
@@ -46,7 +48,7 @@ img_integration_tests(
 
 img_integration_tests(
     name = "cc",
-    bazel_versions = bazel_binaries.versions.all,
+    bazel_versions = ALL_VERSIONS,
     tags = TAGS,
     target_compatible_with = ["@platforms//os:linux"],
     test_runner = "@rules_img_internal_tools//integration_test_runner",
@@ -70,7 +72,7 @@ img_integration_tests(
 
 img_integration_tests(
     name = "generic",
-    bazel_versions = bazel_binaries.versions.all,
+    bazel_versions = ALL_VERSIONS,
     tags = TAGS,
     test_runner = "@rules_img_internal_tools//integration_test_runner",
     workspace_files = integration_test_utils.glob_workspace_files("generic") + [
@@ -81,7 +83,7 @@ img_integration_tests(
 
 img_integration_tests(
     name = "js",
-    bazel_versions = bazel_binaries.versions.all,
+    bazel_versions = ALL_VERSIONS,
     tags = TAGS,
     target_compatible_with = select({
         # skip windows due to this issue in aspect_rules_js:
@@ -108,7 +110,7 @@ img_integration_tests(
 
 img_integration_tests(
     name = "python",
-    bazel_versions = bazel_binaries.versions.all,
+    bazel_versions = ALL_VERSIONS,
     tags = TAGS,
     target_compatible_with = select({
         # skip windows due to this issue in aspect_rules_py:
@@ -157,22 +159,22 @@ test_suite(
     tags = TAGS,
     tests = integration_test_utils.bazel_integration_test_names(
         "go",
-        bazel_binaries.versions.all,
+        ALL_VERSIONS,
     ) + integration_test_utils.bazel_integration_test_names(
         "cc",
-        bazel_binaries.versions.all,
+        ALL_VERSIONS,
     ) + integration_test_utils.bazel_integration_test_names(
         "disk",
         ["9.4.0"],
     ) + integration_test_utils.bazel_integration_test_names(
         "generic",
-        bazel_binaries.versions.all,
+        ALL_VERSIONS,
     ) + integration_test_utils.bazel_integration_test_names(
         "js",
-        bazel_binaries.versions.all,
+        ALL_VERSIONS,
     ) + integration_test_utils.bazel_integration_test_names(
         "python",
-        bazel_binaries.versions.all,
+        ALL_VERSIONS,
     ) + integration_test_utils.bazel_integration_test_names(
         "sbom",
         [

@@ -1,0 +1,19 @@
+--- py/private/py_venv/py_venv.bzl
++++ py/private/py_venv/py_venv.bzl
+@@ -448,3 +448,3 @@
+     implementation = _py_venv_binary_impl,
+-    attrs = py_venv_base.attrs | py_venv_base.binary_attrs,
++    attrs = py_venv_base.attrs | py_venv_base.binary_attrs | {"args": attr.string_list()},
+     toolchains = py_venv_base.toolchains,
+--- py/private/interpreter/exclude_feature.bzl
++++ py/private/interpreter/exclude_feature.bzl
+@@ -40 +40 @@
+-    build_setting = config.string(flag = True, allow_multiple = True),
++    build_setting = config.string_list(flag = True, repeatable = True),
+--- py/private/interpreter/BUILD.bazel
++++ py/private/interpreter/BUILD.bazel
+@@ -30,3 +30,3 @@
+     name = "exclude_feature",
+-    build_setting_default = "",
++    build_setting_default = [],
+ )

@@ -101,6 +101,13 @@ bazel_binaries.download(version = "9.4.0")
 bazel_binaries.download(version = "10.0.0rc5")
 use_repo(bazel_binaries, "bazel_binaries", "bazel_binaries_bazelisk", "build_bazel_bazel_10_0_0rc5", "build_bazel_bazel_8_9_0", "build_bazel_bazel_9_4_0")
 
+bonanza_binary = use_repo_rule("//e2e:bonanza.bzl", "bonanza_binary")
+
+bonanza_binary(
+    name = "bonanza",
+    dev_dependency = True,
+)
+
 go_sdk = use_extension(
     "@rules_go//go:extensions.bzl",
     "go_sdk",

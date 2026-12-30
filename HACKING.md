@@ -61,6 +61,41 @@ cd e2e/go && bazel test //...
 cd e2e/go && bazel run //image:push
 ```
 
+#### Bonanza
+
+The C++, generic, Go, JavaScript and Python workspaces each run against one
+checksum-pinned Bonanza release alongside Bazel 8, 9 and 10. Each Bonanza
+test must complete `build //...` and `query @rules_img//...`. The pinned
+client does not implement `test` or `run`.
+
+The managed cluster requires a Linux amd64 or arm64 host with `fuse3`, a
+readable and writable `/dev/fuse` and permission to mount a FUSE filesystem
+as the test user. The tests run locally outside Bazel's sandbox. Each starts
+its own cluster on private Unix sockets and removes its mount and temporary
+storage on exit. Run all five with
+
+```bash
+bazel test //e2e:integration_tests --build_tests_only --test_tag_filters=bonanza \
+  --nocache_test_results --local_test_jobs=1
+```
+
+In GitHub Actions the CI workflow runs these tests on separate Ubuntu VMs
+for merge groups and manual runs. Use `--test_tag_filters=-bonanza` with
+`--build_tests_only` to run just the Bazel integration tests.
+
+To use an existing cluster without mounting FUSE locally, put the cluster's
+[`common:bonanza` settings](https://github.com/bonanzabuild/bonanza/blob/84398c31cbd7f410308840d53ead73ca2ba42a66/docs/building_bb_storage.md)
+and platform settings in a dedicated rc file outside the source tree. Use
+absolute paths. For example, run the Go workspace with
+
+```bash
+bazel test //e2e:go_bazel_bonanza --nocache_test_results \
+  --test_env=BONANZA_BAZELRC=/absolute/path/to/bonanza.bazelrc
+```
+
+This uploads the fixture and its local module sources to the configured
+cluster. Bonanza-specific compatibility patches only affect the staged copy.
+
 ### Development with Source-Built Tools
 
 When developing rules_img, you can use a source-built version of the Go `img` tool instead of prebuilt binaries. This is useful for testing changes to the tool implementation or applying patches. The `img` tool now also provides the image-pulling functionality used by repository rules, so there is a single tool module (`rules_img_tool`) to override.

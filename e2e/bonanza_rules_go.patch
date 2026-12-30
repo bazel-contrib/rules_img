@@ -1,0 +1,6 @@
+--- go/private/rules/binary.bzl
++++ go/private/rules/binary.bzl
+@@ -346,2 +346,3 @@
++            "args": attr.string_list(),
+             "env": attr.string_dict(
+                 doc = """Environment variables to set when the binary is executed with bazel run.
