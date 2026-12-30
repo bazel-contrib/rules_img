@@ -433,7 +433,7 @@
     "@@rules_bazel_integration_test+//:extensions.bzl%bazel_binaries": {
       "general": {
         "bzlTransitiveDigest": "XC9nqZ31LIbq8N7cEK+rYa2iXNQLcJ3cyGWw+zPZlc0=",
-        "usagesDigest": "1Vo3E6Eyg+9PpbKthdiiURXaTsH8d59VmraGo6sXc8E=",
+        "usagesDigest": "mz82AJL/buCFN/eSW8MGNc51nPWprc3BVC/58ml/5uE=",
         "recordedInputs": [
           "REPO_MAPPING:rules_bazel_integration_test+,bazel_skylib bazel_skylib+",
           "REPO_MAPPING:rules_bazel_integration_test+,cgrindel_bazel_starlib cgrindel_bazel_starlib+"
@@ -443,13 +443,6 @@
             "repoRuleId": "@@rules_bazel_integration_test+//bazel_integration_test/private:bazel_binaries.bzl%bazelisk_binary",
             "attributes": {
               "version": "1.26.0"
-            }
-          },
-          "build_bazel_bazel_7_7_3": {
-            "repoRuleId": "@@rules_bazel_integration_test+//bazel_integration_test/private:bazel_binaries.bzl%bazel_binary",
-            "attributes": {
-              "version": "7.7.3",
-              "bazelisk": "@bazel_binaries_bazelisk//:bazelisk"
             }
           },
           "build_bazel_bazel_8_9_0": {
@@ -466,10 +459,10 @@
               "bazelisk": "@bazel_binaries_bazelisk//:bazelisk"
             }
           },
-          "build_bazel_bazel_10_0_0rc4": {
+          "build_bazel_bazel_10_0_0rc5": {
             "repoRuleId": "@@rules_bazel_integration_test+//bazel_integration_test/private:bazel_binaries.bzl%bazel_binary",
             "attributes": {
-              "version": "10.0.0rc4",
+              "version": "10.0.0rc5",
               "bazelisk": "@bazel_binaries_bazelisk//:bazelisk"
             }
           },
@@ -477,12 +470,11 @@
             "repoRuleId": "@@rules_bazel_integration_test+//bazel_integration_test/bzlmod:bazel_binaries.bzl%_bazel_binaries_helper",
             "attributes": {
               "version_to_repo": {
-                "7.7.3": "build_bazel_bazel_7_7_3",
                 "8.9.0": "build_bazel_bazel_8_9_0",
                 "9.4.0": "build_bazel_bazel_9_4_0",
-                "10.0.0rc4": "build_bazel_bazel_10_0_0rc4"
+                "10.0.0rc5": "build_bazel_bazel_10_0_0rc5"
               },
-              "current_version": "7.7.3"
+              "current_version": "8.9.0"
             }
           }
         },
@@ -490,10 +482,9 @@
           "explicitRootModuleDirectDeps": [],
           "explicitRootModuleDirectDevDeps": [
             "bazel_binaries_bazelisk",
-            "build_bazel_bazel_7_7_3",
             "build_bazel_bazel_8_9_0",
             "build_bazel_bazel_9_4_0",
-            "build_bazel_bazel_10_0_0rc4",
+            "build_bazel_bazel_10_0_0rc5",
             "bazel_binaries"
           ],
           "useAllRepos": "NO",
