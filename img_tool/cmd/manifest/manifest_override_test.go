@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	specv1 "github.com/opencontainers/image-spec/specs-go/v1"
 )
@@ -309,4 +310,36 @@ func TestOverlayConfigFromFileOSVersion(t *testing.T) {
 			t.Errorf("OSVersion = %q, want %q", cfg.OSVersion, "10.0.17763.1")
 		}
 	})
+}
+
+func TestOverlayConfigFromFileCreated(t *testing.T) {
+	existing := time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC)
+	fromFragment := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+
+	tests := []struct {
+		name     string
+		fragment string
+		created  *time.Time
+		want     *time.Time
+	}{
+		{"takes created from fragment", `{"created":"2026-01-02T03:04:05Z"}`, nil, &fromFragment},
+		{"fragment replaces existing created", `{"created":"2026-01-02T03:04:05Z"}`, &existing, &fromFragment},
+		{"created missing everywhere", `{}`, nil, nil},
+		{"keeps existing created when fragment omits it", `{}`, &existing, &existing},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			frag := filepath.Join(t.TempDir(), "frag.json")
+			if err := os.WriteFile(frag, []byte(tt.fragment), 0o644); err != nil {
+				t.Fatalf("write fragment: %v", err)
+			}
+			cfg := specv1.Image{Created: tt.created}
+			if err := overlayConfigFromFile(&cfg, frag, false); err != nil {
+				t.Fatalf("overlayConfigFromFile: %v", err)
+			}
+			if !reflect.DeepEqual(cfg.Created, tt.want) {
+				t.Errorf("Created = %v, want %v", cfg.Created, tt.want)
+			}
+		})
+	}
 }

@@ -529,7 +529,7 @@ func overlayConfigFromFile(config *specv1.Image, filePath string, isBase bool) e
 
 	// inherit some fields if this is not a base config
 	if !isBase {
-		if !(config.Created == nil) && !configFragment.Created.IsZero() {
+		if configFragment.Created != nil {
 			config.Created = configFragment.Created
 		}
 		if configFragment.Author != "" {
