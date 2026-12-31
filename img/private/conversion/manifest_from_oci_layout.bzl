@@ -119,6 +119,7 @@ def _image_manifest_from_oci_layout(ctx):
         ImageManifestInfo(
             descriptor = output_descriptor,
             manifest = output_manifest,
+            manifest_annotations = None,
             config = output_config,
             structured_config = {"architecture": architecture, "os": os},
             architecture = architecture,

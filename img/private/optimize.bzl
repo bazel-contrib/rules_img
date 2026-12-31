@@ -151,6 +151,7 @@ def _optimize_manifest(ctx, manifest, settings, manifest_position = None):
         info = ImageManifestInfo(
             descriptor = descriptor_out,
             manifest = manifest_out,
+            manifest_annotations = None,
             config = config_out,
             structured_config = dict(manifest.structured_config),
             architecture = manifest.architecture,

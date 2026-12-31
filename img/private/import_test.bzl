@@ -3,6 +3,7 @@
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("//img/private:import.bzl", "image_import")
+load("//img/private:manifest.bzl", "image_manifest")
 load("//img/private/providers:index_info.bzl", "ImageIndexInfo")
 load("//img/private/providers:manifest_info.bzl", "ImageManifestInfo")
 load("//img/private/providers:pulled_referrers_info.bzl", "PulledReferrersInfo")
@@ -35,8 +36,8 @@ def _image_config(architecture):
         rootfs = dict(type = "layers", diff_ids = [_DIFF_ID]),
     ))
 
-def _image_manifest(config_digest, layer_type = "application/vnd.oci.image.layer.v1.tar+gzip"):
-    return json.encode(dict(
+def _image_manifest(config_digest, layer_type = "application/vnd.oci.image.layer.v1.tar+gzip", annotations = None):
+    manifest = dict(
         schemaVersion = 2,
         mediaType = "application/vnd.oci.image.manifest.v1+json",
         config = dict(
@@ -49,7 +50,10 @@ def _image_manifest(config_digest, layer_type = "application/vnd.oci.image.layer
             digest = _LAYER_DIGEST,
             size = 1,
         )],
-    ))
+    )
+    if annotations != None:
+        manifest["annotations"] = annotations
+    return json.encode(manifest)
 
 # A buildx attestation manifest: an empty config (no rootfs.diff_ids) with in-toto
 # layers. Describing it as an image fails, which is what regressed image_import.
@@ -73,12 +77,14 @@ _ATTESTATION_MANIFEST = json.encode(dict(
 _INDEX = json.encode(dict(
     schemaVersion = 2,
     mediaType = "application/vnd.oci.image.index.v1+json",
+    annotations = {"org.example.scope": "index"},
     manifests = [
         dict(
             mediaType = "application/vnd.oci.image.manifest.v1+json",
             digest = _AMD64_MANIFEST_DIGEST,
             size = 1,
             platform = dict(architecture = "amd64", os = "linux"),
+            annotations = {"org.example.scope": "descriptor"},
         ),
         # No platform in the descriptor: the platform is read from the config.
         # This must not be mistaken for an attestation.
@@ -161,7 +167,7 @@ _STRAY_REFERRER = _referrer(
 
 _BLOBS = {
     _INDEX_DIGEST: _INDEX,
-    _AMD64_MANIFEST_DIGEST: _image_manifest(_AMD64_CONFIG_DIGEST),
+    _AMD64_MANIFEST_DIGEST: _image_manifest(_AMD64_CONFIG_DIGEST, annotations = {"org.example.scope": "manifest"}),
     _AMD64_CONFIG_DIGEST: _image_config("amd64"),
     _ARM64_MANIFEST_DIGEST: _image_manifest(_ARM64_CONFIG_DIGEST),
     _ARM64_CONFIG_DIGEST: _image_config("arm64"),
@@ -190,6 +196,9 @@ def _imports_attestation_manifests_test_impl(ctx):
         for manifest in index_info.manifests
     ]
     asserts.equals(env, ["linux/amd64", "linux/arm64", "unknown/unknown"], platforms)
+
+    # The attestation marker is on the descriptor, not the manifest.
+    asserts.equals(env, {}, index_info.manifests[2].manifest_annotations)
 
     # The attestation's config declares no rootfs layers, so its layer carries no
     # diff_id -- while a real image layer still does.
@@ -223,6 +232,34 @@ def _skips_omitted_manifests_test_impl(ctx):
     return analysistest.end(env)
 
 _skips_omitted_manifests_test = analysistest.make(_skips_omitted_manifests_test_impl)
+
+def _manifest_annotations_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    direct = ctx.attr.direct[ImageManifestInfo]
+    filtered = ctx.attr.filtered[ImageIndexInfo]
+    malformed = ctx.attr.malformed[ImageManifestInfo]
+    built = analysistest.target_under_test(env)[ImageManifestInfo]
+
+    # The same manifest, imported directly and as the only retained child.
+    expected = {"org.example.scope": "manifest"}
+    asserts.equals(env, expected, direct.manifest_annotations)
+    asserts.equals(env, [expected], [m.manifest_annotations for m in filtered.manifests])
+
+    # A non-object is not a known empty map, even if it is an empty list.
+    asserts.equals(env, None, malformed.manifest_annotations)
+
+    # Neither the base's annotations nor the rule attributes are the final map.
+    asserts.equals(env, None, built.manifest_annotations)
+    return analysistest.end(env)
+
+_manifest_annotations_test = analysistest.make(
+    _manifest_annotations_test_impl,
+    attrs = {
+        "direct": attr.label(mandatory = True),
+        "filtered": attr.label(mandatory = True),
+        "malformed": attr.label(mandatory = True),
+    },
+)
 
 def _copies_source_blobs_test_impl(ctx):
     env = analysistest.begin(ctx)
@@ -304,6 +341,7 @@ def _attributes_referrers_by_subject_test_impl(ctx):
     # The referrer's content: an artifact, not an image.
     manifest = sbom.manifest
     asserts.equals(env, "unknown", manifest.os)
+    asserts.equals(env, sbom.annotations, manifest.manifest_annotations)
     asserts.equals(env, {}, manifest.structured_config)
     asserts.equals(env, None, manifest.mtree)
     asserts.equals(env, [_SBOM_LAYER_DIGEST], [json.decode(_layer_metadata_content(env, layer))["digest"] for layer in manifest.layers])
@@ -445,6 +483,35 @@ def import_test_suite(name):
         tags = ["manual"],
     )
 
+    malformed = name + "_malformed_annotations"
+    image_import(
+        name = malformed,
+        digest = _AMD64_MANIFEST_DIGEST,
+        data = {
+            _AMD64_MANIFEST_DIGEST: _image_manifest(_AMD64_CONFIG_DIGEST, annotations = []),
+            _AMD64_CONFIG_DIGEST: _image_config("amd64"),
+        },
+        files = {digest: ":import_testdata/source_blob.json" for digest in source_digests},
+        tags = ["manual"],
+    )
+
+    built = name + "_built"
+    image_manifest(
+        name = built,
+        annotations = {"org.example.scope": "built"},
+        base = ":" + source_subject,
+        tags = ["manual"],
+    )
+    annotations_test = name + "_manifest_annotations_test"
+    _manifest_annotations_test(
+        name = annotations_test,
+        size = "small",
+        direct = ":" + source_subject,
+        filtered = ":" + filtered_subject,
+        malformed = ":" + malformed,
+        target_under_test = ":" + built,
+    )
+
     # The same ZIP blob can be a rootfs layer or an opaque artifact.
     zip_tests = []
     for rootfs in [True, False]:
@@ -542,5 +609,5 @@ def import_test_suite(name):
 
     native.test_suite(
         name = name,
-        tests = [":" + test, ":" + filtered_test, ":" + source_test, ":" + generated_test, ":" + no_referrers_test, ":" + referrers_test, ":" + stray_test] + zip_tests,
+        tests = [":" + test, ":" + filtered_test, ":" + annotations_test, ":" + source_test, ":" + generated_test, ":" + no_referrers_test, ":" + referrers_test, ":" + stray_test] + zip_tests,
     )
