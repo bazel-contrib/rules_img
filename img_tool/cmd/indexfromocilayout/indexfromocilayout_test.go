@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
@@ -54,7 +55,7 @@ func writeLayout(t *testing.T, platforms []platform) string {
 
 // runConvert converts srcLayout into an index for the given platforms and
 // returns the platform of every manifest of the result, in index order.
-func runConvert(t *testing.T, srcLayout string, platforms []platform) []string {
+func runConvert(t *testing.T, srcLayout string, platforms []platform) ([]string, error) {
 	t.Helper()
 	out := t.TempDir()
 
@@ -93,7 +94,7 @@ func runConvert(t *testing.T, srcLayout string, platforms []platform) []string {
 	}
 
 	if err := processOCILayoutIndex(); err != nil {
-		t.Fatalf("processOCILayoutIndex: %v", err)
+		return nil, err
 	}
 
 	raw, err := os.ReadFile(indexOutput)
@@ -112,7 +113,40 @@ func runConvert(t *testing.T, srcLayout string, platforms []platform) []string {
 		}
 		got = append(got, platform{m.Platform.OS, m.Platform.Architecture, m.Platform.Variant}.String())
 	}
-	return got
+	return got, nil
+}
+
+func TestDescriptorVariant(t *testing.T) {
+	for _, tt := range []struct {
+		arch, descriptor, config, declared, wantErr string
+	}{
+		{"arm", "", "v7", "v7", ""},
+		{"arm64", "", "v9", "v9", ""},
+		{"arm", "", "v7", "v6", "config variant"},
+		{"arm64", "", "v9", "", "config variant"}, // Default ARM64 target is v8.
+		{"arm64", "v8", "v9", "v8", "config variant"},
+		{"arm64", "v8", "v8", "v9", "variant mismatch"},
+	} {
+		t.Run(tt.arch+"/"+tt.config+"-as-"+tt.declared, func(t *testing.T) {
+			layer := archivetest.MakeLayer(t, types.OCILayer, archivetest.Entry{Name: "file", Body: "hello"})
+			img := archivetest.MakeImage(t, "linux", tt.arch, tt.config, nil, layer)
+			dir, _ := archivetest.WriteSingleOCITar(t, img, "linux", tt.arch, tt.descriptor)
+			want := platform{os: "linux", arch: tt.arch, variant: tt.declared}
+			got, err := runConvert(t, dir, []platform{want})
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("want error containing %q, got %v", tt.wantErr, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got) != 1 || got[0] != want.String() {
+				t.Errorf("index platforms = %v, want [%s]", got, want)
+			}
+		})
+	}
 }
 
 // TestManifestOrderMatchesRequestedOrder pins the manifest order of a generated
@@ -145,7 +179,10 @@ func TestManifestOrderMatchesRequestedOrder(t *testing.T) {
 			}
 			src := writeLayout(t, platforms)
 			for i := range 50 {
-				got := runConvert(t, src, platforms)
+				got, err := runConvert(t, src, platforms)
+				if err != nil {
+					t.Fatalf("processOCILayoutIndex: %v", err)
+				}
 				if len(got) != len(want) {
 					t.Fatalf("run %d: index has %d manifests, want %d", i, len(got), len(want))
 				}

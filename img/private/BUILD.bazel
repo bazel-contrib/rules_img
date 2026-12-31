@@ -234,6 +234,7 @@ bzl_library(
         "//img/private/common:layout_blob",
         "//img/private/common:transitions",
         "//img/private/config:defs",
+        "//img/private/platforms:matching",
         "//img/private/providers:index_info",
         "//img/private/providers:layer_config_info",
         "//img/private/providers:layers_info",

@@ -95,6 +95,9 @@ Define validation checks to run after command execution. Multiple assertions can
 - `json_field_exists = path, field`: JSON field exists
 - `json_field_equals = path, field, value`: JSON field equals value
 
+Both assertions accept nested fields such as `platform.variant`. A literal key
+containing dots, such as `os.version`, takes precedence.
+
 ```ini
 [assert]
 file_exists = layer.tar.gz

@@ -1,7 +1,7 @@
 """Unit tests for platform spec parsing and index child selection."""
 
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
-load("//img/private/platforms:matching.bzl", "format_platform", "matching_spec_indices", "parse_platform_spec", "select_index_children")
+load("//img/private/platforms:matching.bzl", "compatible_variants", "format_platform", "matching_spec_indices", "merged_variant", "parse_platform_spec", "select_base_manifest", "select_index_children")
 
 _MANIFEST = "application/vnd.oci.image.manifest.v1+json"
 _INDEX = "application/vnd.oci.image.index.v1+json"
@@ -76,6 +76,54 @@ def _matching_test_impl(ctx):
     return unittest.end(env)
 
 _matching_test = unittest.make(_matching_test_impl)
+
+def _variant_test_impl(ctx):
+    env = unittest.begin(ctx)
+
+    # Match the merge cases exercised by TestManifestVariant in the Go tool.
+    for arch, base, target, want in [
+        ("arm64", "v9", "v8", "v9"),
+        ("arm64", "v9.0", "v8", "v9.0"),
+        ("arm64", "v8", "v9", "v9"),
+        ("arm64", "v8.5", "v9", "v9"),
+        ("arm64", "v8.6", "v9.1", "v9.1"),
+        ("arm64", "v8.6", "v9", "v9.1"),
+        ("arm64", "v9", "v8.6", "v9.1"),
+        ("arm64", "v8.9", "v9.2", "v9.4"),
+        ("arm64", "vendor", "v9", "vendor"),
+        ("arm64", "v9", "v9.99", "v9"),
+        ("amd64", "v3", "", "v3"),
+        ("amd64", "v2", "v4", "v4"),
+        ("arm", "", "", ""),
+        ("arm", "v6", "", "v7"),
+        ("arm", "v7", "", "v7"),
+        ("arm", "v8", "", "v8"),
+        ("arm", "v7", "v6", "v7"),
+        ("arm", "v6", "v7", "v7"),
+    ]:
+        asserts.equals(env, want, merged_variant(arch, base, target), "{} base {} target {}".format(arch, base, target))
+
+    asserts.equals(env, ["", "v1"], compatible_variants("amd64", ""))
+    asserts.equals(env, ["v1", ""], compatible_variants("amd64", "v1"))
+    asserts.equals(env, ["", "v7", "v6", "v5"], compatible_variants("arm", ""))
+    asserts.equals(env, ["v9", "v8.5", "v8.4", "v8.3", "v8.2", "v8.1", "v8"], compatible_variants("arm64", "v9"))
+    asserts.equals(env, ["v9.1", "v9", "v8.6"], compatible_variants("arm64", "v9.1")[:3])
+
+    # A v9.0 base rebased onto v8 retains its spelling. Downstream v9
+    # consumers must prefer it to a v8 fallback, but still prefer exact v9.
+    v8 = struct(os = "linux", architecture = "arm64", variant = "v8")
+    alias = struct(os = "linux", architecture = "arm64", variant = "v9.0")
+    v9 = struct(os = "linux", architecture = "arm64", variant = "v9")
+    asserts.equals(env, alias, select_base_manifest([alias], "linux", "arm64", "v9"))
+    asserts.equals(env, v9, select_base_manifest([v9], "linux", "arm64", "v9.0"))
+    asserts.equals(env, v8, select_base_manifest([v8], "linux", "arm64", "v9.0"))
+    asserts.equals(env, alias, select_base_manifest([v8, alias], "linux", "arm64", "v9"))
+    asserts.equals(env, alias, select_base_manifest([v8, alias], "linux", "arm64", "v9.1"))
+    asserts.equals(env, v9, select_base_manifest([v8, alias, v9], "linux", "arm64", "v9"))
+    asserts.equals(env, None, select_base_manifest([alias], "linux", "arm64", "v8"))
+    return unittest.end(env)
+
+_variant_test = unittest.make(_variant_test_impl)
 
 def _matching_spec_indices_test_impl(ctx):
     env = unittest.begin(ctx)
@@ -245,4 +293,5 @@ def matching_test_suite(name):
         _select_index_children_test,
         _select_unmatched_test,
         _select_non_image_children_test,
+        _variant_test,
     )

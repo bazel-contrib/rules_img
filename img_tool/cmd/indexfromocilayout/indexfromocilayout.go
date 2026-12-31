@@ -162,28 +162,8 @@ func processOCILayoutIndex() error {
 			return fmt.Errorf("manifest at index %d in OCI layout has no platform information", i)
 		}
 
-		// Normalize source variant for comparison
-		sourceVariant := ""
-		if sourceManifest.Platform.Variant != "" {
-			sourceVariant = sourceManifest.Platform.Variant
-		} else if sourceManifest.Platform.Architecture == "arm64" {
-			// ARM64 defaults to v8 variant
-			// See: https://github.com/containerd/platforms/blob/2e51fd9435bd985e1753954b24f4b0453f4e4767/platforms.go#L290
-			sourceVariant = "v8"
-		}
-
-		// Validate that the platform matches
-		if sourceManifest.Platform.OS != specifiedOS {
-			return fmt.Errorf("manifest index %d: platform OS mismatch - OCI layout has %s/%s/%s, but %s/%s/%s was specified",
-				i, sourceManifest.Platform.OS, sourceManifest.Platform.Architecture, sourceVariant, specifiedOS, specifiedArch, specifiedVariant)
-		}
-		if sourceManifest.Platform.Architecture != specifiedArch {
-			return fmt.Errorf("manifest index %d: platform architecture mismatch - OCI layout has %s/%s/%s, but %s/%s/%s was specified",
-				i, sourceManifest.Platform.OS, sourceManifest.Platform.Architecture, sourceVariant, specifiedOS, specifiedArch, specifiedVariant)
-		}
-		if sourceVariant != specifiedVariant {
-			return fmt.Errorf("manifest index %d: platform variant mismatch - OCI layout has %s/%s/%s, but %s/%s/%s was specified",
-				i, sourceManifest.Platform.OS, sourceManifest.Platform.Architecture, sourceVariant, specifiedOS, specifiedArch, specifiedVariant)
+		if err := metadata.ValidateDescriptorPlatform(*sourceManifest.Platform, specifiedOS, specifiedArch, specifiedVariant); err != nil {
+			return fmt.Errorf("manifest index %d: %w", i, err)
 		}
 	}
 
@@ -268,29 +248,6 @@ func processOCILayoutIndex() error {
 }
 
 func convertManifest(manifestDesc *specv1.Descriptor, manifestIdx int, arch, operatingSystem, variant, manifestOutput, configOutput, descriptorOutput string) (specv1.Descriptor, error) {
-	// Validate that the manifest descriptor platform matches if it has platform information
-	// (This is a sanity check since we already validated in the caller)
-	if manifestDesc.Platform != nil {
-		if manifestDesc.Platform.OS != operatingSystem {
-			return specv1.Descriptor{}, fmt.Errorf("manifest descriptor OS mismatch: has %s, but %s was requested", manifestDesc.Platform.OS, operatingSystem)
-		}
-		if manifestDesc.Platform.Architecture != arch {
-			return specv1.Descriptor{}, fmt.Errorf("manifest descriptor architecture mismatch: has %s, but %s was requested", manifestDesc.Platform.Architecture, arch)
-		}
-		// Normalize variant for comparison (empty string vs unset)
-		manifestVariant := ""
-		if manifestDesc.Platform.Variant != "" {
-			manifestVariant = manifestDesc.Platform.Variant
-		} else if manifestDesc.Platform.Architecture == "arm64" {
-			// ARM64 defaults to v8 variant
-			// See: https://github.com/containerd/platforms/blob/2e51fd9435bd985e1753954b24f4b0453f4e4767/platforms.go#L290
-			manifestVariant = "v8"
-		}
-		if manifestVariant != variant {
-			return specv1.Descriptor{}, fmt.Errorf("manifest descriptor variant mismatch: has %s, but %s was requested", manifestVariant, variant)
-		}
-	}
-
 	// Read the manifest from blobs
 	manifestBlobPath := filepath.Join(srcDir, "blobs", manifestDesc.Digest.Algorithm().String(), manifestDesc.Digest.Hex())
 	manifestData, err := os.ReadFile(manifestBlobPath)
@@ -315,12 +272,8 @@ func convertManifest(manifestDesc *specv1.Descriptor, manifestIdx int, arch, ope
 		return specv1.Descriptor{}, fmt.Errorf("unmarshaling config: %w", err)
 	}
 
-	// Validate that the config matches the requested platform
-	if config.OS != operatingSystem {
-		return specv1.Descriptor{}, fmt.Errorf("OS mismatch: config has %s, but %s was requested", config.OS, operatingSystem)
-	}
-	if config.Architecture != arch {
-		return specv1.Descriptor{}, fmt.Errorf("architecture mismatch: config has %s, but %s was requested", config.Architecture, arch)
+	if err := metadata.ValidateConfigPlatform(config.Platform, operatingSystem, arch, variant); err != nil {
+		return specv1.Descriptor{}, err
 	}
 
 	// Check layer count

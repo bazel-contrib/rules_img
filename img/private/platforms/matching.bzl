@@ -1,8 +1,8 @@
 """Platform spec parsing and selection of image index children.
 
 Both a requested spec and a candidate platform are normalized before they are compared,
-mirroring containerd. No compatibility vector is applied: asking for `linux/amd64` must
-not download `linux/386`.
+mirroring containerd. Only base selection and variant merging use compatibility
+fallbacks. Filtering downloads by `linux/amd64` must never fetch `linux/386`.
 
 A spec that spells out no variant (`linux/arm64`) matches every variant of that
 OS/architecture; one that does (`linux/arm64/v9`) matches only that variant. That keeps a
@@ -59,6 +59,109 @@ def _normalize_arch(architecture, variant):
             variant = "v" + variant
         return ("arm", variant)
     return (architecture, variant)
+
+# In ascending order within each family. Match containerd/platforms v1.0.0-rc.5
+# (compare.go) and the variants supported by //img/constraints.
+_AMD64 = ["", "v1", "v2", "v3", "v4"]
+_ARM = ["v5", "v6", "", "v7", "v8"]
+_ARM64_V8 = ["v8"] + ["v8.{}".format(i) for i in range(1, 10)]
+_ARM64_V9 = ["v9"] + ["v9.{}".format(i) for i in range(1, 8)]
+
+def compatible_variants(architecture, variant):
+    """Find the base variants supported by a target.
+
+    Args:
+        architecture: Target CPU architecture.
+        variant: Target variant from the Bazel platform constraints.
+
+    Returns:
+        Compatible variants for the same architecture, most specific first.
+    """
+
+    # Prefer the exact spelling over its equivalent baseline. An empty
+    # variant means v1 on amd64 and v7 on 32-bit ARM.
+    if architecture == "amd64" and not variant:
+        return ["", "v1"]
+    if architecture == "arm" and not variant:
+        return ["", "v7", "v6", "v5"]
+    if architecture == "amd64" and variant in _AMD64:
+        return reversed(_AMD64[:_AMD64.index(variant) + 1])
+    if architecture == "arm" and variant in _ARM:
+        return reversed(_ARM[:_ARM.index(variant) + 1])
+    if architecture == "arm64":
+        if variant in _ARM64_V8:
+            return reversed(_ARM64_V8[:_ARM64_V8.index(variant) + 1])
+        if variant in _ARM64_V9:
+            # v9.x supports v9.0 through v9.x and v8.0 through v8.(5+x).
+            minor = _ARM64_V9.index(variant)
+            return reversed(_ARM64_V9[:minor + 1]) + reversed(_ARM64_V8[:minor + 6])
+    return [variant]
+
+def select_base_manifest(manifests, os, architecture, variant):
+    """Pick the best compatible child without changing its variant spelling.
+
+    Args:
+        manifests: ImageManifestInfo providers from the base index.
+        os: Target operating system.
+        architecture: Target CPU architecture.
+        variant: Target variant from the Bazel platform constraints.
+
+    Returns:
+        The selected manifest, or None if no child is compatible.
+    """
+    exact = {}
+    normalized = {}
+    for manifest in manifests:
+        if manifest.os == os and manifest.architecture == architecture:
+            if manifest.variant == variant:
+                return manifest
+            exact.setdefault(manifest.variant, manifest)
+            normalized.setdefault(_normalize_arch(architecture, manifest.variant), manifest)
+
+    # At each compatibility level prefer an exact spelling, then an alias
+    # (e.g. arm64/v9.0 for v9), before considering a lower variant.
+    _, variant = _normalize_arch(architecture, variant)
+    for candidate in compatible_variants(architecture, variant):
+        if candidate in exact:
+            return exact[candidate]
+        key = _normalize_arch(architecture, candidate)
+        if key in normalized:
+            return normalized[key]
+    return None
+
+def merged_variant(architecture, base, target):
+    """Resolve the variant during analysis, mirroring metadata.MergedVariant in img.
+
+    Args:
+        architecture: CPU architecture shared by the base and target.
+        base: Variant declared by the base image, if any.
+        target: Target variant from the Bazel platform constraints.
+
+    Returns:
+        The lowest known variant supporting both inputs, or the explicit base
+        variant when compatibility is unknown.
+    """
+    if not base or base == target:
+        return target
+    if architecture == "arm" and not target:
+        target = "v7"
+    if not target:
+        return base
+
+    _, base_variant = _normalize_arch(architecture, base)
+    if architecture == "arm64" and not base_variant:
+        base_variant = "v8"
+    if base_variant in compatible_variants(architecture, target):
+        return target
+
+    # Two arm64 variants can be incomparable, e.g. v8.6 and v9. Pick the
+    # first known variant supporting both. Preserve an unknown base verbatim.
+    if architecture == "arm64" and target not in compatible_variants(architecture, base_variant):
+        for candidate in _ARM64_V9:
+            supported = compatible_variants(architecture, candidate)
+            if base_variant in supported and target in supported:
+                return candidate
+    return base
 
 def _normalize_platform(os, architecture, variant):
     (architecture, variant) = _normalize_arch(architecture, variant)

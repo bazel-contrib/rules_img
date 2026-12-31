@@ -553,6 +553,20 @@ func (tf *TestFramework) readTarEntries(tarPath string) (map[string]*TarEntryInf
 	return entries, nil
 }
 
+// jsonField accepts nested paths like platform.variant. Check the literal
+// key first because OCI fields such as os.version contain dots.
+func jsonField(obj map[string]any, field string) (any, bool) {
+	if value, ok := obj[field]; ok {
+		return value, true
+	}
+	key, rest, nested := strings.Cut(field, ".")
+	child, ok := obj[key].(map[string]any)
+	if !nested || !ok {
+		return nil, false
+	}
+	return jsonField(child, rest)
+}
+
 func (tf *TestFramework) checkAssertion(assertion AssertionSpec, result *CommandResult) error {
 	switch assertion.Type {
 	case "file_exists":
@@ -745,7 +759,7 @@ func (tf *TestFramework) checkAssertion(assertion AssertionSpec, result *Command
 			return fmt.Errorf("file %s is not valid JSON: %w", assertion.Path, err)
 		}
 		field := assertion.Content
-		value, exists := jsonData[field]
+		value, exists := jsonField(jsonData, field)
 		if !exists {
 			errMsg := fmt.Sprintf("JSON field %s does not exist in file %s", field, assertion.Path)
 			if tf.Verbose {
@@ -774,7 +788,7 @@ func (tf *TestFramework) checkAssertion(assertion AssertionSpec, result *Command
 			return fmt.Errorf("file %s is not valid JSON: %w", assertion.Path, err)
 		}
 		field := assertion.Content
-		if _, exists := jsonData[field]; !exists {
+		if _, exists := jsonField(jsonData, field); !exists {
 			return fmt.Errorf("JSON field %s does not exist in file %s", field, assertion.Path)
 		}
 	case "stdout_matches_regex", "stderr_matches_regex":

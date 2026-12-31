@@ -19,12 +19,14 @@ import (
 
 	"github.com/bazel-contrib/rules_img/img_tool/pkg/api"
 	"github.com/bazel-contrib/rules_img/img_tool/pkg/kvfile"
+	"github.com/bazel-contrib/rules_img/img_tool/pkg/metadata"
 )
 
 var (
 	operatingSystem           string
 	architecture              string
 	variant                   string
+	requireVariant            bool
 	layerFromMetadataArgs     fileList
 	configFragment            string
 	configMediaType           string
@@ -78,7 +80,8 @@ func ManifestProcess(_ context.Context, args []string) {
 	}
 	flagSet.StringVar(&operatingSystem, "os", "linux", `The operating system of the image. Defaults to linux.`)
 	flagSet.StringVar(&architecture, "architecture", "amd64", `The architecture of the image. Defaults to amd64.`)
-	flagSet.StringVar(&variant, "variant", "", `The platform variant (e.g., v3 for amd64/v3, v8 for arm64/v8).`)
+	flagSet.StringVar(&variant, "variant", "", `The target platform variant (e.g., v3 for amd64/v3, v8 for arm64/v8). A merged image requires support for both base and target variants. If compatibility is unknown, the base variant is retained.`)
+	flagSet.BoolVar(&requireVariant, "require-variant", false, `Use the specified variant as the final variant and fail if it cannot support the base config.`)
 	flagSet.Var(&layerFromMetadataArgs, "layer-from-metadata", `Ordered list of layer metadata files that will make up the image, as produced by "img layer --metadata".`)
 	flagSet.StringVar(&configFragment, "config-fragment", "", `A JSON file containing a config fragment to be merged into the final config. This is useful for adding custom labels or other metadata to the image. When --config-media-type is set to a non-OCI type (e.g. application/vnd.cncf.helm.config.v1+json for Helm), this file is used as the entire config blob as-is.`)
 	flagSet.StringVar(&configMediaType, "config-media-type", "", `Override the config blob media type. When set to application/vnd.oci.empty.v1+json, --config-fragment is optional; if omitted, an empty JSON config descriptor is produced with inlined data. For other non-OCI types (e.g. application/vnd.cncf.helm.config.v1+json for Helm charts), --config-fragment is required and used verbatim as the config blob with no OCI image structure.`)
@@ -168,6 +171,7 @@ func ManifestProcess(_ context.Context, args []string) {
 		createdTime = ct
 	}
 
+	descriptorVariant := variant
 	var configRaw []byte
 	if configMediaType == "" {
 		configMediaType = specv1.MediaTypeImageConfig
@@ -178,6 +182,7 @@ func ManifestProcess(_ context.Context, args []string) {
 			os.Exit(1)
 		}
 
+		descriptorVariant = config.Variant
 		configRaw, err = json.Marshal(config)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Failed to marshal config: %v\n", err)
@@ -315,7 +320,7 @@ func ManifestProcess(_ context.Context, args []string) {
 		platform := &specv1.Platform{
 			Architecture: architecture,
 			OS:           operatingSystem,
-			Variant:      variant,
+			Variant:      descriptorVariant,
 		}
 		// The EROFS layer spec wants the feature declared on the index's platform
 		// descriptor as well as in the config, so an index can be filtered without
@@ -450,6 +455,9 @@ func overlayConfigFromFile(config *specv1.Image, filePath string, isBase bool) e
 	if configFragment.Architecture != "" {
 		config.Architecture = configFragment.Architecture
 	}
+	if isBase {
+		config.Variant = configFragment.Variant
+	}
 	if configFragment.OSVersion != "" {
 		config.OSVersion = configFragment.OSVersion
 	}
@@ -553,11 +561,15 @@ func overlayNewConfigValues(config *specv1.Image, layers []api.Descriptor, templ
 	if config.Architecture == "" {
 		config.Architecture = architecture
 	}
-	if config.Variant != "" && variant != "" && config.Variant != variant {
-		return fmt.Errorf("variant mismatch: %s != %s", config.Variant, variant)
-	}
-	if config.Variant == "" {
+	if requireVariant {
+		// Bazel already resolved the variant for tags, SOCI and downstream
+		// selection. An opaque base config must not raise it here.
+		if err := metadata.ValidateConfigPlatform(config.Platform, operatingSystem, architecture, variant); err != nil {
+			return err
+		}
 		config.Variant = variant
+	} else {
+		config.Variant = metadata.MergedVariant(config.Platform, variant)
 	}
 
 	// Set the rootfs struct

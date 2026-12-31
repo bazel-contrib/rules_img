@@ -154,26 +154,10 @@ func processOCILayout() error {
 		return fmt.Errorf("finding manifest for platform: %w", err)
 	}
 
-	// Validate that the manifest descriptor platform matches if it has platform information
-	// (single-platform OCI layouts from image_manifest may not have platform in the descriptor)
+	// Single-platform layouts from image_manifest can omit the entire platform.
 	if manifestDesc.Platform != nil {
-		if manifestDesc.Platform.OS != operatingSystem {
-			return fmt.Errorf("manifest descriptor OS mismatch: has %s, but %s was requested", manifestDesc.Platform.OS, operatingSystem)
-		}
-		if manifestDesc.Platform.Architecture != architecture {
-			return fmt.Errorf("manifest descriptor architecture mismatch: has %s, but %s was requested", manifestDesc.Platform.Architecture, architecture)
-		}
-		// Normalize variant for comparison (empty string vs unset)
-		manifestVariant := ""
-		if manifestDesc.Platform.Variant != "" {
-			manifestVariant = manifestDesc.Platform.Variant
-		} else if manifestDesc.Platform.Architecture == "arm64" {
-			// ARM64 defaults to v8 variant
-			// See: https://github.com/containerd/platforms/blob/2e51fd9435bd985e1753954b24f4b0453f4e4767/platforms.go#L290
-			manifestVariant = "v8"
-		}
-		if manifestVariant != variant {
-			return fmt.Errorf("manifest descriptor variant mismatch: has %s, but %s was requested", manifestVariant, variant)
+		if err := metadata.ValidateDescriptorPlatform(*manifestDesc.Platform, operatingSystem, architecture, variant); err != nil {
+			return err
 		}
 	}
 
@@ -201,12 +185,8 @@ func processOCILayout() error {
 		return fmt.Errorf("unmarshaling config: %w", err)
 	}
 
-	// Validate that the config matches the requested platform
-	if config.OS != operatingSystem {
-		return fmt.Errorf("OS mismatch: config has %s, but %s was requested", config.OS, operatingSystem)
-	}
-	if config.Architecture != architecture {
-		return fmt.Errorf("architecture mismatch: config has %s, but %s was requested", config.Architecture, architecture)
+	if err := metadata.ValidateConfigPlatform(config.Platform, operatingSystem, architecture, variant); err != nil {
+		return err
 	}
 
 	// Check that the number of layers matches
@@ -294,23 +274,23 @@ func processOCILayout() error {
 }
 
 func findManifestForPlatform(index *specv1.Index, arch, os, variant string) (*specv1.Descriptor, error) {
-	// First try to find a manifest with matching platform information
+	// Prefer an exact match even if an earlier descriptor omits the variant.
+	var fallback *specv1.Descriptor
 	for i := range index.Manifests {
 		desc := &index.Manifests[i]
-		if desc.Platform != nil && desc.Platform.Architecture == arch && desc.Platform.OS == os {
-			// Normalize variant for comparison (empty string vs unset)
-			descVariant := ""
-			if desc.Platform.Variant != "" {
-				descVariant = desc.Platform.Variant
-			} else if desc.Platform.Architecture == "arm64" {
-				// ARM64 defaults to v8 variant
-				// See: https://github.com/containerd/platforms/blob/2e51fd9435bd985e1753954b24f4b0453f4e4767/platforms.go#L290
-				descVariant = "v8"
-			}
-			if descVariant == variant {
-				return desc, nil
-			}
+		p := desc.Platform
+		if p == nil || p.Architecture != arch || p.OS != os {
+			continue
 		}
+		if p.Variant == variant {
+			return desc, nil
+		}
+		if p.Variant == "" && fallback == nil {
+			fallback = desc
+		}
+	}
+	if fallback != nil {
+		return fallback, nil
 	}
 
 	// If no platform-specific manifest found, and there's exactly one manifest,
