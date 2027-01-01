@@ -187,6 +187,7 @@ def build_manifest_info(ctx, outs, layer_infos, *, os, architecture, variant, st
     return ImageManifestInfo(
         descriptor = outs.descriptor,
         manifest = outs.manifest,
+        manifest_annotations = None,
         config = outs.config,
         structured_config = structured_config if structured_config != None else {"architecture": architecture, "os": os},
         architecture = architecture,

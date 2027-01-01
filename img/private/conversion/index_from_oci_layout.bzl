@@ -170,6 +170,7 @@ def _image_index_from_oci_layout(ctx):
         manifest_infos.append(ImageManifestInfo(
             descriptor = info["descriptor"],
             manifest = info["manifest"],
+            manifest_annotations = None,
             config = info["config"],
             structured_config = {"architecture": info["arch"], "os": info["os"]},
             architecture = info["arch"],

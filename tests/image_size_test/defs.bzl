@@ -16,6 +16,7 @@ def _opaque_layer_impl(ctx):
         ztoc = None,
     )
     return [ImageManifestInfo(
+        manifest_annotations = None,
         architecture = "arm64",
         os = "linux",
         variant = "",

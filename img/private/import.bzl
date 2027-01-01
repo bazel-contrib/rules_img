@@ -285,9 +285,11 @@ def _build_manifest_info(ctx, blobs, digest, descriptor = None, index_position =
     # per-layer mtree) of one manifest in an index does not collide with another's.
     mtree_name = ctx.attr.name if index_position == None else "{}_{}".format(ctx.attr.name, index_position)
 
+    annotations = manifest.get("annotations", {})
     return ImageManifestInfo(
         descriptor = _write_manifest_descriptor(ctx, digest, manifest, platform, descriptor, index_position),
         manifest = manifest_file,
+        manifest_annotations = annotations if type(annotations) == "dict" else None,
         config = config_file,
         structured_config = config,
         architecture = platform.get("architecture", "unknown"),

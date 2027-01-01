@@ -6,7 +6,11 @@ Information about a single-platform container image (manifest, config, and layer
 
 FIELDS = dict(
     descriptor = "File containing the descriptor of the manifest.",
-    manifest = "File containing the raw image manifest (application/vnd.oci.image.index.v1+json).",
+    manifest = "File containing the raw image manifest (application/vnd.oci.image.manifest.v1+json).",
+    manifest_annotations = """\
+The manifest's own top-level `annotations` dict, not annotations on its descriptor or index.
+An imported manifest without `annotations` has `{}`. `None` means unknown during analysis,
+for example when the value is not an object or `image_manifest` builds the manifest.""",
     config = "File containing the raw image config (application/vnd.oci.image.config.v1+json).",
     structured_config = "(Partial) image config with values known in the analysis phase.",
     architecture = "The CPU architecture this image runs on.",

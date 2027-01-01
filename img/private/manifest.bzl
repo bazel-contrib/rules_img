@@ -563,6 +563,7 @@ def _image_manifest_impl(ctx):
     manifest_info_provider = ImageManifestInfo(
         descriptor = descriptor_out,
         manifest = manifest_out,
+        manifest_annotations = None,
         config = config_out,
         structured_config = structured_config,
         architecture = arch,

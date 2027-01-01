@@ -449,6 +449,12 @@ will resolve the tag to a digest at fetch time and print a warning.
 
 By default, all child manifests of a multi-platform image index are downloaded. Use the
 `platforms` attribute to restrict the pull to the platforms you build for.
+
+During analysis, `ImageManifestInfo.manifest_annotations` gives the manifest's own
+`annotations` dict (`{}` if absent). For an index, read this field on each retained child
+in `ImageIndexInfo.manifests`. It does not include index or descriptor annotations.
+`None` means unknown, for example when the value is not an object or `image_manifest`
+builds the manifest. Load both providers from `@rules_img//img:providers.bzl`.
 """,
     attrs = {
         "registry": attr.string(

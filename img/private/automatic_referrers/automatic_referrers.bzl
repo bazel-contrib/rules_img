@@ -342,6 +342,7 @@ def _wrap_artifact(ctx, artifact, subject_descriptor, suffix):
     return ImageManifestInfo(
         descriptor = descriptor_out,
         manifest = manifest_out,
+        manifest_annotations = None,
         config = config_out,
         structured_config = {},
         architecture = "unknown",
