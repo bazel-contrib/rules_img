@@ -521,6 +521,13 @@ func DeployWithExtras(ctx context.Context, rawRequest []byte, opts DeployOptions
 		return fmt.Errorf("no push, load, or registry_tag operations found in deploy manifest")
 	}
 
+	// Defer tags for signed images to registry_tag operations so they are written
+	// after signing. The --sink path handled above writes everything locally
+	// before finalizing, so tag ordering does not matter there.
+	var pushExtraTags []string
+	ops, pushExtraTags = deferSignedTags(ops, opts.AdditionalTags, opts.SignForce)
+	pushOperations, registryTagOperations = ops.pushes, ops.tags
+
 	// check if any operation requires a blob cache endpoint
 	var blobcacheClient blobcache.BlobsClient
 	haveBlobCacheCient := false
@@ -673,8 +680,8 @@ func DeployWithExtras(ctx context.Context, rawRequest []byte, opts DeployOptions
 		if opts.OverrideRepository != "" {
 			uploadBuilder = uploadBuilder.WithOverrideRepository(opts.OverrideRepository)
 		}
-		if len(opts.AdditionalTags) > 0 {
-			uploadBuilder = uploadBuilder.WithExtraTags(opts.AdditionalTags)
+		if len(pushExtraTags) > 0 {
+			uploadBuilder = uploadBuilder.WithExtraTags(pushExtraTags)
 		}
 		uploader := uploadBuilder.Build()
 
@@ -747,9 +754,10 @@ func DeployWithExtras(ctx context.Context, rawRequest []byte, opts DeployOptions
 	return nil
 }
 
-// applyRegistryTagOperations writes the pre-expanded tags from registry_tag
-// ops onto manifests already pushed by a preceding push op. Under the `bes`
-// strategy the BES syncer is responsible for this, so we no-op.
+// applyRegistryTagOperations writes tags from registry_tag ops (including tags
+// deferred by deferSignedTags) onto manifests pushed by an earlier push op. If
+// multiple ops target the same tag, it is written once using the last op. Under
+// the `bes` strategy the BES syncer is responsible for this, so we no-op.
 func applyRegistryTagOperations(ctx context.Context, vfsForOperation func(string, api.BaseCommandOperation) *deployvfs.VFS, pusher *remote.Pusher, ops []api.IndexedRegistryTagDeployOperation, strategy, overrideRegistry, overrideRepository string, jobs int) ([]string, error) {
 	if strategy == "bes" {
 		return nil, nil
@@ -761,6 +769,7 @@ func applyRegistryTagOperations(ctx context.Context, vfsForOperation func(string
 	}
 	var items []pushItem
 	var tagNames []string
+	itemOf := map[string]int{}
 
 	for _, op := range ops {
 		opRegistry := op.Registry
@@ -786,6 +795,11 @@ func applyRegistryTagOperations(ctx context.Context, vfsForOperation func(string
 			if err != nil {
 				return nil, fmt.Errorf("creating registry_tag ref %q: %w", tag, err)
 			}
+			if i, ok := itemOf[ref.Name()]; ok {
+				items[i].taggable = taggable
+				continue
+			}
+			itemOf[ref.Name()] = len(items)
 			items = append(items, pushItem{ref: ref, taggable: taggable})
 			tagNames = append(tagNames, baseRef+":"+tag)
 		}
@@ -795,7 +809,7 @@ func applyRegistryTagOperations(ctx context.Context, vfsForOperation func(string
 	}
 
 	g, ctx := errgroup.WithContext(ctx)
-	g.SetLimit(jobs)
+	g.SetLimit(max(jobs, 1)) // a limit of 0 would block forever
 
 	for _, item := range items {
 		item := item
