@@ -1,9 +1,9 @@
 module(
     name = "rules_img_sbom",
-    version = "0.0.2",
+    version = "0.0.3",
 )
 
-bazel_dep(name = "rules_img", version = "0.3.28")
+bazel_dep(name = "rules_img", version = "0.3.29")
 bazel_dep(name = "bazel_skylib", version = "1.9.2")
 bazel_dep(name = "platforms", version = "1.0.0")
 
@@ -89,7 +89,7 @@ go_deps_dev.module_override(
 )
 
 bazel_dep(name = "package_metadata", version = "0.0.13", dev_dependency = True)
-bazel_dep(name = "rules_img_tool", version = "0.3.26", dev_dependency = True)
+bazel_dep(name = "rules_img_tool", version = "0.3.29", dev_dependency = True)
 
 local_path_override(
     module_name = "rules_img",
