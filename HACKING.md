@@ -160,6 +160,21 @@ When adding new public rules:
 
 ## Common Development Tasks
 
+### Creating release tags
+
+After merging the version bumps, open **Actions → Create release tags → Run workflow**
+on `main`. Select the components to release. Each tag uses the version in the
+component's `MODULE.bazel`. The `rules_img` release also covers `img_tool`.
+
+The workflow checks the whole selection before pushing any tags. An existing tag
+or GitHub release (including a draft) blocks the batch. The selected releases run
+independently, so if a module needs a new `rules_img` version in the Bazel Central
+Registry, release `rules_img` first and select the dependent module in a later run.
+
+The workflow starts the existing release workflows at the new tags. Check their
+individual runs for build and publication status. If a dispatch fails after the
+push, the log prints the `gh workflow run` commands to retry it.
+
 ### Adding a New Compression Algorithm
 
 1. Implement the compressor in `img_tool/pkg/compress/`
