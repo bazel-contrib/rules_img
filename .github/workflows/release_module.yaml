@@ -18,6 +18,8 @@
 # our own makes slsa-verifier reject it as an "untrusted reusable workflow".
 name: Release module
 on:
+  # tag.yaml dispatches this workflow at the newly created tag.
+  workflow_dispatch:
   push:
     tags:
       - "rules_img_signer_cosign-v*.*.*"
@@ -29,6 +31,7 @@ permissions:
   contents: write
 jobs:
   meta:
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     outputs:
       module: ${{ steps.meta.outputs.module }}
