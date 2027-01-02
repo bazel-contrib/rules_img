@@ -6,8 +6,10 @@ before toolchains are resolved, so it can't be skipped altogether.
 """
 
 load("@bazel_features//:features.bzl", "bazel_features")
-load("@package_metadata//:defs.bzl", "PackageAttributeInfo", "PackageMetadataInfo")
+load("@package_metadata//:defs.bzl", "PackageAttributeInfo", "PackageMetadataInfo", "package_metadata_common")
 load("@package_metadata//licenses/providers:license_kind_info.bzl", "LicenseKindInfo")
+load("@supply_chain_tools//gather_metadata:core.bzl", "gather_metadata_info_common", "should_traverse")
+load("@supply_chain_tools//gather_metadata:providers.bzl", "TransitiveMetadataInfo", "null_transitive_metadata_info")
 load("//img/private/common:build.bzl", "TOOLCHAIN")
 load("//img/private/common:layer_helper.bzl", "allow_tar_files", "extension_to_compression")
 load("//img/private/providers:automatic_referrers_info.bzl", "BaseSbomInfo", "ImageSbomInfo", "LayerScanInfo")
@@ -16,8 +18,6 @@ load("//img/private/providers:layers_info.bzl", "LayersInfo")
 load("//img/private/providers:manifest_info.bzl", "ImageManifestInfo")
 load("//img/private/providers:pull_info.bzl", "PullInfo")
 load("//img/private/providers:pulled_referrers_info.bzl", "PulledReferrersInfo")
-load("//img/private/supply_chain_tools/gather_metadata:core.bzl", "gather_metadata_info_common", "should_traverse")
-load("//img/private/supply_chain_tools/gather_metadata:providers.bzl", "TransitiveMetadataInfo", "null_transitive_metadata_info")
 
 AUTOMATIC_REFERRERS_TOOLCHAIN = str(Label("//img:automatic_referrers_toolchain_type"))
 
@@ -37,6 +37,33 @@ def automatic_referrers_toolchain(ctx):
         return None
     return toolchain.automatic_referrers
 
+_METADATA_TOOLCHAIN = str(Label("//img:package_metadata_toolchain_type"))
+
+def _metadata_context(ctx, label):
+    toolchain = ctx.toolchains[_METADATA_TOOLCHAIN]
+    if not toolchain:
+        return ctx
+    overrides = package_metadata_common.get_package_metadata(
+        toolchain = toolchain,
+        label = label,
+        package_metadata = [],
+    )
+    if not overrides:
+        return ctx
+    if len(overrides) > 1:
+        fail("Multiple package metadata overrides match {}. The SBOM graph accepts one package per target.".format(label))
+
+    # supply_chain_tools 0.0.4 reads providers directly from the rule's
+    # package_metadata attribute. Substitute only that input, so it still
+    # traverses the actual rule's dependencies, even on a previously bare leaf.
+    attrs = {key: getattr(ctx.rule.attr, key) for key in dir(ctx.rule.attr)}
+    attrs["package_metadata"] = [{PackageMetadataInfo: overrides[0]}]
+    return struct(
+        bin_dir = ctx.bin_dir,
+        configuration = ctx.configuration,
+        rule = struct(kind = ctx.rule.kind, attr = struct(**attrs)),
+    )
+
 def _metadata_aspect_impl(target, ctx):
     if ctx.toolchains[AUTOMATIC_REFERRERS_TOOLCHAIN] == None:
         return [null_transitive_metadata_info]
@@ -44,7 +71,7 @@ def _metadata_aspect_impl(target, ctx):
     # The implementation of @supply_chain_tools//gather_metadata:gather_metadata.bzl%gather_metadata_info.
     return gather_metadata_info_common(
         target,
-        ctx,
+        _metadata_context(ctx, target.label),
         want_providers = [PackageAttributeInfo, PackageMetadataInfo, LicenseKindInfo],
         provider_factory = TransitiveMetadataInfo,
         null_provider_instance = null_transitive_metadata_info,
@@ -67,7 +94,10 @@ but a no-op without an automatic referrers toolchain.""",
     attr_aspects = _metadata_propagation if bazel_features.rules.aspect_propagation_context else ["*"],
     provides = [TransitiveMetadataInfo],
     apply_to_generating_rules = True,
-    toolchains = [OPTIONAL_AUTOMATIC_REFERRERS_TOOLCHAIN],
+    toolchains = [
+        OPTIONAL_AUTOMATIC_REFERRERS_TOOLCHAIN,
+        config_common.toolchain_type(_METADATA_TOOLCHAIN, mandatory = False),
+    ],
 )
 
 _NO_BASE_SBOM = BaseSbomInfo(image_sbom = None, referrers = None, index_info = None, pull_info = None, position = None, children = None)

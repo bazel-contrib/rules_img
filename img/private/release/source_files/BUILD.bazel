@@ -26,7 +26,6 @@ release_files = [
     "//img/private/providers:all_files",
     "//img/private/repository_rules:all_files",
     "//img/private/settings:all_files",
-    "//img/private/supply_chain_tools/gather_metadata:all_files",
     "//img/pull:all_files",
     "//img/settings:all_files",
     "//img/util:all_files",

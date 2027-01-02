@@ -58,6 +58,7 @@
     "https://bcr.bazel.build/modules/bazel_features/1.42.1/MODULE.bazel": "275a59b5406ff18c01739860aa70ad7ccb3cfb474579411decca11c93b951080",
     "https://bcr.bazel.build/modules/bazel_features/1.43.0/MODULE.bazel": "defa2226f06ba20550d6548c3a2ea2a7929634437a52973869c20c225450eb91",
     "https://bcr.bazel.build/modules/bazel_features/1.45.0/MODULE.bazel": "7daec6d87ab0703417486d4cb948af0b06f55d4d7c08cbb5978c80e79b538edf",
+    "https://bcr.bazel.build/modules/bazel_features/1.46.0/MODULE.bazel": "3371af60ed64c67aa05401c08005e6b0418433b2a18712994e17300f0a610b2a",
     "https://bcr.bazel.build/modules/bazel_features/1.47.0/MODULE.bazel": "e34df3cb35b1684cfa69923a61ae3803595babd3942cd306a488d51400886b30",
     "https://bcr.bazel.build/modules/bazel_features/1.50.0/MODULE.bazel": "2083ef9c7a469f520890483ccf8e0189d6e71e2117e7752e15e6554433d5ae3e",
     "https://bcr.bazel.build/modules/bazel_features/1.50.0/source.json": "e0ee3debde2789ff56e4452e612d126925ba9ab64d4bde79c67f099d2902df9b",
@@ -108,6 +109,7 @@
     "https://bcr.bazel.build/modules/gazelle/0.44.0/MODULE.bazel": "fd3177ca0938da57a1e416cad3f39b9c4334defbc717e89aba9d9ddbbb0341da",
     "https://bcr.bazel.build/modules/gazelle/0.47.0/MODULE.bazel": "b61bb007c4efad134aa30ee7f4a8e2a39b22aa5685f005edaa022fbd1de43ebc",
     "https://bcr.bazel.build/modules/gazelle/0.51.3/MODULE.bazel": "618a729142f66de1e2cb776d026413763be5b80d5e3d29ffb9d3d90c5defde90",
+    "https://bcr.bazel.build/modules/gazelle/0.54.0/MODULE.bazel": "10620287bdf57c55c2321ed5a387ade11c7187aba444fdec583c9f21c3263f45",
     "https://bcr.bazel.build/modules/gazelle/0.55.0/MODULE.bazel": "242a287ab08e1a676c8321cf50d7101e8281b691d809c2d343970aa3ca45689e",
     "https://bcr.bazel.build/modules/gazelle/0.55.0/source.json": "52923b629d85d55d4d87db95e5a80c2bccb01473c0c46e18e7606e2a353f4327",
     "https://bcr.bazel.build/modules/google_benchmark/1.8.2/MODULE.bazel": "a70cf1bba851000ba93b58ae2f6d76490a9feb74192e57ab8e8ff13c34ec50cb",
@@ -132,10 +134,13 @@
     "https://bcr.bazel.build/modules/libpfm/4.11.0/MODULE.bazel": "45061ff025b301940f1e30d2c16bea596c25b176c8b6b3087e92615adbd52902",
     "https://bcr.bazel.build/modules/nlohmann_json/3.6.1/MODULE.bazel": "6f7b417dcc794d9add9e556673ad25cb3ba835224290f4f848f8e2db1e1fca74",
     "https://bcr.bazel.build/modules/package_metadata/0.0.10/MODULE.bazel": "cb66e0ce830e01bc00cd9edc984963704f2759ca893a649996e2b1c5c1ea7271",
-    "https://bcr.bazel.build/modules/package_metadata/0.0.10/source.json": "8fc6bece244828a69b3cc608f381118d67fa3cc2aa1a2851dfe8d99a8076d7d0",
+    "https://bcr.bazel.build/modules/package_metadata/0.0.13/MODULE.bazel": "a9cc7e81640c1e7eaca5a465cdf4b63c88d416ca998fcded3680181b1602eee2",
+    "https://bcr.bazel.build/modules/package_metadata/0.0.16/MODULE.bazel": "d64fb892dcdcb6f8ddb0a823d04d34ff36ad24b46b334bde0a79f605fc7137e5",
+    "https://bcr.bazel.build/modules/package_metadata/0.0.16/source.json": "5fc1cf1d9453d50089330b9d691786fdb042b6c237c89432e206e1bdf8d2407b",
     "https://bcr.bazel.build/modules/package_metadata/0.0.2/MODULE.bazel": "fb8d25550742674d63d7b250063d4580ca530499f045d70748b1b142081ebb92",
     "https://bcr.bazel.build/modules/package_metadata/0.0.3/MODULE.bazel": "77890552ecea9e284b5424c9de827a58099348763a4359e975c359a83d4faa83",
     "https://bcr.bazel.build/modules/package_metadata/0.0.5/MODULE.bazel": "ef4f9439e3270fdd6b9fd4dbc3d2f29d13888e44c529a1b243f7a31dfbc2e8e4",
+    "https://bcr.bazel.build/modules/package_metadata/0.0.6/MODULE.bazel": "341dab6f417197494517d54c8e557c0baee1de7aec83543a4fbefe57900acb7e",
     "https://bcr.bazel.build/modules/package_metadata/0.0.7/MODULE.bazel": "7adb03933fc8401f495800cf4eafcff0edc6da0ff55c7db223ef69d19f689486",
     "https://bcr.bazel.build/modules/platforms/0.0.10/MODULE.bazel": "8cb8efaf200bdeb2150d93e162c40f388529a25852b332cec879373771e48ed5",
     "https://bcr.bazel.build/modules/platforms/0.0.11/MODULE.bazel": "0daefc49732e227caa8bfa834d65dc52e8cc18a2faf80df25e8caea151a9413f",
@@ -215,6 +220,8 @@
     "https://bcr.bazel.build/modules/rules_go/0.51.0/MODULE.bazel": "b6920f505935bfd69381651c942496d99b16e2a12f3dd5263b90ded16f3b4d0f",
     "https://bcr.bazel.build/modules/rules_go/0.53.0/MODULE.bazel": "a4ed760d3ac0dbc0d7b967631a9a3fd9100d28f7d9fcf214b4df87d4bfff5f9a",
     "https://bcr.bazel.build/modules/rules_go/0.59.0/MODULE.bazel": "b7e43e7414a3139a7547d1b4909b29085fbe5182b6c58cbe1ed4c6272815aeae",
+    "https://bcr.bazel.build/modules/rules_go/0.60.0/MODULE.bazel": "4a57ff2ffc2a3570e3c5646575c5a4b07287e91bcdac5d1f72383d51502b48cb",
+    "https://bcr.bazel.build/modules/rules_go/0.65.0/MODULE.bazel": "9aedb8cc7186d99881b438b545334e6c8ea38619a43b79b4240d1181d5e88abe",
     "https://bcr.bazel.build/modules/rules_go/0.66.0/MODULE.bazel": "be40ef58cd1a1388a17f07c158ec0454659f641bc1f07d6d56d3bdf5561d883f",
     "https://bcr.bazel.build/modules/rules_go/0.66.0/source.json": "3ab925de210c8f51a945d4668d46608e130b6f8c325adc66f07a569e87bc5e60",
     "https://bcr.bazel.build/modules/rules_java/4.0.0/MODULE.bazel": "5a78a7ae82cd1a33cef56dc578c7d2a46ed0dca12643ee45edbb8417899e6f74",
@@ -312,6 +319,11 @@
     "https://bcr.bazel.build/modules/stardoc/0.8.0/MODULE.bazel": "bbad4298d7ba185684f5fcd71b049c95b0575d1248891fd80b8d7077d647c9d8",
     "https://bcr.bazel.build/modules/stardoc/0.8.1/MODULE.bazel": "176fef488dce8e5943c8fac37eade418b80b3846fdfd69f0457165375b6b0e68",
     "https://bcr.bazel.build/modules/stardoc/0.8.1/source.json": "96482be3dc73e845e2dabb94103121d57a0f3f49663aa4cc4150b44c68fb4a55",
+    "https://bcr.bazel.build/modules/supply-chain-go/0.0.10/MODULE.bazel": "036286063836d3af50c97b5d653e8afd433104d4da2e53ed54510f328b068bc7",
+    "https://bcr.bazel.build/modules/supply-chain-go/0.0.12/MODULE.bazel": "e0eb4e77f3f2466dc6c372bc8ea0347d25f74d30f43a9c205f73951386fe7346",
+    "https://bcr.bazel.build/modules/supply-chain-go/0.0.12/source.json": "a7c0135dc76a0d11c727319180e315dd63e7212c556c7f8facc2c0dd0c1f5277",
+    "https://bcr.bazel.build/modules/supply_chain_tools/0.0.4/MODULE.bazel": "0b5618e998ec3b14c12c517559c75b0d21ee073d7e72f62476081ef23a0634c9",
+    "https://bcr.bazel.build/modules/supply_chain_tools/0.0.4/source.json": "7640255bf96dcfb9d856d6fce47b206fb1a9ef1c91f528c604746505608d66b4",
     "https://bcr.bazel.build/modules/swift_argument_parser/1.3.1.1/MODULE.bazel": "5e463fbfba7b1701d957555ed45097d7f984211330106ccd1352c6e0af0dcf91",
     "https://bcr.bazel.build/modules/swift_argument_parser/1.3.1.2/MODULE.bazel": "75aab2373a4bbe2a1260b9bf2a1ebbdbf872d3bd36f80bff058dccd82e89422f",
     "https://bcr.bazel.build/modules/tar.bzl/0.2.1/MODULE.bazel": "52d1c00a80a8cc67acbd01649e83d8dd6a9dc426a6c0b754a04fe8c219c76468",
@@ -893,6 +905,99 @@
           "explicitRootModuleDirectDevDeps": [],
           "useAllRepos": "NO",
           "reproducible": false
+        }
+      }
+    },
+    "@@supply_chain_tools+//sbom:extensions.bzl%sbom_validators": {
+      "general": {
+        "bzlTransitiveDigest": "CTETK4V1VU2uiHJtQV7R90cGg1JhIkRtn6Twi5bbcJw=",
+        "usagesDigest": "r0WAOqo1jh7wuov3YOKKvoTp/5eXxUq2+D0kGvu7Ewc=",
+        "recordedInputs": [],
+        "generatedRepoSpecs": {
+          "cyclonedx_cli_linux_arm": {
+            "repoRuleId": "@@supply_chain_tools+//sbom:extensions.bzl%cyclonedx_cli_repository",
+            "attributes": {
+              "asset": "cyclonedx-linux-arm",
+              "sha256": "",
+              "url_template": "https://github.com/CycloneDX/cyclonedx-cli/releases/download/{version}/{asset}",
+              "version": "v0.33.1"
+            }
+          },
+          "cyclonedx_cli_linux_arm64": {
+            "repoRuleId": "@@supply_chain_tools+//sbom:extensions.bzl%cyclonedx_cli_repository",
+            "attributes": {
+              "asset": "cyclonedx-linux-arm64",
+              "sha256": "",
+              "url_template": "https://github.com/CycloneDX/cyclonedx-cli/releases/download/{version}/{asset}",
+              "version": "v0.33.1"
+            }
+          },
+          "cyclonedx_cli_linux_x64": {
+            "repoRuleId": "@@supply_chain_tools+//sbom:extensions.bzl%cyclonedx_cli_repository",
+            "attributes": {
+              "asset": "cyclonedx-linux-x64",
+              "sha256": "",
+              "url_template": "https://github.com/CycloneDX/cyclonedx-cli/releases/download/{version}/{asset}",
+              "version": "v0.33.1"
+            }
+          },
+          "cyclonedx_cli_osx_arm64": {
+            "repoRuleId": "@@supply_chain_tools+//sbom:extensions.bzl%cyclonedx_cli_repository",
+            "attributes": {
+              "asset": "cyclonedx-osx-arm64",
+              "sha256": "",
+              "url_template": "https://github.com/CycloneDX/cyclonedx-cli/releases/download/{version}/{asset}",
+              "version": "v0.33.1"
+            }
+          },
+          "cyclonedx_cli_osx_x64": {
+            "repoRuleId": "@@supply_chain_tools+//sbom:extensions.bzl%cyclonedx_cli_repository",
+            "attributes": {
+              "asset": "cyclonedx-osx-x64",
+              "sha256": "",
+              "url_template": "https://github.com/CycloneDX/cyclonedx-cli/releases/download/{version}/{asset}",
+              "version": "v0.33.1"
+            }
+          },
+          "cyclonedx_cli_win_arm64": {
+            "repoRuleId": "@@supply_chain_tools+//sbom:extensions.bzl%cyclonedx_cli_repository",
+            "attributes": {
+              "asset": "cyclonedx-win-arm64.exe",
+              "sha256": "",
+              "url_template": "https://github.com/CycloneDX/cyclonedx-cli/releases/download/{version}/{asset}",
+              "version": "v0.33.1"
+            }
+          },
+          "cyclonedx_cli_win_x64": {
+            "repoRuleId": "@@supply_chain_tools+//sbom:extensions.bzl%cyclonedx_cli_repository",
+            "attributes": {
+              "asset": "cyclonedx-win-x64.exe",
+              "sha256": "",
+              "url_template": "https://github.com/CycloneDX/cyclonedx-cli/releases/download/{version}/{asset}",
+              "version": "v0.33.1"
+            }
+          },
+          "cyclonedx_cli_win_x86": {
+            "repoRuleId": "@@supply_chain_tools+//sbom:extensions.bzl%cyclonedx_cli_repository",
+            "attributes": {
+              "asset": "cyclonedx-win-x86.exe",
+              "sha256": "",
+              "url_template": "https://github.com/CycloneDX/cyclonedx-cli/releases/download/{version}/{asset}",
+              "version": "v0.33.1"
+            }
+          },
+          "spdx_tools_java": {
+            "repoRuleId": "@@supply_chain_tools+//sbom:extensions.bzl%spdx_tools_java_repository",
+            "attributes": {
+              "sha256": "",
+              "url": "",
+              "version": "v2.0.7"
+            }
+          },
+          "sbom_validator_toolchains": {
+            "repoRuleId": "@@supply_chain_tools+//sbom:extensions.bzl%_validator_toolchains_repository",
+            "attributes": {}
+          }
         }
       }
     },

@@ -8,10 +8,11 @@ bazel_dep(name = "bazel_features", version = "1.47.0")
 bazel_dep(name = "bazel_skylib", version = "1.9.2")
 bazel_dep(name = "platforms", version = "1.0.0")
 bazel_dep(name = "hermetic_launcher", version = "0.0.17")
-bazel_dep(name = "package_metadata", version = "0.0.10")
+bazel_dep(name = "package_metadata", version = "0.0.16")
 bazel_dep(name = "rules_pkg_providers", version = "0.0.1")
 bazel_dep(name = "rules_runfiles_group", version = "0.1.0")
 bazel_dep(name = "sha256.bzl", version = "0.0.1")
+bazel_dep(name = "supply_chain_tools", version = "0.0.4")
 
 prebuilt_img_tool = use_extension("@rules_img//img/private/prebuilt:prebuilt.bzl", "prebuilt_img_tool")
 prebuilt_img_tool.collection(
@@ -127,8 +128,8 @@ go_sdk.nogo(
 # deps of the independently released modules, so their binaries can be built
 # from source when producing the prebuilt binaries for their releases and the e2e
 # offline bundle (see @rules_img_internal_tools//release): proto generation for
-# two sigstore deps of the cosign signer plugin, and regenerated BUILD files for
-# supplychain-go and a patch for syft, deps of rules_img_sbom's SBOM writer. gazelle_override is
+# the cosign signer plugin and a patch for syft, the layer scanner of
+# rules_img_sbom's SBOM writer. gazelle_override is
 # root-module-only, so it must live here even though those modules are only
 # transitive deps. The signer modules themselves are resolved through
 # rules_img_internal_tools; the top-level module no longer has any Go module
@@ -141,10 +142,6 @@ go_deps = use_extension(
 go_deps.gazelle_override(
     directives = ["gazelle:go_generate_proto false"],
     path = "github.com/sigstore/rekor-tiles/v2",
-)
-go_deps.gazelle_override(
-    build_file_generation = "clean",
-    path = "github.com/bazel-contrib/supply-chain/lib/supplychain-go",
 )
 
 # hcsshim (Windows builds of syft) needs the checked-in generated code of cgroups'

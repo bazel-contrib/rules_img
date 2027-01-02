@@ -155,13 +155,17 @@ func scannedComponent(p layerscan.Package, distro *layerscan.Distro, layerDigest
 		purl = p.PURLFallback
 	}
 	c := Component{
-		Ref:      purl,
-		Type:     p.Kind,
-		Name:     p.Name,
-		Version:  p.Version,
-		PURL:     purl,
-		CPEs:     p.CPEs,
-		Supplier: p.Supplier,
+		Ref:     purl,
+		Type:    p.Kind,
+		Name:    p.Name,
+		Version: p.Version,
+		PURL:    purl,
+		CPEs:    p.CPEs,
+	}
+	if person, ok := strings.CutPrefix(p.Supplier, "Person: "); ok {
+		c.Supplier = Agent{Name: person, Person: true}
+	} else {
+		c.Supplier.Name = strings.TrimPrefix(p.Supplier, "Organization: ")
 	}
 	if c.Type == "" {
 		c.Type = TypeLibrary

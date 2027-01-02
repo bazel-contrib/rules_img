@@ -22,6 +22,7 @@ use_repo(prebuilt, "rules_img_sbom_resolved")
 # prebuilt binaries and no Go sources, so it must not depend on rules_go/gazelle.
 
 bazel_dep(name = "rules_go", version = "0.66.0")
+bazel_dep(name = "supply-chain-go", version = "0.0.12")
 bazel_dep(name = "gazelle", version = "0.55.0")
 
 go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk")
@@ -33,7 +34,6 @@ use_repo(
     go_deps,
     "com_github_anchore_stereoscope",
     "com_github_anchore_syft",
-    "com_github_bazel_contrib_supply_chain_lib_supplychain_go",
     "com_github_cyclonedx_cyclonedx_go",
     "com_github_google_uuid",
     "com_github_package_url_packageurl_go",
@@ -45,33 +45,11 @@ use_repo(
 # Used whenever prebuilt_lockfile.json is still the empty list `[]`.
 prebuilt.source(target = "//cmd/img-sbom")
 
-# NOTE: building this module *from source* needs the BUILD files of
-# supplychain-go regenerated: they load @gazelle, which a Go repository can't
-# see. gazelle_override is a ROOT-module-only tag, so when building from source
-# (e.g. a git_override), add this to your ROOT MODULE.bazel (it is declared below
-# for development of this module):
-#
-#   go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps")
-#   go_deps.gazelle_override(
-#       build_file_generation = "clean",
-#       path = "github.com/bazel-contrib/supply-chain/lib/supplychain-go",
-#   )
-#
-# and the patch of syft's BUILD files below (module_override is root-only too):
-#
-#   go_deps.module_override(
-#       patch_strip = 1,
-#       patches = ["@rules_img_sbom//third_party:syft-cpe-index-embed.patch"],
-#       path = "github.com/anchore/syft",
-#   )
+# Building from source needs the root-only overrides below. See README.md.
 
 ### Development ###
 
 go_deps_dev = use_extension("@gazelle//:extensions.bzl", "go_deps", dev_dependency = True)
-go_deps_dev.gazelle_override(
-    build_file_generation = "clean",
-    path = "github.com/bazel-contrib/supply-chain/lib/supplychain-go",
-)
 
 # hcsshim (Windows builds of syft) needs the checked-in generated code of cgroups'
 # metrics, not code generated from its .proto with another protoc-gen-go.
@@ -88,8 +66,22 @@ go_deps_dev.module_override(
     path = "github.com/anchore/syft",
 )
 
-bazel_dep(name = "package_metadata", version = "0.0.13", dev_dependency = True)
+bazel_dep(name = "package_metadata", version = "0.0.16", dev_dependency = True)
 bazel_dep(name = "rules_img_tool", version = "0.3.29", dev_dependency = True)
+bazel_dep(name = "rules_shell", version = "0.6.1", dev_dependency = True)
+bazel_dep(name = "supply_chain_tools", version = "0.0.4", dev_dependency = True)
+
+# Independent validators for the Linux CI job.
+validators = use_extension("@supply_chain_tools//sbom:extensions.bzl", "sbom_validators", dev_dependency = True)
+validators.cyclonedx_cli(
+    sha256s = {"cyclonedx-linux-x64": "bfc8b2538da86fe239bc53658bbb63c1c8c510a293c1e6891aa5bea5d3c58746"},
+    version = "v0.33.1",
+)
+validators.spdx_tools_java(
+    sha256 = "2dc63c3399c5178058b1be8a3de6f13b9f24981cd86c4292ef98f4a7e90de36d",
+    version = "v2.0.7",
+)
+use_repo(validators, "cyclonedx_cli_linux_x64", "spdx_tools_java")
 
 local_path_override(
     module_name = "rules_img",
@@ -106,6 +98,7 @@ local_path_override(
 register_toolchains(
     "@rules_img_tool//toolchain:all",
     "//toolchains:cyclonedx_and_spdx",
+    "//tests:metadata_toolchain",
     dev_dependency = True,
 )
 

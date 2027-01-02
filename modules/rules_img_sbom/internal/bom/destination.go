@@ -9,9 +9,6 @@ import (
 
 	cdx "github.com/CycloneDX/cyclonedx-go"
 	"github.com/google/uuid"
-	spdxjson "github.com/spdx/tools-golang/json"
-	spdx "github.com/spdx/tools-golang/spdx"
-	"github.com/spdx/tools-golang/spdx/v2/common"
 )
 
 // Destination is where an image is pushed: a registry and a repository on it.
@@ -103,7 +100,7 @@ func SetDestination(data []byte, format string, d Destination, digest, label str
 	case "cyclonedx":
 		return setCycloneDXDestination(data, purl, rename)
 	case "spdx":
-		return setSPDXDestination(data, purl, rename)
+		return encodeSPDX(data, SPDXNamespace(purl), purl, rename, nil)
 	default:
 		return nil, fmt.Errorf("unknown format %q", format)
 	}
@@ -166,40 +163,4 @@ func setCycloneDXDestination(data []byte, purl string, rename func(string) strin
 	}
 
 	return encodeWithContentSerial(&bom, CycloneDXSerial(purl))
-}
-
-func setSPDXDestination(data []byte, purl string, rename func(string) string) ([]byte, error) {
-	document, err := spdxjson.Read(bytes.NewReader(data))
-	if err != nil {
-		return nil, fmt.Errorf("parsing SPDX: %w", err)
-	}
-	described := common.ElementID("")
-	for _, relationship := range document.Relationships {
-		if strings.EqualFold(relationship.Relationship, "DESCRIBES") && relationship.RefA.ElementRefID == "DOCUMENT" && relationship.RefA.DocumentRefID == "" {
-			described = relationship.RefB.ElementRefID
-			break
-		}
-	}
-	var primary *spdx.Package
-	for _, pkg := range document.Packages {
-		if pkg.PackageSPDXIdentifier == described {
-			primary = pkg
-			break
-		}
-	}
-	if primary == nil {
-		return nil, fmt.Errorf("the SPDX document describes no package")
-	}
-	references := []*spdx.PackageExternalReference{{Category: "PACKAGE-MANAGER", RefType: "purl", Locator: purl}}
-	for _, ref := range primary.PackageExternalReferences {
-		if !(ref.RefType == "purl" && strings.EqualFold(strings.ReplaceAll(ref.Category, "_", "-"), "PACKAGE-MANAGER")) {
-			references = append(references, ref)
-		}
-	}
-	primary.PackageExternalReferences = references
-	primary.PackageName = rename(primary.PackageName)
-	if document.DocumentName != "" {
-		document.DocumentName = rename(document.DocumentName)
-	}
-	return writeWithContentNamespace(document, SPDXNamespace(purl))
 }

@@ -36,9 +36,16 @@ def rules_img_dependencies():
 
     http_archive(
         name = "package_metadata",
-        sha256 = "bfd9bc7a9932516f997d50a2770287b277bca107db285350d0485f14a1bc2203",
-        strip_prefix = "supply-chain-0.0.10/metadata",
-        url = "https://github.com/bazel-contrib/supply-chain/releases/download/v0.0.10/supply-chain-v0.0.10.tar.gz",
+        sha256 = "cd292be4fb085ad864a8858877f7f1cd0822301891a7cacf821e227ec8d26bac",
+        strip_prefix = "package_metadata-0.0.16/metadata",
+        url = "https://github.com/bazel-contrib/supply-chain/releases/download/package_metadata-0.0.16/package_metadata-0.0.16.tar.gz",
+    )
+
+    http_archive(
+        name = "supply_chain_tools",
+        sha256 = "fa824b12637e41ef2a2c7ca842c8ba45f0b35b8ab47c32e569d40a3121a7c9ee",
+        strip_prefix = "supply_chain_tools-0.0.4/tools",
+        url = "https://github.com/bazel-contrib/supply-chain/releases/download/supply_chain_tools-0.0.4/supply_chain_tools-0.0.4.tar.gz",
     )
 
     http_archive(

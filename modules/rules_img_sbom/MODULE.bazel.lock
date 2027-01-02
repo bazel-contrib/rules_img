@@ -51,6 +51,7 @@
     "https://bcr.bazel.build/modules/bazel_features/1.4.1/MODULE.bazel": "e45b6bb2350aff3e442ae1111c555e27eac1d915e77775f6fdc4b351b758b5d7",
     "https://bcr.bazel.build/modules/bazel_features/1.42.1/MODULE.bazel": "275a59b5406ff18c01739860aa70ad7ccb3cfb474579411decca11c93b951080",
     "https://bcr.bazel.build/modules/bazel_features/1.43.0/MODULE.bazel": "defa2226f06ba20550d6548c3a2ea2a7929634437a52973869c20c225450eb91",
+    "https://bcr.bazel.build/modules/bazel_features/1.46.0/MODULE.bazel": "3371af60ed64c67aa05401c08005e6b0418433b2a18712994e17300f0a610b2a",
     "https://bcr.bazel.build/modules/bazel_features/1.47.0/MODULE.bazel": "e34df3cb35b1684cfa69923a61ae3803595babd3942cd306a488d51400886b30",
     "https://bcr.bazel.build/modules/bazel_features/1.50.0/MODULE.bazel": "2083ef9c7a469f520890483ccf8e0189d6e71e2117e7752e15e6554433d5ae3e",
     "https://bcr.bazel.build/modules/bazel_features/1.50.0/source.json": "e0ee3debde2789ff56e4452e612d126925ba9ab64d4bde79c67f099d2902df9b",
@@ -88,6 +89,7 @@
     "https://bcr.bazel.build/modules/gazelle/0.36.0/MODULE.bazel": "e375d5d6e9a6ca59b0cb38b0540bc9a05b6aa926d322f2de268ad267a2ee74c0",
     "https://bcr.bazel.build/modules/gazelle/0.47.0/MODULE.bazel": "b61bb007c4efad134aa30ee7f4a8e2a39b22aa5685f005edaa022fbd1de43ebc",
     "https://bcr.bazel.build/modules/gazelle/0.51.3/MODULE.bazel": "618a729142f66de1e2cb776d026413763be5b80d5e3d29ffb9d3d90c5defde90",
+    "https://bcr.bazel.build/modules/gazelle/0.54.0/MODULE.bazel": "10620287bdf57c55c2321ed5a387ade11c7187aba444fdec583c9f21c3263f45",
     "https://bcr.bazel.build/modules/gazelle/0.55.0/MODULE.bazel": "242a287ab08e1a676c8321cf50d7101e8281b691d809c2d343970aa3ca45689e",
     "https://bcr.bazel.build/modules/gazelle/0.55.0/source.json": "52923b629d85d55d4d87db95e5a80c2bccb01473c0c46e18e7606e2a353f4327",
     "https://bcr.bazel.build/modules/google_benchmark/1.8.2/MODULE.bazel": "a70cf1bba851000ba93b58ae2f6d76490a9feb74192e57ab8e8ff13c34ec50cb",
@@ -111,9 +113,11 @@
     "https://bcr.bazel.build/modules/nlohmann_json/3.6.1/MODULE.bazel": "6f7b417dcc794d9add9e556673ad25cb3ba835224290f4f848f8e2db1e1fca74",
     "https://bcr.bazel.build/modules/package_metadata/0.0.10/MODULE.bazel": "cb66e0ce830e01bc00cd9edc984963704f2759ca893a649996e2b1c5c1ea7271",
     "https://bcr.bazel.build/modules/package_metadata/0.0.13/MODULE.bazel": "a9cc7e81640c1e7eaca5a465cdf4b63c88d416ca998fcded3680181b1602eee2",
-    "https://bcr.bazel.build/modules/package_metadata/0.0.13/source.json": "f488e4534468eac223f6417dfdf8d3b7299166d36536408d37c2493ca1e8539d",
+    "https://bcr.bazel.build/modules/package_metadata/0.0.16/MODULE.bazel": "d64fb892dcdcb6f8ddb0a823d04d34ff36ad24b46b334bde0a79f605fc7137e5",
+    "https://bcr.bazel.build/modules/package_metadata/0.0.16/source.json": "5fc1cf1d9453d50089330b9d691786fdb042b6c237c89432e206e1bdf8d2407b",
     "https://bcr.bazel.build/modules/package_metadata/0.0.3/MODULE.bazel": "77890552ecea9e284b5424c9de827a58099348763a4359e975c359a83d4faa83",
     "https://bcr.bazel.build/modules/package_metadata/0.0.5/MODULE.bazel": "ef4f9439e3270fdd6b9fd4dbc3d2f29d13888e44c529a1b243f7a31dfbc2e8e4",
+    "https://bcr.bazel.build/modules/package_metadata/0.0.6/MODULE.bazel": "341dab6f417197494517d54c8e557c0baee1de7aec83543a4fbefe57900acb7e",
     "https://bcr.bazel.build/modules/platforms/0.0.10/MODULE.bazel": "8cb8efaf200bdeb2150d93e162c40f388529a25852b332cec879373771e48ed5",
     "https://bcr.bazel.build/modules/platforms/0.0.11/MODULE.bazel": "0daefc49732e227caa8bfa834d65dc52e8cc18a2faf80df25e8caea151a9413f",
     "https://bcr.bazel.build/modules/platforms/0.0.4/MODULE.bazel": "9b328e31ee156f53f3c416a64f8491f7eb731742655a47c9eec4703a71644aee",
@@ -188,6 +192,8 @@
     "https://bcr.bazel.build/modules/rules_go/0.46.0/MODULE.bazel": "3477df8bdcc49e698b9d25f734c4f3a9f5931ff34ee48a2c662be168f5f2d3fd",
     "https://bcr.bazel.build/modules/rules_go/0.53.0/MODULE.bazel": "a4ed760d3ac0dbc0d7b967631a9a3fd9100d28f7d9fcf214b4df87d4bfff5f9a",
     "https://bcr.bazel.build/modules/rules_go/0.59.0/MODULE.bazel": "b7e43e7414a3139a7547d1b4909b29085fbe5182b6c58cbe1ed4c6272815aeae",
+    "https://bcr.bazel.build/modules/rules_go/0.60.0/MODULE.bazel": "4a57ff2ffc2a3570e3c5646575c5a4b07287e91bcdac5d1f72383d51502b48cb",
+    "https://bcr.bazel.build/modules/rules_go/0.65.0/MODULE.bazel": "9aedb8cc7186d99881b438b545334e6c8ea38619a43b79b4240d1181d5e88abe",
     "https://bcr.bazel.build/modules/rules_go/0.66.0/MODULE.bazel": "be40ef58cd1a1388a17f07c158ec0454659f641bc1f07d6d56d3bdf5561d883f",
     "https://bcr.bazel.build/modules/rules_go/0.66.0/source.json": "3ab925de210c8f51a945d4668d46608e130b6f8c325adc66f07a569e87bc5e60",
     "https://bcr.bazel.build/modules/rules_java/4.0.0/MODULE.bazel": "5a78a7ae82cd1a33cef56dc578c7d2a46ed0dca12643ee45edbb8417899e6f74",
@@ -274,6 +280,11 @@
     "https://bcr.bazel.build/modules/stardoc/0.7.0/MODULE.bazel": "05e3d6d30c099b6770e97da986c53bd31844d7f13d41412480ea265ac9e8079c",
     "https://bcr.bazel.build/modules/stardoc/0.7.2/MODULE.bazel": "fc152419aa2ea0f51c29583fab1e8c99ddefd5b3778421845606ee628629e0e5",
     "https://bcr.bazel.build/modules/stardoc/0.7.2/source.json": "58b029e5e901d6802967754adf0a9056747e8176f017cfe3607c0851f4d42216",
+    "https://bcr.bazel.build/modules/supply-chain-go/0.0.10/MODULE.bazel": "036286063836d3af50c97b5d653e8afd433104d4da2e53ed54510f328b068bc7",
+    "https://bcr.bazel.build/modules/supply-chain-go/0.0.12/MODULE.bazel": "e0eb4e77f3f2466dc6c372bc8ea0347d25f74d30f43a9c205f73951386fe7346",
+    "https://bcr.bazel.build/modules/supply-chain-go/0.0.12/source.json": "a7c0135dc76a0d11c727319180e315dd63e7212c556c7f8facc2c0dd0c1f5277",
+    "https://bcr.bazel.build/modules/supply_chain_tools/0.0.4/MODULE.bazel": "0b5618e998ec3b14c12c517559c75b0d21ee073d7e72f62476081ef23a0634c9",
+    "https://bcr.bazel.build/modules/supply_chain_tools/0.0.4/source.json": "7640255bf96dcfb9d856d6fce47b206fb1a9ef1c91f528c604746505608d66b4",
     "https://bcr.bazel.build/modules/swift_argument_parser/1.3.1.1/MODULE.bazel": "5e463fbfba7b1701d957555ed45097d7f984211330106ccd1352c6e0af0dcf91",
     "https://bcr.bazel.build/modules/swift_argument_parser/1.3.1.2/MODULE.bazel": "75aab2373a4bbe2a1260b9bf2a1ebbdbf872d3bd36f80bff058dccd82e89422f",
     "https://bcr.bazel.build/modules/upb/0.0.0-20220923-a547704/MODULE.bazel": "7298990c00040a0e2f121f6c32544bab27d4452f80d9ce51349b1a28f3005c43",
@@ -496,6 +507,99 @@
           }
         }
       }
+    },
+    "@@supply_chain_tools+//sbom:extensions.bzl%sbom_validators": {
+      "general": {
+        "bzlTransitiveDigest": "CTETK4V1VU2uiHJtQV7R90cGg1JhIkRtn6Twi5bbcJw=",
+        "usagesDigest": "DrYByZS1WAXJGJIX/WHakIri599v5RFi4qHpbUrCqMI=",
+        "recordedInputs": [],
+        "generatedRepoSpecs": {
+          "cyclonedx_cli_linux_arm": {
+            "repoRuleId": "@@supply_chain_tools+//sbom:extensions.bzl%cyclonedx_cli_repository",
+            "attributes": {
+              "asset": "cyclonedx-linux-arm",
+              "sha256": "",
+              "url_template": "https://github.com/CycloneDX/cyclonedx-cli/releases/download/{version}/{asset}",
+              "version": "v0.33.1"
+            }
+          },
+          "cyclonedx_cli_linux_arm64": {
+            "repoRuleId": "@@supply_chain_tools+//sbom:extensions.bzl%cyclonedx_cli_repository",
+            "attributes": {
+              "asset": "cyclonedx-linux-arm64",
+              "sha256": "",
+              "url_template": "https://github.com/CycloneDX/cyclonedx-cli/releases/download/{version}/{asset}",
+              "version": "v0.33.1"
+            }
+          },
+          "cyclonedx_cli_linux_x64": {
+            "repoRuleId": "@@supply_chain_tools+//sbom:extensions.bzl%cyclonedx_cli_repository",
+            "attributes": {
+              "asset": "cyclonedx-linux-x64",
+              "sha256": "bfc8b2538da86fe239bc53658bbb63c1c8c510a293c1e6891aa5bea5d3c58746",
+              "url_template": "https://github.com/CycloneDX/cyclonedx-cli/releases/download/{version}/{asset}",
+              "version": "v0.33.1"
+            }
+          },
+          "cyclonedx_cli_osx_arm64": {
+            "repoRuleId": "@@supply_chain_tools+//sbom:extensions.bzl%cyclonedx_cli_repository",
+            "attributes": {
+              "asset": "cyclonedx-osx-arm64",
+              "sha256": "",
+              "url_template": "https://github.com/CycloneDX/cyclonedx-cli/releases/download/{version}/{asset}",
+              "version": "v0.33.1"
+            }
+          },
+          "cyclonedx_cli_osx_x64": {
+            "repoRuleId": "@@supply_chain_tools+//sbom:extensions.bzl%cyclonedx_cli_repository",
+            "attributes": {
+              "asset": "cyclonedx-osx-x64",
+              "sha256": "",
+              "url_template": "https://github.com/CycloneDX/cyclonedx-cli/releases/download/{version}/{asset}",
+              "version": "v0.33.1"
+            }
+          },
+          "cyclonedx_cli_win_arm64": {
+            "repoRuleId": "@@supply_chain_tools+//sbom:extensions.bzl%cyclonedx_cli_repository",
+            "attributes": {
+              "asset": "cyclonedx-win-arm64.exe",
+              "sha256": "",
+              "url_template": "https://github.com/CycloneDX/cyclonedx-cli/releases/download/{version}/{asset}",
+              "version": "v0.33.1"
+            }
+          },
+          "cyclonedx_cli_win_x64": {
+            "repoRuleId": "@@supply_chain_tools+//sbom:extensions.bzl%cyclonedx_cli_repository",
+            "attributes": {
+              "asset": "cyclonedx-win-x64.exe",
+              "sha256": "",
+              "url_template": "https://github.com/CycloneDX/cyclonedx-cli/releases/download/{version}/{asset}",
+              "version": "v0.33.1"
+            }
+          },
+          "cyclonedx_cli_win_x86": {
+            "repoRuleId": "@@supply_chain_tools+//sbom:extensions.bzl%cyclonedx_cli_repository",
+            "attributes": {
+              "asset": "cyclonedx-win-x86.exe",
+              "sha256": "",
+              "url_template": "https://github.com/CycloneDX/cyclonedx-cli/releases/download/{version}/{asset}",
+              "version": "v0.33.1"
+            }
+          },
+          "spdx_tools_java": {
+            "repoRuleId": "@@supply_chain_tools+//sbom:extensions.bzl%spdx_tools_java_repository",
+            "attributes": {
+              "sha256": "2dc63c3399c5178058b1be8a3de6f13b9f24981cd86c4292ef98f4a7e90de36d",
+              "url": "",
+              "version": "v2.0.7"
+            }
+          },
+          "sbom_validator_toolchains": {
+            "repoRuleId": "@@supply_chain_tools+//sbom:extensions.bzl%_validator_toolchains_repository",
+            "attributes": {}
+          }
+        }
+      }
     }
   },
   "facts": {
@@ -512,7 +616,3168 @@
           "version": "v1.6.2"
         }
       ],
-      "required_mod_files_v1": []
+      "required_mod_files_v1": [
+        {
+          "importpath": "github.com/CycloneDX/cyclonedx-go",
+          "sha256": "f32d52f5fe5a3c6a48954d4abbf5871b561c849eb2dd231aa2419c015f555984",
+          "version": "v0.12.0"
+        },
+        {
+          "importpath": "github.com/anchore/stereoscope",
+          "sha256": "0eff4f982c7055e07de976973fe7783352752fbefb66ccb383d27b45d21628b7",
+          "version": "v0.4.3"
+        },
+        {
+          "importpath": "github.com/anchore/syft",
+          "sha256": "8694269398ffcddd2aa23d954fe26482a31ba99fb6b1996ba56422a96f7fdbbe",
+          "version": "v1.58.0"
+        },
+        {
+          "importpath": "github.com/bazel-contrib/supply-chain/lib/supplychain-go",
+          "sha256": "da3b4cd373ae93ce0700c841da2e0ca697858013e64b35f23d0d34797aa9b2fd",
+          "version": "v0.0.0-20261219113401-3a0319b0a19d"
+        },
+        {
+          "importpath": "github.com/bazelbuild/rules_go",
+          "sha256": "b0a0cde411d73a596cf1d835c1714d96e9b5d302214f751a5950ad75381fc52b",
+          "version": "v0.66.0"
+        },
+        {
+          "importpath": "github.com/google/uuid",
+          "sha256": "73da47b6338b00a082fd451aa35a3273d3adc09b8e9bba98dab01091e402af6e",
+          "version": "v1.6.0"
+        },
+        {
+          "importpath": "github.com/package-url/packageurl-go",
+          "sha256": "2da7fdc2b119960be5d0e6064dcb22ab829bb1de9417c9db5830065215a36cce",
+          "version": "v0.1.7"
+        },
+        {
+          "importpath": "github.com/spdx/tools-golang",
+          "sha256": "110536d3081ae0d18775dd3547ed0d7017697583a8d341a5f78e8d10dbf8e103",
+          "version": "v0.6.0-rc4"
+        },
+        {
+          "importpath": "github.com/stretchr/testify",
+          "sha256": "a6aa921ea6dedc1cbb384d3c1b79c58b6e5d6ce26d13b786ec60a99809ae1daa",
+          "version": "v1.12.1"
+        },
+        {
+          "importpath": "modernc.org/sqlite",
+          "sha256": "5cf7829e7f99853166f87a3d69aa2a2e57828dd8ae98352f00fcbab9bed70ad7",
+          "version": "v1.64.0"
+        },
+        {
+          "importpath": "buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go",
+          "sha256": "cd04279292dccb893e9d4bbdab10a88b723f3a034db81e3c425e35d7da7e7d9c",
+          "version": "v1.36.12-20261204210525-474a40234d2e.2"
+        },
+        {
+          "importpath": "cel.dev/expr",
+          "sha256": "67452750d57eccae2633b174e66468b72632ede744addb4de2c0b26ddd38a8e1",
+          "version": "v0.27.0"
+        },
+        {
+          "importpath": "cloud.google.com/go",
+          "sha256": "d0db7eaf5641f2724ec47b9880cf1920de0e1dd56014ddbf794845d960c53dba",
+          "version": "v0.123.0"
+        },
+        {
+          "importpath": "cloud.google.com/go/auth",
+          "sha256": "f169718c403c7722e613545ae61579dc9f18f8c836bc03bce1a73e6dbd15c292",
+          "version": "v0.24.8"
+        },
+        {
+          "importpath": "cloud.google.com/go/auth/oauth2adapt",
+          "sha256": "91a1ea87a432218030d6cd25af17bfe46b72bd9739e4c2a28a7a6156685c84e3",
+          "version": "v0.3.1"
+        },
+        {
+          "importpath": "cloud.google.com/go/compute/metadata",
+          "sha256": "a4e1953e2b08fc8d7cce69fad7eea90f0e38fc35b7c2f56c193500db2db87a9a",
+          "version": "v0.10.0"
+        },
+        {
+          "importpath": "cloud.google.com/go/iam",
+          "sha256": "0c085105d818766a3825adfb50d6dde411a5fd9c6816bf6e7fc16a07ecb1b30a",
+          "version": "v1.16.0"
+        },
+        {
+          "importpath": "cloud.google.com/go/monitoring",
+          "sha256": "e47a114a075bbce9992e82ac1b20eb1cfade67cbf2ab177fc6fc518d3c2ac2ad",
+          "version": "v1.33.0"
+        },
+        {
+          "importpath": "cloud.google.com/go/storage",
+          "sha256": "a6c5d837886cc91aa828bedc14a6f96e673d88e0a721eebaebc7e9d3bb0aeaed",
+          "version": "v1.72.0"
+        },
+        {
+          "importpath": "cyphar.com/go-pathrs",
+          "sha256": "77eba3c67c7d0691cc969be77dca27d3afbc4fce4933bb459cea8da00b8cdd3a",
+          "version": "v0.2.7"
+        },
+        {
+          "importpath": "dario.cat/mergo",
+          "sha256": "2cae6175c8fd5879ecbea4201bccd9e77b2915dcf0628a5564437fb90aca1165",
+          "version": "v1.1.0"
+        },
+        {
+          "importpath": "filippo.io/edwards25519",
+          "sha256": "7492c767dc361b86e96933ca1790d492c2f7c368c3ec0e00e1050eddad7baa7d",
+          "version": "v1.2.0"
+        },
+        {
+          "importpath": "github.com/BurntSushi/toml",
+          "sha256": "45d78b80571999b6a258da0f21673da39e6b501349c033a4acd169437411d733",
+          "version": "v1.6.0"
+        },
+        {
+          "importpath": "github.com/DataDog/zstd",
+          "sha256": "2f1c826da430b34c7782b7fd0e8322fdd53de57e11ad79c778b8fb53c5a5a082",
+          "version": "v1.5.7"
+        },
+        {
+          "importpath": "github.com/GoogleCloudPlatform/opentelemetry-operations-go/exporter/metric",
+          "sha256": "8d93d6438d91332a600bd7647cebf46a833387e2bbdfecd89b496ac16141a1ab",
+          "version": "v0.63.0"
+        },
+        {
+          "importpath": "github.com/GoogleCloudPlatform/opentelemetry-operations-go/internal/resourcemapping",
+          "sha256": "8c770f5b4b56ee12703b645d6d1337a22a80406e8c7139a8240b7a27cc255787",
+          "version": "v0.63.0"
+        },
+        {
+          "importpath": "github.com/Masterminds/goutils",
+          "sha256": "4efa82512d1b88c438c122671324c4b968b5a55af04388c7bcf100a6c4b1974d",
+          "version": "v1.1.1"
+        },
+        {
+          "importpath": "github.com/Masterminds/semver/v3",
+          "sha256": "7462a48cd90958d6fc79f674abb7ec89fa477a1cf4f292994ecb72a043c57d03",
+          "version": "v3.5.0"
+        },
+        {
+          "importpath": "github.com/Masterminds/sprig/v3",
+          "sha256": "e05abb962d0f1db4f2b9f0fb28851b7fa8823339d5872d7793f718725ce3f83c",
+          "version": "v3.3.0"
+        },
+        {
+          "importpath": "github.com/Microsoft/go-winio",
+          "sha256": "79dfc7d5fafc2dbca35727f008b6fb8146b109d59c962efa76ebf9b172aaa17c",
+          "version": "v0.6.4"
+        },
+        {
+          "importpath": "github.com/Microsoft/hcsshim",
+          "sha256": "004792feb5190488089e7511197d88ab0366ed4e124e3c9d06e9f8f46bd986e6",
+          "version": "v0.15.0"
+        },
+        {
+          "importpath": "github.com/OneOfOne/xxhash",
+          "sha256": "ed62e1e32c8eeeea74a9d9285919c67545e57cf312db7906d84701cb0f1f43eb",
+          "version": "v1.2.8"
+        },
+        {
+          "importpath": "github.com/ProtonMail/go-crypto",
+          "sha256": "ed1f85c71a923884ce7d473567633be6029daa68cc80f277ff15278756943635",
+          "version": "v1.5.2"
+        },
+        {
+          "importpath": "github.com/STARRY-S/zip",
+          "sha256": "47b253600e3da7116d4bd63a2f095562830a6fab74ccbddc40af260b35cca0e3",
+          "version": "v0.2.3"
+        },
+        {
+          "importpath": "github.com/VividCortex/ewma",
+          "sha256": "20b35c2710418fe6bc48f805fe6425c095ebd06299ac61fc9107d9b51d7c11e6",
+          "version": "v1.2.0"
+        },
+        {
+          "importpath": "github.com/acarl005/stripansi",
+          "sha256": "f6b7823a49a8022e209ce6337469f380e0d4548ac9edddc502c93e9d2185539c",
+          "version": "v0.0.0-20180116102854-5a71ef0e047d"
+        },
+        {
+          "importpath": "github.com/acobaugh/osrelease",
+          "sha256": "2119f30e5ea4303a77309649ef03e2737e8500c54564c4c57f1cbc451be607fd",
+          "version": "v0.1.0"
+        },
+        {
+          "importpath": "github.com/adrg/xdg",
+          "sha256": "a90821b125d2e3cb77c833f7b7e34e7e8ce7502f07fcb101b5cfea7f14dfeea1",
+          "version": "v0.5.3"
+        },
+        {
+          "importpath": "github.com/agext/levenshtein",
+          "sha256": "4472c50e7e1c3fe6e1e37881d0627b97b0a1329725849997e0b4c257d0b22ebb",
+          "version": "v1.2.3"
+        },
+        {
+          "importpath": "github.com/anchore/ar",
+          "sha256": "35529705612e9d5e93e82cbae6c2189d63ed6be9e58b53da039579ab50c4678f",
+          "version": "v0.1.0"
+        },
+        {
+          "importpath": "github.com/anchore/clio",
+          "sha256": "f9578751864809d7bd496978347a7f23779c63b585726704c3d9969d0c6de878",
+          "version": "v0.1.2"
+        },
+        {
+          "importpath": "github.com/anchore/fangs",
+          "sha256": "a7f7aaa01dec1f7a50da923d669f184871b77bd9d54ad79b6ac6e75c9959dec9",
+          "version": "v0.1.1"
+        },
+        {
+          "importpath": "github.com/anchore/go-collections",
+          "sha256": "ef0d1fc9c7904e434d4e6d5af8d693a299370dffb715537365cb1251ee37adad",
+          "version": "v0.1.1"
+        },
+        {
+          "importpath": "github.com/anchore/go-homedir",
+          "sha256": "ebedde054d3d67656a122ad2881a04f60b1980bf81dc9997ab7aba719c7ee8a7",
+          "version": "v0.1.1"
+        },
+        {
+          "importpath": "github.com/anchore/go-logger",
+          "sha256": "124233052305af4867adb09e91f9f5b46585b36f2241f2f6ad3580b0425ecb4a",
+          "version": "v0.2.0"
+        },
+        {
+          "importpath": "github.com/anchore/go-lzo",
+          "sha256": "789691936a70c39f25d5ac9f38dfa5c629528f6b96225712b27ebaaafb462e5e",
+          "version": "v0.1.1"
+        },
+        {
+          "importpath": "github.com/anchore/go-macholibre",
+          "sha256": "b3a875040a088b99cdf56eace7774519a0d1c342f038fb0780f16dde8e3fc82c",
+          "version": "v0.1.1"
+        },
+        {
+          "importpath": "github.com/anchore/go-rpmdb",
+          "sha256": "2f2debb50c0193986dfeb01c94c7a9fe934716a32f4bcbf23b369ec6373d9939",
+          "version": "v0.2.2"
+        },
+        {
+          "importpath": "github.com/anchore/go-struct-converter",
+          "sha256": "02ce43121cd7d68601980cc9fc9d68167e03d3f90b1216163275421f94b77761",
+          "version": "v0.2.1"
+        },
+        {
+          "importpath": "github.com/anchore/go-sync",
+          "sha256": "96b2854cd3196bb7b50dee8562e27be8b664b2be7e238f79490da1e84239823b",
+          "version": "v0.1.2"
+        },
+        {
+          "importpath": "github.com/anchore/go-version",
+          "sha256": "e463af91b7266c5f28c15ccbcfe4576041a8a82f9076f9a688b910db68740580",
+          "version": "v1.2.2-0.20261009042236-0f6b3e2b5cdd"
+        },
+        {
+          "importpath": "github.com/anchore/packageurl-go",
+          "sha256": "8500a764c769b1faf7c8e7a08ec136ad33535afcf4ba7afde455742504a55cfc",
+          "version": "v0.2.0"
+        },
+        {
+          "importpath": "github.com/andybalholm/brotli",
+          "sha256": "9836ed7059e6b6be9d42e666c866deea8646d5815216fcf6216966074744cb1f",
+          "version": "v1.3.0"
+        },
+        {
+          "importpath": "github.com/apparentlymart/go-textseg/v15",
+          "sha256": "3a0961608508606b7a1aabe47b586f0d9574c2ae483f76b0f98c39ac9044d95e",
+          "version": "v15.0.0"
+        },
+        {
+          "importpath": "github.com/apparentlymart/go-textseg/v17",
+          "sha256": "429fc0eaca9355b0606caa24c7e116b9965e16c7651f1d6eff68dd5127e3b4f0",
+          "version": "v17.0.1"
+        },
+        {
+          "importpath": "github.com/aquasecurity/go-pep440-version",
+          "sha256": "6ba2cd96fa37f936f6134cf1c066d304eae2d07a493930a90f157cc9bb264909",
+          "version": "v0.0.1"
+        },
+        {
+          "importpath": "github.com/aquasecurity/go-version",
+          "sha256": "6affeb8d0b9a0bb48a062e57e8aea16424a409ae28be1f83d7d414897ce37927",
+          "version": "v0.0.1"
+        },
+        {
+          "importpath": "github.com/aws/aws-sdk-go-v2",
+          "sha256": "9167388a6843d8d35fed2d6c9bef8f203ad79fcc8c4344f5e9591c1d21685bdb",
+          "version": "v1.51.4"
+        },
+        {
+          "importpath": "github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream",
+          "sha256": "4255d42dd4c6e1b9b81d3e3b1b5ea79c7d1c96e4a9d258f307f1642ed82f8255",
+          "version": "v1.8.4"
+        },
+        {
+          "importpath": "github.com/aws/aws-sdk-go-v2/config",
+          "sha256": "70afd8edeae1d7b588e9a26927e114f789bb1fd317abf640cfa26a8e8119257b",
+          "version": "v1.34.5"
+        },
+        {
+          "importpath": "github.com/aws/aws-sdk-go-v2/credentials",
+          "sha256": "1e342e0215193fac2dd164615ba7a76ea05cc93b0673bee4e1262a10badcc81c",
+          "version": "v1.22.5"
+        },
+        {
+          "importpath": "github.com/aws/aws-sdk-go-v2/feature/ec2/imds",
+          "sha256": "59155b37e48e3a686ef0815667b1e6d0631e1b6ddde9f7dbf14b4ffd24ae8257",
+          "version": "v1.20.19"
+        },
+        {
+          "importpath": "github.com/aws/aws-sdk-go-v2/internal/configsources",
+          "sha256": "84b669018bf801c7ecb63222a16b3e1ddf796839a4449fa3af5b0a6db79c55fd",
+          "version": "v1.5.22"
+        },
+        {
+          "importpath": "github.com/aws/aws-sdk-go-v2/internal/endpoints/v2",
+          "sha256": "0accc53b0613061efc962f86a6fd973a8ddeae7da7ad8e519e0d3695f4637973",
+          "version": "v2.8.22"
+        },
+        {
+          "importpath": "github.com/aws/aws-sdk-go-v2/internal/v4a",
+          "sha256": "847bf18d0c57865bc63fab75ec5b5a2994304f874563b4f1bd040ca55b6e456b",
+          "version": "v1.5.22"
+        },
+        {
+          "importpath": "github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding",
+          "sha256": "caaed4b1d0f624257ff3daf6d87787b1cd0bcac17f9806f3dcc6d7d282884785",
+          "version": "v1.13.34"
+        },
+        {
+          "importpath": "github.com/aws/aws-sdk-go-v2/service/internal/checksum",
+          "sha256": "095dd98443989abb71094ac978cf0b5f839987587db1fbaeaa19824b32513d3f",
+          "version": "v1.11.23"
+        },
+        {
+          "importpath": "github.com/aws/aws-sdk-go-v2/service/internal/presigned-url",
+          "sha256": "9906dd0c8d4804a76ef36c70d4fcc626aede109ee0cc17251dc41b2fc8466aa7",
+          "version": "v1.14.22"
+        },
+        {
+          "importpath": "github.com/aws/aws-sdk-go-v2/service/internal/s3shared",
+          "sha256": "95e20584b66596a3b6ca68aac6e8ec514bbe295491a60274fb4e80f4f4472e79",
+          "version": "v1.21.4"
+        },
+        {
+          "importpath": "github.com/aws/aws-sdk-go-v2/service/s3",
+          "sha256": "ee657a32ae54992df10832643237744756c21cf410c60611ca701b375c15833e",
+          "version": "v1.119.5"
+        },
+        {
+          "importpath": "github.com/aws/aws-sdk-go-v2/service/signin",
+          "sha256": "1581a1340b51d02d76a786a4c6c1074d9b544b879acda411c8ca3a3743eeac36",
+          "version": "v1.16.5"
+        },
+        {
+          "importpath": "github.com/aws/aws-sdk-go-v2/service/sso",
+          "sha256": "8939bb04eb9fe9c1d1a3b262b364f9e9bfd1afe1bd5663bfd00ff73fe743b396",
+          "version": "v1.41.5"
+        },
+        {
+          "importpath": "github.com/aws/aws-sdk-go-v2/service/ssooidc",
+          "sha256": "4e44eb1f99425f1133841a0d0f40db3268165a5589939d841ca2645eb0c889e5",
+          "version": "v1.46.5"
+        },
+        {
+          "importpath": "github.com/aws/aws-sdk-go-v2/service/sts",
+          "sha256": "8213eda0bb39728254a412639726e4c59094cc7459199b9a37655e1e6520b2ae",
+          "version": "v1.57.5"
+        },
+        {
+          "importpath": "github.com/aws/smithy-go",
+          "sha256": "4e9594154196d49054d173adae77137825d24280220f845b70674af27d15476e",
+          "version": "v1.33.1"
+        },
+        {
+          "importpath": "github.com/aymanbagabas/go-osc52/v2",
+          "sha256": "4646f9f19a822aebf4296bce24d5f2b7b2700ea1c44f5cc978300263cb7b5611",
+          "version": "v2.0.1"
+        },
+        {
+          "importpath": "github.com/bgentry/go-netrc",
+          "sha256": "b13873ae7b76696e5d0ae101be9475154da4b394114a5b992daedfa34204b8b9",
+          "version": "v0.0.0-20140422174119-9fd32a8b3d3d"
+        },
+        {
+          "importpath": "github.com/bitnami/go-version",
+          "sha256": "8f36cc64c8e7b43065d60e94cf61dfcdf17932c7181f27eb92b7df5f5067da5d",
+          "version": "v0.0.0-20260728133343-2aa268af0217"
+        },
+        {
+          "importpath": "github.com/bmatcuk/doublestar/v4",
+          "sha256": "4eeea45a0d1d95576ac99c9adddecd77878b98445bf679d3f193a51669bd1450",
+          "version": "v4.10.9"
+        },
+        {
+          "importpath": "github.com/bodgit/plumbing",
+          "sha256": "47c6e79a0285fbacce06096f0f8e7d730aa1491d5b7b015c3198ba0b80647570",
+          "version": "v1.3.0"
+        },
+        {
+          "importpath": "github.com/bodgit/sevenzip",
+          "sha256": "cb6e32b80416acafba8e1f6572a9002698f493efade6f44b683c33a650f71554",
+          "version": "v1.6.8"
+        },
+        {
+          "importpath": "github.com/bodgit/windows",
+          "sha256": "89f0c3b76ed9bc76f2f3ffe449890b627465d7cd6893e860168f5b75feec85fe",
+          "version": "v1.0.1"
+        },
+        {
+          "importpath": "github.com/cayleygraph/quad",
+          "sha256": "e2d28c11608c3c727f1060d2b15db6f0011e0e43d978dddfa7df1d6dcd4d73a8",
+          "version": "v1.3.0"
+        },
+        {
+          "importpath": "github.com/cespare/xxhash/v2",
+          "sha256": "a090f8eaaf59cc2adf163299ebefe797e1dca3f6add2c8e88a6a3b90ba538b02",
+          "version": "v2.3.0"
+        },
+        {
+          "importpath": "github.com/charmbracelet/colorprofile",
+          "sha256": "4da50dc5179ea48dc7c55db78f05b4911047341ef749027b3969130edf1fd43b",
+          "version": "v0.4.3"
+        },
+        {
+          "importpath": "github.com/charmbracelet/lipgloss",
+          "sha256": "a1f28c865cb3ce6d11ede445f57288be0726dfa44b52af410e3fc911f7efe4b5",
+          "version": "v1.1.1"
+        },
+        {
+          "importpath": "github.com/charmbracelet/x/ansi",
+          "sha256": "c5eb5078ac6c7c06a7dcfddf8f4fb7db4ca662fac45002107443d3f6ebf93a1f",
+          "version": "v0.12.4"
+        },
+        {
+          "importpath": "github.com/charmbracelet/x/cellbuf",
+          "sha256": "5867c27bb93af066945f3c7b5487f721c1f6dc05a382a9e83af0de7ee9ac00f2",
+          "version": "v0.0.15"
+        },
+        {
+          "importpath": "github.com/charmbracelet/x/term",
+          "sha256": "6df18166815b45f523a79580acfa95f12990a1568e6325f9d60b5825df952962",
+          "version": "v0.2.2"
+        },
+        {
+          "importpath": "github.com/clipperhouse/displaywidth",
+          "sha256": "643bf909351d7bc8ff29a8a7bb44cca11efe181ed66e5efe57d695bb023effb3",
+          "version": "v0.11.0"
+        },
+        {
+          "importpath": "github.com/clipperhouse/uax29/v2",
+          "sha256": "f3c5f4e4f9e7fb16aea5fd9dc5f24c3ff9c157b1a67576c0f2140117589507a0",
+          "version": "v2.7.0"
+        },
+        {
+          "importpath": "github.com/cloudflare/circl",
+          "sha256": "79b9daccc7f033377bcbc70524418d999a1677849924d7b5e488e646c4cf00d7",
+          "version": "v1.6.5"
+        },
+        {
+          "importpath": "github.com/cncf/xds/go",
+          "sha256": "1740148a715852bebc861e37536fe6a3140c5df5a6bc0eb0bc0d82d23bcea40f",
+          "version": "v0.0.0-20261229163640-f084f7676d01"
+        },
+        {
+          "importpath": "github.com/containerd/callscreen",
+          "sha256": "0671ffb9b39d008f7c560d9435ae20897549052425072f6067d4a4ccfc8f7f70",
+          "version": "v0.1.0"
+        },
+        {
+          "importpath": "github.com/containerd/cgroups/v3",
+          "sha256": "d627e2ca22d4e95d20674835e502dbd3847301604d6455d4e3519496a390b396",
+          "version": "v3.1.3"
+        },
+        {
+          "importpath": "github.com/containerd/containerd/api",
+          "sha256": "7e1807ddac2065d42ff79094b4c2384926abdb5bbfffcdcd6729c02e454d423c",
+          "version": "v1.12.0"
+        },
+        {
+          "importpath": "github.com/containerd/containerd/v2",
+          "sha256": "c407bed11cc441c29b8a922b109150f2fbdaa9a39f1246123e86932e49a47553",
+          "version": "v2.4.4"
+        },
+        {
+          "importpath": "github.com/containerd/continuity",
+          "sha256": "96ea24b3db25c07d8ff4619341c296fbfdd9c658ff56166ed9ac8cafd336dbbe",
+          "version": "v0.5.0"
+        },
+        {
+          "importpath": "github.com/containerd/errdefs",
+          "sha256": "a353bfe4f6beb16b6df0cd2245735c0ec94a92fc40e4846dd9191f9e166c9ce7",
+          "version": "v1.0.0"
+        },
+        {
+          "importpath": "github.com/containerd/errdefs/pkg",
+          "sha256": "968b121c28414964a5156d18ea4546d92f8ff5674e8b346e7db9f3c350e849a4",
+          "version": "v0.3.0"
+        },
+        {
+          "importpath": "github.com/containerd/fifo",
+          "sha256": "4f8f246b7e3460b25c7dc734af827eba201e97d7f03a9708319a736670b6e2d1",
+          "version": "v1.1.0"
+        },
+        {
+          "importpath": "github.com/containerd/log",
+          "sha256": "18c74be23856a317e32a9e00667508cf9e26cda9b8f566616ee5e9fba747060b",
+          "version": "v0.2.0"
+        },
+        {
+          "importpath": "github.com/containerd/log/otel",
+          "sha256": "696fc4efa9d8808c286d1028a0c73e8648cc940d1f383ad9ac7a58a1e6cfe768",
+          "version": "v0.1.0"
+        },
+        {
+          "importpath": "github.com/containerd/platforms",
+          "sha256": "f6503bc7b49bea9a945c022494d2ace4eb1b2af34c3379b05b15e9b3bea80190",
+          "version": "v1.0.0-rc.5"
+        },
+        {
+          "importpath": "github.com/containerd/plugin",
+          "sha256": "edd1b78210e4b21ff1aa09956f54382a7107e6bc5b0b88d42a679b4e0ad3eb0b",
+          "version": "v1.1.0"
+        },
+        {
+          "importpath": "github.com/containerd/stargz-snapshotter/estargz",
+          "sha256": "f2e1013cbcb409d160c1ec0747f5e22dc767f31cff1dcf55f9064cecc923ef3e",
+          "version": "v0.19.1"
+        },
+        {
+          "importpath": "github.com/containerd/ttrpc",
+          "sha256": "e6a236164a43090950ced2ffe3b71e2909dcbeea9155d1cf5e730773df69bbe4",
+          "version": "v1.2.10"
+        },
+        {
+          "importpath": "github.com/containerd/typeurl/v2",
+          "sha256": "9aea8924388c3e59fa7b68cb5717b79d6fbce217b06395f54e2fde970de27f05",
+          "version": "v2.3.0"
+        },
+        {
+          "importpath": "github.com/containers/libtrust",
+          "sha256": "3313499079ab1eb18691e212ac5f0a525bd49ddf5b01d9c2142441b5667ac1d7",
+          "version": "v0.0.0-20230121012942-c1716e8a8d01"
+        },
+        {
+          "importpath": "github.com/containers/ocicrypt",
+          "sha256": "5f5e887782e54ae67e9f708fc881daddabc67bd9b23ef5dd15e911d08bffc67c",
+          "version": "v1.3.2"
+        },
+        {
+          "importpath": "github.com/cyberphone/json-canonicalization",
+          "sha256": "55f88f79a57c1fbdbc11ad2f170fc5435288fb889a5b19cea79f3bd566518534",
+          "version": "v0.0.0-20261011152517-32a48195b9b2"
+        },
+        {
+          "importpath": "github.com/cyphar/filepath-securejoin",
+          "sha256": "6c4b862cf5c5bbf854024d3357bfa909b0eb22a515917bdbaa5c0112d749a8fa",
+          "version": "v0.7.0"
+        },
+        {
+          "importpath": "github.com/deitch/magic",
+          "sha256": "f28c2a89ea463e92738f13ce066db593aac901ff285fb7b715038318a8a56ad9",
+          "version": "v1.0.0"
+        },
+        {
+          "importpath": "github.com/diskfs/go-diskfs",
+          "sha256": "5f41a41eb1c5a1f14acb14c599cb337075b425bc064decfbc4e1cd1caa573333",
+          "version": "v1.9.6"
+        },
+        {
+          "importpath": "github.com/distribution/reference",
+          "sha256": "f58a3047216ff2a4dd996e6579a8444bc4de2de08b6cdec7429b9e3e649b9a75",
+          "version": "v0.6.0"
+        },
+        {
+          "importpath": "github.com/docker/cli",
+          "sha256": "c43f3501c5704f110a12749dbcfb94f7c7a5b0d5fd5facb978626d31ce0cb821",
+          "version": "v29.10.2+incompatible"
+        },
+        {
+          "importpath": "github.com/docker/docker-credential-helpers",
+          "sha256": "9a66da241d94521eb8d3c2dc67c2afd337324fb4e2e25568867fb1ab4c920c24",
+          "version": "v0.9.14"
+        },
+        {
+          "importpath": "github.com/docker/go-connections",
+          "sha256": "0e916bb5125b73fcf42b40d5614942299a5827a62e64afe5f8d76260b721b507",
+          "version": "v0.8.2"
+        },
+        {
+          "importpath": "github.com/docker/go-units",
+          "sha256": "ed45577dfb3562bc693dced91b172f710f1a9089c40808529f447348754e0c58",
+          "version": "v0.5.0"
+        },
+        {
+          "importpath": "github.com/dsnet/compress",
+          "sha256": "1e93ee12b35fefe8156bacc3e39931303ecdec8739edd4414db0e51e9a063f35",
+          "version": "v0.0.2-0.20230904184137-39efe44ab707"
+        },
+        {
+          "importpath": "github.com/dustin/go-humanize",
+          "sha256": "73ef52590e41200a113c6f8fbffd10cc5eb90dc0dc11d79bc5d46d85bddf9c0d",
+          "version": "v1.1.0"
+        },
+        {
+          "importpath": "github.com/elliotchance/phpserialize",
+          "sha256": "2fce1ededfd782d58bcc4c0000c9a80fe9922e1b79dd1f33dae5f4e8388b88ab",
+          "version": "v1.4.1"
+        },
+        {
+          "importpath": "github.com/emirpasic/gods",
+          "sha256": "0e157c7ef1975139b752696ba9058a5e96f51fc828e1e72a0942b1900652ce8e",
+          "version": "v1.18.1"
+        },
+        {
+          "importpath": "github.com/envoyproxy/go-control-plane/envoy",
+          "sha256": "3120b6fee81a1bf1a5aa13e632387a41fd3645ba43aa4daee02a079f4262212c",
+          "version": "v1.40.1-0.20261014170222-9c4befd3c419"
+        },
+        {
+          "importpath": "github.com/envoyproxy/protoc-gen-validate",
+          "sha256": "a6d1c9cd0c0384f119901637ace30d175f6c0a59b99035494f23ebef1ac0d03a",
+          "version": "v1.3.4"
+        },
+        {
+          "importpath": "github.com/facebookincubator/nvdtools",
+          "sha256": "cbc555d35c3c9416641d272b25db1c23f958fcdd643717585424313094a4d805",
+          "version": "v0.1.5"
+        },
+        {
+          "importpath": "github.com/fatih/color",
+          "sha256": "fea48cc3b2ed755595426699c1af8023cb61cb0fb1a477bafc78ca10750f6871",
+          "version": "v1.19.0"
+        },
+        {
+          "importpath": "github.com/felixge/fgprof",
+          "sha256": "dcc54a02e9286c2c78d9ec992c5765c9449706395a7f49f7741b656eda5520e6",
+          "version": "v0.9.5"
+        },
+        {
+          "importpath": "github.com/felixge/httpsnoop",
+          "sha256": "e6c8e044418c809ceea7acbc002c297bd433ea635e0ac9e4fc2019c9bf895b6e",
+          "version": "v1.1.0"
+        },
+        {
+          "importpath": "github.com/fsnotify/fsnotify",
+          "sha256": "7f66141649a948423ba88d648bf44b111bdf72f556cd55d01dea8a50fcbe287f",
+          "version": "v1.10.1"
+        },
+        {
+          "importpath": "github.com/gabriel-vasile/mimetype",
+          "sha256": "e7a39d89ad1e968d858a5b5179ab8a406a9c9fe918d99cbc77a4029657081fd6",
+          "version": "v1.4.17"
+        },
+        {
+          "importpath": "github.com/github/go-spdx/v2",
+          "sha256": "4bdbdc20b04bdc5c7b5e8444f1aaa3f67bc5c372dd5b1c66d9a7718e9857ce63",
+          "version": "v2.8.0"
+        },
+        {
+          "importpath": "github.com/go-git/gcfg",
+          "sha256": "2f4d530de5e356bc1bf1510110d9ca0406d323b6cb941978e1dd7311d418ba8f",
+          "version": "v1.5.1-0.20230307220236-3a3c6141e376"
+        },
+        {
+          "importpath": "github.com/go-git/go-billy/v5",
+          "sha256": "ca36abc546e8898d5bf3fc5eda190d6f3da852e88c66ec90406bd0cd51c84691",
+          "version": "v5.9.2"
+        },
+        {
+          "importpath": "github.com/go-git/go-git/v5",
+          "sha256": "b7a1ddcfb0e262d82726df209f2fbd5aaff17ae0308803a8a8c06635fe11f822",
+          "version": "v5.19.5"
+        },
+        {
+          "importpath": "github.com/go-jose/go-jose/v4",
+          "sha256": "e069e6002d29495b8c2dc6cf0d3b56a075ec5be7abb6c2eb1a1c0845cb66b8b3",
+          "version": "v4.1.9"
+        },
+        {
+          "importpath": "github.com/go-logr/logr",
+          "sha256": "c496f30d700f02b49a1b50bc2486a27c2f74df3dce75d9db6d2d43975b381727",
+          "version": "v1.4.4"
+        },
+        {
+          "importpath": "github.com/go-logr/stdr",
+          "sha256": "0812160f77474d8dbf692b7caaee7fd5508448c705d9b54b5a3496ac44468c2c",
+          "version": "v1.2.2"
+        },
+        {
+          "importpath": "github.com/go-restruct/restruct",
+          "sha256": "30f9fbe81822192daf615ed5caad8637cd48e7c5d480187e20987147c5bb048c",
+          "version": "v1.2.0-alpha"
+        },
+        {
+          "importpath": "github.com/go-viper/mapstructure/v2",
+          "sha256": "5393fe364f1a200c6a84ee2c7bf727f02c9e0b1f844ca13b188ca925f4718b08",
+          "version": "v2.6.0"
+        },
+        {
+          "importpath": "github.com/goccy/go-json",
+          "sha256": "bdfc52910b30c33b6a6aa0c1f93e694c9fafac60911373644279a10c7fa56f8b",
+          "version": "v0.12.0"
+        },
+        {
+          "importpath": "github.com/goccy/go-yaml",
+          "sha256": "8bfcd303c773142077b4e9bf26b891a8bfbf9f31d8fcb75cbcfab6ea731545a7",
+          "version": "v1.19.2"
+        },
+        {
+          "importpath": "github.com/gohugoio/hashstructure",
+          "sha256": "351136fcaa054e392af9f72b3ad9bef602fa6f41bc411ae87e26d001beea12c4",
+          "version": "v1.1.0"
+        },
+        {
+          "importpath": "github.com/golang/groupcache",
+          "sha256": "4e019acbe58a7af43d2316b6f825797636072cb48c31ea6ff7aae7d75ad51a89",
+          "version": "v0.0.0-20241129210726-2c02b8208cf8"
+        },
+        {
+          "importpath": "github.com/google/go-cmp",
+          "sha256": "31c874a1d2a18e62b0550f823ce7a575c8dec7f8fd9d4fa1959bb12d7f7c0f14",
+          "version": "v0.7.0"
+        },
+        {
+          "importpath": "github.com/google/go-containerregistry",
+          "sha256": "d1e80d9033113b5877b0b48d02db0fcee02f15d13d7ad61eff1c0cda93eea367",
+          "version": "v0.22.1"
+        },
+        {
+          "importpath": "github.com/google/go-intervals",
+          "sha256": "853e0b5a701705df8d58cead26eb08f8ab420d4f8fb1fe9bec636e7c8938fe7d",
+          "version": "v0.0.2"
+        },
+        {
+          "importpath": "github.com/google/licensecheck",
+          "sha256": "d5ad0a9230e2416036a0a2a8b8402645374d7df32c2ba742105e0b729fc2d100",
+          "version": "v0.3.1"
+        },
+        {
+          "importpath": "github.com/google/pprof",
+          "sha256": "fd2f90bd81ea77110fb737e57bf73a6bb0d1a6d53bcdd90fdea9d26272c46ac3",
+          "version": "v0.0.0-20261229172543-bc282936bd86"
+        },
+        {
+          "importpath": "github.com/google/s2a-go",
+          "sha256": "8f63c79c2bb08a10f9be339434cc0794c211c14a88f166d5754a07d68175239a",
+          "version": "v0.1.11"
+        },
+        {
+          "importpath": "github.com/googleapis/enterprise-certificate-proxy",
+          "sha256": "b51cb45c5505046470c202a3c93ebd2bc2cc2508ce9f68d3d63444be582d1fcc",
+          "version": "v0.3.26"
+        },
+        {
+          "importpath": "github.com/googleapis/gax-go/v2",
+          "sha256": "6740a9091739597e91b47ee527b61b8aa79be37ff66a96195c6ed60075b495e4",
+          "version": "v2.27.1"
+        },
+        {
+          "importpath": "github.com/gookit/color",
+          "sha256": "d44f051eba04201f819e86324c48076e95af68453927b7c454c826ff5f135732",
+          "version": "v1.6.3"
+        },
+        {
+          "importpath": "github.com/gpustack/gguf-parser-go",
+          "sha256": "d5c635735884844fe390d8a46735a8b1e7aa559b6347438ebb94c2321a2d48ab",
+          "version": "v0.32.1"
+        },
+        {
+          "importpath": "github.com/hashicorp/aws-sdk-go-base/v2",
+          "sha256": "c3f0e68d96598ed683b36a2caf6f43a920f8afa8a254040a29d2a413e096aa9f",
+          "version": "v2.0.0-beta.76"
+        },
+        {
+          "importpath": "github.com/hashicorp/errwrap",
+          "sha256": "93985e11af40e6301f25d7f83cc4032d2d6d22f338aee277471a89364c700b29",
+          "version": "v1.1.0"
+        },
+        {
+          "importpath": "github.com/hashicorp/go-cleanhttp",
+          "sha256": "5f02d28672d1bc0c8ea1fc95699582c7595495b4f8606bd551591cebe3daa011",
+          "version": "v0.5.2"
+        },
+        {
+          "importpath": "github.com/hashicorp/go-getter",
+          "sha256": "e9c72cce8a507d06945240277640b931085e397c80af112eff96f3f120096c93",
+          "version": "v1.8.10"
+        },
+        {
+          "importpath": "github.com/hashicorp/go-multierror",
+          "sha256": "6b44c7b8cf8c5ec59df682c5e882d5daf4d4a2f036a98f9e5add13919bc22d0d",
+          "version": "v1.1.1"
+        },
+        {
+          "importpath": "github.com/hashicorp/go-version",
+          "sha256": "eaae97e899a62e9c8e02ac5d173c3ab6834385fc18ef89b6dcbdf6986bab3ed1",
+          "version": "v1.9.0"
+        },
+        {
+          "importpath": "github.com/hashicorp/golang-lru/v2",
+          "sha256": "c6b886c0242ffeac92b6b6aecf1123bc63c86faee81b16fff3a13273e50f6824",
+          "version": "v2.0.7"
+        },
+        {
+          "importpath": "github.com/hashicorp/hcl/v2",
+          "sha256": "afcf50b2606b53b82cc320d0603c3fae7645fcac5d6d9ba57a88faedb8e7d3a4",
+          "version": "v2.26.0"
+        },
+        {
+          "importpath": "github.com/henvic/httpretty",
+          "sha256": "60441607989fd1cbc18afd623924034d6bca3d872ac254d76de35beb444c94ab",
+          "version": "v0.2.0"
+        },
+        {
+          "importpath": "github.com/huandu/xstrings",
+          "sha256": "33c7a6cfa483a6d2c3da52bf870469c716fe5948bbc3177868c726e7d73bba00",
+          "version": "v1.8.1"
+        },
+        {
+          "importpath": "github.com/iancoleman/strcase",
+          "sha256": "e6187df34bd00f2fcecd086dd5519cb386756fb82c5894bcf9348b98aa543b13",
+          "version": "v0.3.0"
+        },
+        {
+          "importpath": "github.com/inconshreveable/mousetrap",
+          "sha256": "1c1b15911aa8a0bd5cd0f6670ec23d1086496f3615fdf53306aff2b476ce9be1",
+          "version": "v1.1.0"
+        },
+        {
+          "importpath": "github.com/jbenet/go-context",
+          "sha256": "e3ef3b37b30a0e4322bb36d30769363a0d43bf462ccdda464fa63862d1694f97",
+          "version": "v0.0.0-20150711004518-d14ea06fba99"
+        },
+        {
+          "importpath": "github.com/jinzhu/copier",
+          "sha256": "46d64c3c823bff91bfcb33bc307458ded079c8b19bce5d1db5ae3497b406fbac",
+          "version": "v0.4.0"
+        },
+        {
+          "importpath": "github.com/json-iterator/go",
+          "sha256": "518e57c22d1781c59ab33788c9a9fc2edc43583ef7c9fc8892a3490c12d61226",
+          "version": "v1.1.12"
+        },
+        {
+          "importpath": "github.com/kastenhq/goversion",
+          "sha256": "d248c7f2fe7b77fb316410cece33f2c3dba9ba3fc9f3269687fd7ed3ed5ba790",
+          "version": "v0.0.0-20230811215019-93b2f8823953"
+        },
+        {
+          "importpath": "github.com/kevinburke/ssh_config",
+          "sha256": "2a786cf387e46473d733cc5f3036ec692b1e882edd2709d9589c32808ea09275",
+          "version": "v1.6.0"
+        },
+        {
+          "importpath": "github.com/klauspost/compress",
+          "sha256": "0d4e90d99acbc19eea5706e7390f8c925b26b1f5861385bb4f1321d454a1d48c",
+          "version": "v1.21.0"
+        },
+        {
+          "importpath": "github.com/klauspost/cpuid/v2",
+          "sha256": "4bd71f7c099dbf6aa86987c62ab49004366200ace82b8cf557694ccb3ddbed2d",
+          "version": "v2.4.2"
+        },
+        {
+          "importpath": "github.com/klauspost/pgzip",
+          "sha256": "0913af1c265a80e5ab659444476908996e6f1d3da91bf6ca1879a2c15a5cadf2",
+          "version": "v1.3.1"
+        },
+        {
+          "importpath": "github.com/lucasb-eyer/go-colorful",
+          "sha256": "84f9c38e9884ab013c837cb16aee139500d3d5c6ccab02439881db2ecf28f660",
+          "version": "v1.5.0"
+        },
+        {
+          "importpath": "github.com/mattn/go-colorable",
+          "sha256": "c199aee551968c8290b917524e0b232a862790a4831b0ed4cb43687e8c08aa18",
+          "version": "v0.1.16"
+        },
+        {
+          "importpath": "github.com/mattn/go-isatty",
+          "sha256": "41b885f68c2fa4dfb26a8ffa30d095a931b27699b6b2b1974af3949400dc060f",
+          "version": "v0.0.24"
+        },
+        {
+          "importpath": "github.com/mattn/go-runewidth",
+          "sha256": "9091c793e255036ba8ced617fa3225972a745eaee5cad4cf264c1576e5c1347e",
+          "version": "v0.0.34"
+        },
+        {
+          "importpath": "github.com/mattn/go-sqlite3",
+          "sha256": "4c08597e14c92d9ed25f1bd14a2242198f0e3011964e798018abceb2ccbe82bf",
+          "version": "v1.14.55"
+        },
+        {
+          "importpath": "github.com/mgutz/ansi",
+          "sha256": "12e14b97ea604f1fcb9f7fcc85ee93d9ba7f858a03469ee29e929a07d55d0a4d",
+          "version": "v0.0.0-20200706080929-d51e80ef957d"
+        },
+        {
+          "importpath": "github.com/mholt/archives",
+          "sha256": "0427847b1d5aed8fd32a08c488334671c5b8465640e2fc04e16c4a99ad9f7c98",
+          "version": "v0.1.5"
+        },
+        {
+          "importpath": "github.com/miekg/pkcs11",
+          "sha256": "f9b578b3c613be787edd33660fb21f0745565bbf3732f3dcce15cc9151f8e30c",
+          "version": "v1.1.2"
+        },
+        {
+          "importpath": "github.com/mikelolasagasti/xz",
+          "sha256": "59a7bed4a09e3c11ca0f08d2490a52fc145f542120a802d1c47fd4cce8b3f947",
+          "version": "v1.0.1"
+        },
+        {
+          "importpath": "github.com/minio/minlz",
+          "sha256": "9a6bf863189ff1f99675b5f241c6fa6ed4c80d6a3499c1e9b8ad740b472bf715",
+          "version": "v1.3.3"
+        },
+        {
+          "importpath": "github.com/mistifyio/go-zfs/v4",
+          "sha256": "3fed1b6410967da841e45483d19deff49debf2da7c9aa69f39d9abf4d05f574a",
+          "version": "v4.0.0"
+        },
+        {
+          "importpath": "github.com/mitchellh/copystructure",
+          "sha256": "046f6180ae4fb25811c47c3b49f1f839d7ca83839641b6407e9f39b05e0c8bc3",
+          "version": "v1.2.0"
+        },
+        {
+          "importpath": "github.com/mitchellh/go-homedir",
+          "sha256": "ec2c40e2ac86bdd92d64a25589ddeef65227789a8f428bede86bdc42064f60f1",
+          "version": "v1.1.0"
+        },
+        {
+          "importpath": "github.com/mitchellh/go-wordwrap",
+          "sha256": "4f2239514c1de72e2f5b0f544b61d8c404eb2f04057d6ba1441875d7ac8311f0",
+          "version": "v1.0.1"
+        },
+        {
+          "importpath": "github.com/mitchellh/reflectwalk",
+          "sha256": "7a5fefd3afb6a309c9c38b51a5448e01cdc9cff07be066e29d53609f3290f2bb",
+          "version": "v1.0.2"
+        },
+        {
+          "importpath": "github.com/moby/docker-image-spec",
+          "sha256": "33e250cdb2366d22879c64b08ae956c5f78b0d0910f8865cc1e9260bad64ec4b",
+          "version": "v1.3.1"
+        },
+        {
+          "importpath": "github.com/moby/locker",
+          "sha256": "2428defeac95423dbcb3378ecc65ba7085db4d50d81848567d27508eba2226e5",
+          "version": "v1.0.1"
+        },
+        {
+          "importpath": "github.com/moby/moby/api",
+          "sha256": "e7e98b0671e45f2e4e020774bab98e536948b1abfe7fe5e4da2bcd2f957612c0",
+          "version": "v1.57.1"
+        },
+        {
+          "importpath": "github.com/moby/moby/client",
+          "sha256": "1fb7a023f00520171de99542e57f1d97159335a1a60752ac32eb9ab005c2eca5",
+          "version": "v0.6.4"
+        },
+        {
+          "importpath": "github.com/moby/sys/capability",
+          "sha256": "0fa418f8f1323d6e914871c8b28840acbcef8b65e9048657e833cac5d9ebed98",
+          "version": "v0.5.0"
+        },
+        {
+          "importpath": "github.com/moby/sys/mountinfo",
+          "sha256": "9843444aeb0d4ba5ebc5c7a9bef768b8b4772cd60b40735d759958b57bc72ef5",
+          "version": "v0.8.0"
+        },
+        {
+          "importpath": "github.com/moby/sys/signal",
+          "sha256": "de4dac885170d5960f8da11aaa30261b1034bf06c5641dbd7376b6a71bd3e1cc",
+          "version": "v0.7.1"
+        },
+        {
+          "importpath": "github.com/moby/sys/user",
+          "sha256": "1c1933e1377fbc1d744f3101eb6bf4710dc919f287fe504d6faa9d2e1414c7ef",
+          "version": "v0.5.1"
+        },
+        {
+          "importpath": "github.com/moby/sys/userns",
+          "sha256": "7466f7ad124800c57bcfdc7537542833b74aff879b8d2f6a53a6a1821862f40c",
+          "version": "v0.2.1"
+        },
+        {
+          "importpath": "github.com/modern-go/concurrent",
+          "sha256": "27a5e9f05c71089b6fd5e119fc1c8ce81f0c16da4ec3357157b1d85e2ba85ae2",
+          "version": "v0.0.0-20180306012644-bacd9c7ef1dd"
+        },
+        {
+          "importpath": "github.com/modern-go/reflect2",
+          "sha256": "099ee58ec210155280692f9e2360f523272e525f06272754be7a2a44dbfa0623",
+          "version": "v1.0.3-0.20250322232337-35a7c28c31ee"
+        },
+        {
+          "importpath": "github.com/muesli/termenv",
+          "sha256": "07581751f5b61fdae253960c3992898b64b6ad5573a69ba22ad249d7f0a889c1",
+          "version": "v0.16.0"
+        },
+        {
+          "importpath": "github.com/ncruces/go-strftime",
+          "sha256": "afaccd369055b049317ac557018ed6f5eb7d54991172c179ef6582bfd71e7ec4",
+          "version": "v1.3.0"
+        },
+        {
+          "importpath": "github.com/nix-community/go-nix",
+          "sha256": "6d0e01f1df43b2e1ffdc8281af8a09fdca6661f32bfd4cf2c4c55f7366c1b2a4",
+          "version": "v0.0.0-20250101154619-4bdde671e0a1"
+        },
+        {
+          "importpath": "github.com/nwaples/rardecode/v2",
+          "sha256": "d9ebbe96753b08bc00f648ed037577f70a7303a6e8221d8d473c44c61a952f4f",
+          "version": "v2.4.7"
+        },
+        {
+          "importpath": "github.com/olekukonko/cat",
+          "sha256": "af802a21861eb1dc30f3ac67467610303efe9d0ec80801ee2a37ff68ef46de6c",
+          "version": "v0.0.0-20250911104152-50322a0618f6"
+        },
+        {
+          "importpath": "github.com/olekukonko/errors",
+          "sha256": "ed0335fc7f6c84d6dbb240067fc8d97e38a47328259a92a1b3555a4b49c1595c",
+          "version": "v1.3.0"
+        },
+        {
+          "importpath": "github.com/olekukonko/ll",
+          "sha256": "de0f595e2c98ad27a60b2011b6b9860d0f8a48db8bb4a518e35eb7ee3872811a",
+          "version": "v0.1.10"
+        },
+        {
+          "importpath": "github.com/olekukonko/tablewriter",
+          "sha256": "013e5a2085446d6c2c54321ae4471cce7e4ab2b121c5bea6a59774a5a3729916",
+          "version": "v1.1.5"
+        },
+        {
+          "importpath": "github.com/opencontainers/go-digest",
+          "sha256": "8de0250a4ba6811f7703fbb499ed889672597699f335b12f47d788d1df087b4a",
+          "version": "v1.0.0"
+        },
+        {
+          "importpath": "github.com/opencontainers/image-spec",
+          "sha256": "1905f5f90061e422d1a23a8b3becf2b8847c4ae00704d44de2bb7f585fa0fed6",
+          "version": "v1.1.1"
+        },
+        {
+          "importpath": "github.com/opencontainers/runtime-spec",
+          "sha256": "09eae41e24a2198d6562f7051bd7267466c37de8342d9aef3eaa27185bb97168",
+          "version": "v1.3.0"
+        },
+        {
+          "importpath": "github.com/opencontainers/selinux",
+          "sha256": "9919bc7d28021dd62ad36807c20388f20df4e9747fc46321501e2fb94c83c348",
+          "version": "v1.15.1"
+        },
+        {
+          "importpath": "github.com/pborman/indent",
+          "sha256": "fc070e09ae1faf8b8e9b6978cfbba39bcf3f9ce2266144acc82cca2b85fd0f6a",
+          "version": "v1.2.1"
+        },
+        {
+          "importpath": "github.com/pelletier/go-toml",
+          "sha256": "c0ec26c7f843d368a2d5a9390359c567ebe316171bd651d31dcead1bb2e07ad9",
+          "version": "v1.9.5"
+        },
+        {
+          "importpath": "github.com/pelletier/go-toml/v2",
+          "sha256": "72b2ddd20583039d110a50147c63fd1e419a5c4acc1ba8f28881f1df4486abae",
+          "version": "v2.4.3"
+        },
+        {
+          "importpath": "github.com/pierrec/lz4/v4",
+          "sha256": "e5b0678a90e42b5640663acce8363048754fe65da89982f6b61b848557eae420",
+          "version": "v4.2.0"
+        },
+        {
+          "importpath": "github.com/piprate/json-gold",
+          "sha256": "52caf363b4ee49e1762b89feee181937df4f8f5b86ef9cb9b618cc386a0e94a9",
+          "version": "v0.9.1"
+        },
+        {
+          "importpath": "github.com/pjbgf/sha1cd",
+          "sha256": "3eeda8551e3e293424ee4cc529d10432d06d7a68b77d90aa534f64ba54cc5454",
+          "version": "v0.8.0"
+        },
+        {
+          "importpath": "github.com/pkg/errors",
+          "sha256": "df28c6a823f181d76179697177c0c5943c6ffb38f3c10b2dc53be360ee7d4589",
+          "version": "v0.9.1"
+        },
+        {
+          "importpath": "github.com/pkg/profile",
+          "sha256": "4a792a23244deec137ceab4c1ab0a375071ab7f172234c3a33e24bd0196947b5",
+          "version": "v1.7.0"
+        },
+        {
+          "importpath": "github.com/pkg/xattr",
+          "sha256": "bdc3ea23d708aade2f035ef5244b8f460c82682c1e163a05461611b89990e251",
+          "version": "v0.4.12"
+        },
+        {
+          "importpath": "github.com/planetscale/vtprotobuf",
+          "sha256": "047ef6b7b3b67403c5fdfa41cbc333df83f174f17641963d2f69366e926ec979",
+          "version": "v0.6.1-0.20260702190614-8ae5a48058df"
+        },
+        {
+          "importpath": "github.com/pquerna/cachecontrol",
+          "sha256": "3c891351ace2dddb83d8a0237c02416a7a49f44477b94341231b26336c2c86aa",
+          "version": "v0.2.0"
+        },
+        {
+          "importpath": "github.com/proglottis/gpgme",
+          "sha256": "6cad4afa1c6da4d09b65c642b58a91642a11b3ee1367b00c12f12f894074d622",
+          "version": "v0.1.6"
+        },
+        {
+          "importpath": "github.com/remyoudompheng/bigfft",
+          "sha256": "6401dabced8e037796108d28559bffc06d135305cd6222c3cea153767ea95680",
+          "version": "v0.0.0-20230129092748-24d4a6f8daec"
+        },
+        {
+          "importpath": "github.com/rivo/uniseg",
+          "sha256": "a1e174890fc9f252450211fadeb53756f9cf5ab7b19697765f9fb255f81ea898",
+          "version": "v0.4.7"
+        },
+        {
+          "importpath": "github.com/rust-secure-code/go-rustaudit",
+          "sha256": "2eeb09282cbf4e8634029c3613cae2832f2dc7734ceea264c4c0ed543f2132c9",
+          "version": "v0.0.0-20250226111315-e20ec32e963c"
+        },
+        {
+          "importpath": "github.com/sagikazarmark/locafero",
+          "sha256": "d49b6147a542e8ea8fcb5fdd1cba0d060cf330b9d396d322d5b5a9aff982d1fb",
+          "version": "v0.12.0"
+        },
+        {
+          "importpath": "github.com/saintfish/chardet",
+          "sha256": "79d8ef5a1ae5741117dd85991889288d56e947355275a45bbbc23b8e160da092",
+          "version": "v0.0.0-20230101081208-5e3ef4b5456d"
+        },
+        {
+          "importpath": "github.com/sassoftware/go-rpmutils",
+          "sha256": "c7066c73ae24ca4f9bb0774299ca3c7cd3580df480a8ff95b723e7044f9a57a2",
+          "version": "v0.5.0"
+        },
+        {
+          "importpath": "github.com/scylladb/go-set",
+          "sha256": "d659f6840f0725accf641d5c17b4fbe38b5f63f749e07bee4869a3fc9b7f2dec",
+          "version": "v1.0.3-0.20200225121959-cc7b2070d91e"
+        },
+        {
+          "importpath": "github.com/secure-systems-lab/go-securesystemslib",
+          "sha256": "62c2e3c67f333fba19b3ac4ac8e684567ef73ffa56b7f05bc1a5e5b747e13e54",
+          "version": "v0.11.1"
+        },
+        {
+          "importpath": "github.com/sergi/go-diff",
+          "sha256": "1eb393c3f9006362fe3044798890e578af6ae6d69270aaf3eb9bfe819ce654db",
+          "version": "v1.4.5"
+        },
+        {
+          "importpath": "github.com/shopspring/decimal",
+          "sha256": "fc8a8e1fa14e49884ec9f962563a4ef51fa0a9bbfb7dbcb2ec8958e1f00988c9",
+          "version": "v1.6.0"
+        },
+        {
+          "importpath": "github.com/sigstore/fulcio",
+          "sha256": "6c3e93cbef28c1d9a580f6146b4cf012d3bbf9770244769d72b41c88db31c25f",
+          "version": "v1.10.2"
+        },
+        {
+          "importpath": "github.com/sigstore/protobuf-specs",
+          "sha256": "d2301d8d482d3a35eeaf499a56a0b16dde711caffc3c0bbb02c664e9720c1e2a",
+          "version": "v0.5.2"
+        },
+        {
+          "importpath": "github.com/sigstore/sigstore",
+          "sha256": "8fc0ca9dce894e54616e0d12e81aa36ce2796b729fccf20971414493aacc5dcb",
+          "version": "v1.11.4"
+        },
+        {
+          "importpath": "github.com/sirupsen/logrus",
+          "sha256": "0ae1e8f2e690807fd54e3c2e3cb8326815baa54dbb2b0bf7798c73f3ec061c48",
+          "version": "v1.10.2"
+        },
+        {
+          "importpath": "github.com/skeema/knownhosts",
+          "sha256": "c4e13fbe353860d10f56317a23a3383a877dcfd19d663e27f9bb4666e21c47b7",
+          "version": "v1.3.3"
+        },
+        {
+          "importpath": "github.com/smallnest/ringbuffer",
+          "sha256": "8291236477aea773bdda615beaf5ca3a34e0edc62da4d68039cd578a8c73dcfd",
+          "version": "v0.3.0"
+        },
+        {
+          "importpath": "github.com/smallstep/pkcs7",
+          "sha256": "97f54ff3312404121d6245b052aaa65e0133f419cd8265d5175c358cef2a24be",
+          "version": "v0.3.0"
+        },
+        {
+          "importpath": "github.com/sorairolake/lzip-go",
+          "sha256": "e731f8bef4d7660e47dc2e4d36f7cbfbfa5f918fad6fdfae48bf577732f940f2",
+          "version": "v0.3.8"
+        },
+        {
+          "importpath": "github.com/spdx/gordf",
+          "sha256": "78a5289e06105179b005562dbc589830d2e71eb160ac4515e51890e5f14c8189",
+          "version": "v0.0.0-20250128162952-000978ccd6fb"
+        },
+        {
+          "importpath": "github.com/spf13/afero",
+          "sha256": "fa5e5526f7f2112c7c3d7f378bf4e0ef725bebcd9bba498eb03fa8e4800545f4",
+          "version": "v1.16.1"
+        },
+        {
+          "importpath": "github.com/spf13/cast",
+          "sha256": "fef5e4baa2ea6235860469e13b663f5fb26a7047983e05fdb3bf60ea843530f1",
+          "version": "v1.11.0"
+        },
+        {
+          "importpath": "github.com/spf13/cobra",
+          "sha256": "cc6098fd1118fb3bb349c72bcd6e9c665d3a1b2a516ea9807ee24521ad2ddf8c",
+          "version": "v1.10.2"
+        },
+        {
+          "importpath": "github.com/spf13/pflag",
+          "sha256": "16c6dfc0eb58eb3c9113ce197d460c6725c647e4688ac26d31c8ed69f1ebbc68",
+          "version": "v1.1.0"
+        },
+        {
+          "importpath": "github.com/spf13/viper",
+          "sha256": "671ff6030ff3b0300240c833789512a5b8819cee89a819db7bb20a6a44906b29",
+          "version": "v1.21.0"
+        },
+        {
+          "importpath": "github.com/spiffe/go-spiffe/v2",
+          "sha256": "924dd344ff443dcbcfb987ea1e8570955d8f250e9daf15b0fae395944e7185a1",
+          "version": "v2.11.0"
+        },
+        {
+          "importpath": "github.com/stangelandcl/ppmd",
+          "sha256": "361fecdf477b4c1cdfcbb417e9b467196ed59b036425f0d84bf4b5c0c6db50ad",
+          "version": "v0.1.1"
+        },
+        {
+          "importpath": "github.com/stefanberger/go-pkcs11uri",
+          "sha256": "f8f413f61556359da38cc8b6b45215a2f8d466f62dc9fcd082b732a1047d606f",
+          "version": "v0.0.0-20230803200340-78284954bff6"
+        },
+        {
+          "importpath": "github.com/subosito/gotenv",
+          "sha256": "8b2d8bc78b5def106360867a82ad82c5a4e9de93542f0a207087bb38384f55bf",
+          "version": "v1.6.0"
+        },
+        {
+          "importpath": "github.com/sylabs/sif/v2",
+          "sha256": "d64e05c0048fcf8b204c02af831e44e66d22465a54791dfb474b0cfffc98bdfa",
+          "version": "v2.24.2"
+        },
+        {
+          "importpath": "github.com/sylabs/squashfs",
+          "sha256": "4376d920a0fadda612d132bd12c89c750023183ab02b310d0813ddb29b50d833",
+          "version": "v1.0.6"
+        },
+        {
+          "importpath": "github.com/tailscale/hujson",
+          "sha256": "7b1262b365926efa60ca1b07ffa1ad8d53374e946c08ec777c3689db2da77b1a",
+          "version": "v0.0.0-20261214173757-8cf2fc3ee7af"
+        },
+        {
+          "importpath": "github.com/tchap/go-patricia/v2",
+          "sha256": "4a5f3bb03ee367eb95cad29fdd51f02deb9c2da8acf59ca73976166907a10c50",
+          "version": "v2.3.3"
+        },
+        {
+          "importpath": "github.com/therootcompany/xz",
+          "sha256": "bf15a30a0ce452897dac3d59c52d19aaa4eca1b744752f83be870ccafee7a157",
+          "version": "v1.0.1"
+        },
+        {
+          "importpath": "github.com/ulikunitz/xz",
+          "sha256": "2e46a9bedbed1417b347937057054c463a5e9ab62f4ffbd512d9c8bb76e98db2",
+          "version": "v0.5.18"
+        },
+        {
+          "importpath": "github.com/varlink/go",
+          "sha256": "a8af5e9f64c22991f779493d67588c3e7f31b2b7df226c133543574f7b0a7daf",
+          "version": "v0.4.1-0.20261015173642-c935be0c53f7"
+        },
+        {
+          "importpath": "github.com/vbatts/go-mtree",
+          "sha256": "eb4bfda02e4fc24935b0015b06c5ac186eeecd4bae2529e2a2004bd39b396e9f",
+          "version": "v0.8.0"
+        },
+        {
+          "importpath": "github.com/vbatts/tar-split",
+          "sha256": "3936c6eca487b547822ce6a6a0908639719ea75177cdd18bdaed463f41347f29",
+          "version": "v0.12.5"
+        },
+        {
+          "importpath": "github.com/vbauerster/cupwriter",
+          "sha256": "e821e10ef9a7d6d8b21a7343d82eb1c9c15f64df0d284a76e26aed98b48c7ca0",
+          "version": "v0.0.6"
+        },
+        {
+          "importpath": "github.com/vbauerster/mpb/v8",
+          "sha256": "f178d6a2c23af7e1d1046083382113faefae6a320ebe1ba6b9c221a82f81925b",
+          "version": "v8.17.1"
+        },
+        {
+          "importpath": "github.com/vifraa/gopom",
+          "sha256": "3b099816494ff05af50901306a52c98eb4cc9c981c232a5659f8187c0dd97b59",
+          "version": "v1.0.0"
+        },
+        {
+          "importpath": "github.com/wagoodman/go-partybus",
+          "sha256": "f5348289dc0841b6db119a04de0ccfdf49690deb70cf895aa58d83bfc7eae179",
+          "version": "v0.0.0-20230516145632-8ccac152c651"
+        },
+        {
+          "importpath": "github.com/wagoodman/go-progress",
+          "sha256": "337e63abc82d10decbe2333d3bddfe714e7f2224bb6dc6488838c8188a46dd8e",
+          "version": "v0.0.0-20260303201901-10176f79b2c0"
+        },
+        {
+          "importpath": "github.com/xanzy/ssh-agent",
+          "sha256": "1ce1cc509889b738c1f63dbfcc5ad522ceb63272d9deff6eef7499ed301aa125",
+          "version": "v0.3.3"
+        },
+        {
+          "importpath": "github.com/xo/terminfo",
+          "sha256": "12b94fc7704c723ed862da212257099bacb248ad07eeeb03da5d7cba9f8871e4",
+          "version": "v1.7.0"
+        },
+        {
+          "importpath": "github.com/youmark/pkcs8",
+          "sha256": "ac53991d6663f30fd358884c3bfa4fd0651f042a56ac3632c56b3f9824205abc",
+          "version": "v0.0.0-20261229062344-9cfb1fd311db"
+        },
+        {
+          "importpath": "github.com/zclconf/go-cty",
+          "sha256": "37872856ce58744b80ee7f53df6d9bc20d8a616ddc155a620a662cf7720a10b7",
+          "version": "v1.20.1"
+        },
+        {
+          "importpath": "github.com/zeebo/xxh3",
+          "sha256": "9bee4104d840c70abbc666f6f3f9a8e665ccb8149ec62f9673afc7f23d249114",
+          "version": "v1.2.1"
+        },
+        {
+          "importpath": "go.opentelemetry.io/auto/sdk",
+          "sha256": "4556d02f413a414c30020d43da875efe97d016ec83c45b0c0cfff295a490c6a5",
+          "version": "v1.2.2"
+        },
+        {
+          "importpath": "go.opentelemetry.io/contrib/detectors/gcp",
+          "sha256": "7d3c36675ebb804b1d6c42dadd71f5581a5b43f1f0f2514f69c2281a83a75270",
+          "version": "v1.48.0"
+        },
+        {
+          "importpath": "go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc",
+          "sha256": "a4d20be5d58774fe76bbe07acfb51b45a08d4f8a41b0e3398861c13b84040ff4",
+          "version": "v0.73.0"
+        },
+        {
+          "importpath": "go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp",
+          "sha256": "8c5c62be0effb74f6b6a0ee6b13fc95c426fbdda05bdedf0ea8ef309cdc22665",
+          "version": "v0.73.0"
+        },
+        {
+          "importpath": "go.opentelemetry.io/otel",
+          "sha256": "c5af9f7aea16e9482cd9a50e297367e059e30d7bd26061a219df3881c64c7eb9",
+          "version": "v1.48.0"
+        },
+        {
+          "importpath": "go.opentelemetry.io/otel/log",
+          "sha256": "390fa50c532261cb314ad91e990d1abe2486a4fb17586a316314d0b78fc9cad7",
+          "version": "v1.48.0"
+        },
+        {
+          "importpath": "go.opentelemetry.io/otel/metric",
+          "sha256": "034b73ddce62ae2321126cb4ae089a294fd5f05ba5f7f1b2c2565b7fe01eaae1",
+          "version": "v1.48.0"
+        },
+        {
+          "importpath": "go.opentelemetry.io/otel/sdk",
+          "sha256": "0a471963f0aa73934302c3690e4bb41c12418a7e87adb114104f661cecf7f1bb",
+          "version": "v1.48.0"
+        },
+        {
+          "importpath": "go.opentelemetry.io/otel/sdk/metric",
+          "sha256": "bacf1f7f5bb30973b3442edd12cd072248b67a89d0a20d3c5d18a0aa1cc5ad30",
+          "version": "v1.48.0"
+        },
+        {
+          "importpath": "go.opentelemetry.io/otel/trace",
+          "sha256": "5bad064c7fdac2e0d7d72c4e0d90f56ea83f67a09750dce4f1eebf91fc95f33a",
+          "version": "v1.48.0"
+        },
+        {
+          "importpath": "go.podman.io/image/v5",
+          "sha256": "30d49683c1edc7e29939fe1ed5d7070877597f7faab860dce5b8dfcd015a9dab",
+          "version": "v5.42.1"
+        },
+        {
+          "importpath": "go.podman.io/storage",
+          "sha256": "98613de1cbef1e4d9b2b4080a79544a2ca9a58b219ceceb5aaf1f298c0a3eae6",
+          "version": "v1.65.1"
+        },
+        {
+          "importpath": "go.yaml.in/yaml/v3",
+          "sha256": "4bf9de8891d4d71507d92568022f8241fb828d8d0a6c9204c130bf030f3e3b2f",
+          "version": "v3.0.6"
+        },
+        {
+          "importpath": "go4.org",
+          "sha256": "e49ed65fb04f1956fe61e4e7226ad4680089a043560be9ba80eed64299d67422",
+          "version": "v0.0.0-20261028031214-ed6929a230fe"
+        },
+        {
+          "importpath": "golang.org/x/crypto",
+          "sha256": "2b4aa4fccd7882b4fb3e7793a599fef246915111f390a6daf4f439ce30b62d4a",
+          "version": "v0.62.0"
+        },
+        {
+          "importpath": "golang.org/x/exp",
+          "sha256": "bdfbf2bf944c81ffdb1b538c261693776c9f44382b27960b0ac789c8f917b747",
+          "version": "v0.0.0-20261221221335-b60be12c2001"
+        },
+        {
+          "importpath": "golang.org/x/mod",
+          "sha256": "99762ba2501916251ad6e92d856a611eb05137611a928a354fc0d1cc5f8f1bd3",
+          "version": "v0.44.0"
+        },
+        {
+          "importpath": "golang.org/x/net",
+          "sha256": "37a1bbb96716ed4d2710d97e0b0009c1811a5fd00ac732bf3adb737840383e74",
+          "version": "v0.65.0"
+        },
+        {
+          "importpath": "golang.org/x/oauth2",
+          "sha256": "90facdcd7c6602d3a28dbaa32354a0398d22bbaea3b48ca94aa2235fb427358b",
+          "version": "v0.38.0"
+        },
+        {
+          "importpath": "golang.org/x/sync",
+          "sha256": "febf4fed5dc12c0de24528f7065bf071cc74a2424070194aaf24617b91066cda",
+          "version": "v0.25.0"
+        },
+        {
+          "importpath": "golang.org/x/sys",
+          "sha256": "9522f4c9806d1c26586ea80fa56292929bd295865e71981927f52996c6b1c831",
+          "version": "v0.51.0"
+        },
+        {
+          "importpath": "golang.org/x/term",
+          "sha256": "d3f8616d65b0e95d79466ce8d0ac355c9a5bb69cc60dd55aa68bd905cd4ee2d7",
+          "version": "v0.49.0"
+        },
+        {
+          "importpath": "golang.org/x/text",
+          "sha256": "19d80841ef758b2f87975dced7874b94f50d44e9a7b53cdc529e1883cc88d444",
+          "version": "v0.45.0"
+        },
+        {
+          "importpath": "golang.org/x/time",
+          "sha256": "da66f925904a97b705fe18dde79496d718dca9af2a755bd31da151a9b1a0eaaa",
+          "version": "v0.16.0"
+        },
+        {
+          "importpath": "golang.org/x/tools",
+          "sha256": "52d555965a80f65282c8975e831a042ed705809b192704d3fcd2416572828592",
+          "version": "v0.54.0"
+        },
+        {
+          "importpath": "golang.org/x/xerrors",
+          "sha256": "097a3f1d073ed5fb8ccdeaaa7da6828ee60cbf4c49e243f73ff6ce59625dfa09",
+          "version": "v0.0.0-20240903120638-7835f813f4da"
+        },
+        {
+          "importpath": "gonum.org/v1/gonum",
+          "sha256": "adc9e44f127638234bbf1c68a61e7469e6f0c05de8a162831e6360c9b182f1be",
+          "version": "v0.18.0"
+        },
+        {
+          "importpath": "google.golang.org/api",
+          "sha256": "bb46e34b502f3117eda5a412f81d36ba62040fbb94a769cb1c0bbf73503ae3c7",
+          "version": "v0.319.0"
+        },
+        {
+          "importpath": "google.golang.org/genproto",
+          "sha256": "494bba8296d2cfe318c01dd965e6ee436e09b9b8a33ab2de683b5517e6c57345",
+          "version": "v0.0.0-20261221170044-6871568f69e5"
+        },
+        {
+          "importpath": "google.golang.org/genproto/googleapis/api",
+          "sha256": "2ea23e4fdf168cb7085828821590ef2f0203f0e046f353bf3918b4405311803a",
+          "version": "v0.0.0-20261221170044-6871568f69e5"
+        },
+        {
+          "importpath": "google.golang.org/genproto/googleapis/rpc",
+          "sha256": "cc87a436b5812cd113ef688ec9252354ecd570f2f58095ad3d1d45e0a4a15f1a",
+          "version": "v0.0.0-20261221170044-6871568f69e5"
+        },
+        {
+          "importpath": "google.golang.org/grpc",
+          "sha256": "3e7f38564bf228902ed215bf57ae448c5c40ee22ba66eb2961a8d44b85fa4375",
+          "version": "v1.86.0"
+        },
+        {
+          "importpath": "google.golang.org/protobuf",
+          "sha256": "a75c105a852fbd8da8d8cfac09c2eab9a206cfd27ed37c973737e23f632ca96e",
+          "version": "v1.36.12"
+        },
+        {
+          "importpath": "gopkg.in/warnings.v0",
+          "sha256": "cce6c236be750d350cb9126c5b4c4dfe039945fde031eaf83601923bf117bebc",
+          "version": "v0.1.2"
+        },
+        {
+          "importpath": "howett.net/plist",
+          "sha256": "c82cd5b5579d83db1ba908f04184b56c04fb4a9052042e832ce68f7adc739335",
+          "version": "v1.0.1"
+        },
+        {
+          "importpath": "modernc.org/libc",
+          "sha256": "752eca46b54138dbeaee59d6c55f968db4f870f839cddfa1020cabf1f020ac4a",
+          "version": "v1.83.6"
+        },
+        {
+          "importpath": "modernc.org/mathutil",
+          "sha256": "68683385203fe0204d853bae60003c336716d2526e7149bf58f51815a2479fd8",
+          "version": "v1.7.1"
+        },
+        {
+          "importpath": "modernc.org/memory",
+          "sha256": "e9890d3b9794d40a3703aa9809edc4e131cbb55a2831b602314076e91c5ace97",
+          "version": "v1.13.2"
+        },
+        {
+          "importpath": "github.com/aymanbagabas/go-udiff",
+          "sha256": "c03ad1d34f81476b00ebc5b3b31ab7535b64631e3b24331ad33945182e77492d",
+          "version": "v0.4.1"
+        },
+        {
+          "importpath": "github.com/gogo/protobuf",
+          "sha256": "966ea4df61e985609676423eebcfbe5f08c86652d3aaddf6f78c28c72c81e9dc",
+          "version": "v1.3.2"
+        },
+        {
+          "importpath": "github.com/golang/mock",
+          "sha256": "07703d4286aef0b7acb5b6989386bea18825bcb7d77462e8d74457d0532a9192",
+          "version": "v1.7.0-rc.1"
+        },
+        {
+          "importpath": "github.com/golang/protobuf",
+          "sha256": "c5f873c621cfaaf563f8b66a0501a5be14390cb0859e5187ce616d0312a6c8f8",
+          "version": "v1.5.4"
+        },
+        {
+          "importpath": "golang.org/x/crypto",
+          "sha256": "56b5c7e9254d137bc34876aa0d910f78fb0620f7302baa3ca278465a074ca94e",
+          "version": "v0.59.0"
+        },
+        {
+          "importpath": "golang.org/x/net",
+          "sha256": "e1b8a8430820a5fec0f88a7c6894f12b13d97db28e0b7f29d03d6687bffc737a",
+          "version": "v0.63.0"
+        },
+        {
+          "importpath": "golang.org/x/tools",
+          "sha256": "bca1e9ee923d2c490298a98ec17a0b4aebaa8f65e57114da73247a6267a52aef",
+          "version": "v0.53.0"
+        },
+        {
+          "importpath": "google.golang.org/genproto",
+          "sha256": "6b3c74c4629f3aca5ce59d7b5f43b366bea51c49220ed752b1fb3e7ff6c94f46",
+          "version": "v0.0.0-20250115164207-1a7da9e5054f"
+        },
+        {
+          "importpath": "google.golang.org/genproto/googleapis/bytestream",
+          "sha256": "742f7e381fd76af0be612e2389330adf981ad5c092e01d24e1fb156eeb699440",
+          "version": "v0.0.0-20251124214823-79d6a2a48846"
+        },
+        {
+          "importpath": "google.golang.org/genproto/googleapis/rpc",
+          "sha256": "b2875f8f580c9dcc2ec9d8f39646c3c4834173fbfc8aed4394d235e347aea68c",
+          "version": "v0.0.0-20250313205543-e70fdf4c4cb4"
+        },
+        {
+          "importpath": "google.golang.org/grpc",
+          "sha256": "21e8511c8f92961a7441ba613178ce4e358de408c59e92bc12e41d6ad34eea7b",
+          "version": "v1.71.0"
+        },
+        {
+          "importpath": "google.golang.org/grpc/cmd/protoc-gen-go-grpc",
+          "sha256": "268767904e62a76df06367941406f04e00b4d52c001b8497b57fe67f749febd0",
+          "version": "v1.5.1"
+        },
+        {
+          "importpath": "google.golang.org/protobuf",
+          "sha256": "a75c105a852fbd8da8d8cfac09c2eab9a206cfd27ed37c973737e23f632ca96e",
+          "version": "v1.36.10"
+        },
+        {
+          "importpath": "golang.org/x/mod",
+          "sha256": "5d7532210906b985f7a3eb81f3f1ee248aa7e7cf1e179fdd8c2b7715671e522c",
+          "version": "v0.43.0"
+        },
+        {
+          "importpath": "golang.org/x/sys",
+          "sha256": "9522f4c9806d1c26586ea80fa56292929bd295865e71981927f52996c6b1c831",
+          "version": "v0.50.0"
+        },
+        {
+          "importpath": "golang.org/x/text",
+          "sha256": "3ca6d2dce274503d9a474a63448b0afac858be1cac8e6ea5dfdb1d0c38bb64da",
+          "version": "v0.44.0"
+        },
+        {
+          "importpath": "github.com/bazelbuild/rules_go",
+          "sha256": "d364bbfdc94f18fb3c89ff88f68fdbce392aedbac2a266e74f0836635f37e944",
+          "version": "v0.65.0"
+        },
+        {
+          "importpath": "github.com/piprate/json-gold",
+          "sha256": "ac1d77d63015e7e1a600dec3f6feab0cb48d6410eee60e0f579afa3926f8d77c",
+          "version": "v0.7.0"
+        },
+        {
+          "importpath": "github.com/pquerna/cachecontrol",
+          "sha256": "a0f51f6c90c1d36f731fbbdafa5448eb97bef33046ed1c28669281b4f1058c73",
+          "version": "v0.0.0-20180517163645-1555304b9b35"
+        },
+        {
+          "importpath": "go.yaml.in/yaml/v3",
+          "sha256": "4bf9de8891d4d71507d92568022f8241fb828d8d0a6c9204c130bf030f3e3b2f",
+          "version": "v3.0.5"
+        },
+        {
+          "importpath": "github.com/bazel-contrib/bazel-gazelle/v2",
+          "sha256": "07bf6292ce307261f66bba080ce021f635c56e8d9cbf6cfac46548d6d41b4ea2",
+          "version": "v2.0.0-beta.1"
+        },
+        {
+          "importpath": "github.com/bazelbuild/buildtools",
+          "sha256": "85e60cfccacc5e14a84b15b4187fb2b23e8a1ad87207465c2587644330f500a1",
+          "version": "v0.0.0-20250930140053-2eb4fccefb52"
+        },
+        {
+          "importpath": "github.com/bazelbuild/rules_go",
+          "sha256": "0b9731f8776f4cc4ff619589d15a10209e591e41556c3fb9667b1e4148ad2799",
+          "version": "v0.59.0"
+        },
+        {
+          "importpath": "github.com/bmatcuk/doublestar/v4",
+          "sha256": "4eeea45a0d1d95576ac99c9adddecd77878b98445bf679d3f193a51669bd1450",
+          "version": "v4.9.1"
+        },
+        {
+          "importpath": "github.com/fsnotify/fsnotify",
+          "sha256": "308e39dafa2959e33378c6536e818dc6ea2c03db2c210a18dcb9b01b72a60f5f",
+          "version": "v1.7.0"
+        },
+        {
+          "importpath": "github.com/google/go-cmp",
+          "sha256": "e7c7669d4a1dd589ba3e024ba27f43f293db611fe075ce20d7b884370d63febd",
+          "version": "v0.6.0"
+        },
+        {
+          "importpath": "github.com/pmezard/go-difflib",
+          "sha256": "74b2e766eb215377864d587badf57e95521f692d2a7860b3c7759093f9c9bec2",
+          "version": "v1.0.0"
+        },
+        {
+          "importpath": "golang.org/x/mod",
+          "sha256": "ebe81917441154299f732b8aa09f299529752df29855ca4d7026946d1bbecd82",
+          "version": "v0.23.0"
+        },
+        {
+          "importpath": "golang.org/x/sync",
+          "sha256": "700e5db00dd26aa19a17dce5fc552436d60f68c5606c85b821f24c3d6072a151",
+          "version": "v0.11.0"
+        },
+        {
+          "importpath": "golang.org/x/tools",
+          "sha256": "97e383f8a7bf8c22b7c80082a18e6421e5985869a3acc3c1c072c9750cc1ee45",
+          "version": "v0.30.0"
+        },
+        {
+          "importpath": "golang.org/x/tools/go/vcs",
+          "sha256": "51d8a765cfab38341546dd91b51fad7b792f0ae0306ba8b7212b2c1d5ba76704",
+          "version": "v0.1.0-deprecated"
+        },
+        {
+          "importpath": "google.golang.org/protobuf",
+          "sha256": "19a404db0a71ea56c16003e0279957f04aa69363ef966c6df8d2d98e291ff953",
+          "version": "v1.36.3"
+        },
+        {
+          "importpath": "golang.org/x/net",
+          "sha256": "3d0e854f04bd4c18e2a2cb499b17e11d919b09d90be105b92283608e1f1aeb79",
+          "version": "v0.35.0"
+        },
+        {
+          "importpath": "golang.org/x/sys",
+          "sha256": "d227b325f621f4ebe28d39ba773ea99b870f393b7c09c34592c365b16dd560de",
+          "version": "v0.30.0"
+        },
+        {
+          "importpath": "golang.org/x/text",
+          "sha256": "b26a1f71dc41b9992bafec38867987652d1293d046c652df549eed687149d862",
+          "version": "v0.22.0"
+        },
+        {
+          "importpath": "google.golang.org/genproto/googleapis/rpc",
+          "sha256": "3e438bdf6f84ecd16a1d4e62d1875e885c8a13a538105d32c0a0589c4cf15f2d",
+          "version": "v0.0.0-20250106144421-5f5ef82da422"
+        },
+        {
+          "importpath": "google.golang.org/grpc",
+          "sha256": "cb632b33adf7604d100c437dde8d03f55d2de792402a47f2eea763fb5b3996dc",
+          "version": "v1.67.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/longrunning",
+          "sha256": "f9dbbe1a62fb70c342313f8f0dbfd3dc6ad471827ea0f558470790c06915d1f7",
+          "version": "v1.6.0"
+        },
+        {
+          "importpath": "github.com/awslabs/amazon-ecr-credential-helper/ecr-login",
+          "sha256": "1de90436f25221bb3958e6f59def6b22ccab6df51fdcebf2b5ba7730cf6d4db0",
+          "version": "v0.13.0"
+        },
+        {
+          "importpath": "github.com/prometheus/client_golang",
+          "sha256": "8ba732695f1aeefc88359d5fbf74b91abe989f7ba8ac4c5de2727e7ff96e46fd",
+          "version": "v1.25.0"
+        },
+        {
+          "importpath": "go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc",
+          "sha256": "c424f505a178bb526c950837ae32d1a4d5147f23dc423e3266fee5a424cb899d",
+          "version": "v1.48.0"
+        },
+        {
+          "importpath": "go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp",
+          "sha256": "cafef88e26b0849d0d7eaf7c2693423b1588d387a69c508e962046c56762e24a",
+          "version": "v1.48.0"
+        },
+        {
+          "importpath": "go.opentelemetry.io/otel/exporters/prometheus",
+          "sha256": "03825acbbc6657d56fbc2bf82c9a3f9de9c6f7e036f7bf7ca60d6c8d26e636ed",
+          "version": "v0.70.0"
+        },
+        {
+          "importpath": "go.opentelemetry.io/otel/exporters/stdout/stdoutmetric",
+          "sha256": "6cbd0da01a14500a2f9a8e3c7053eb598b678ae2ea15e8f93e7d604651d3136d",
+          "version": "v1.48.0"
+        },
+        {
+          "importpath": "go.podman.io/storage",
+          "sha256": "eafa5e7371207d0a9ef2fe863cc3daaa8c256907508223491c7a69073be4e206",
+          "version": "v1.65.2-0.20261130174432-676ff418b2a9"
+        },
+        {
+          "importpath": "google.golang.org/genproto/googleapis/bytestream",
+          "sha256": "4f75172660a27b74879c76b2b64897dcbd8d6b84700e45bf4195fa50da7dbbe3",
+          "version": "v0.0.0-20261221170044-6871568f69e5"
+        },
+        {
+          "importpath": "github.com/aws/aws-sdk-go-v2/service/ecr",
+          "sha256": "62eca7f88ed975a8bb1a8f1df69af47408d061a47d22bb41fca769c1c806450c",
+          "version": "v1.72.5"
+        },
+        {
+          "importpath": "github.com/aws/aws-sdk-go-v2/service/ecrpublic",
+          "sha256": "ca8bc945a1fa8654caa123bdc3b2cb8fab5e4a11caf481b0b5402609bcbee3a1",
+          "version": "v1.50.5"
+        },
+        {
+          "importpath": "github.com/beorn7/perks",
+          "sha256": "c870b3fe50b6944fab095b06208d9c8898763e9173cb1eed3258c3d58309ba66",
+          "version": "v1.0.1"
+        },
+        {
+          "importpath": "github.com/cenkalti/backoff/v7",
+          "sha256": "42ba262e7357ae6c3b5c0c38a68bf93c1911ef7709ebd85b0375245393d06b48",
+          "version": "v7.1.5"
+        },
+        {
+          "importpath": "github.com/davecgh/go-spew",
+          "sha256": "bcb29393251237b79a17b6c19bf29134f43e8f438c3198988fcd461a1cdf05cc",
+          "version": "v1.1.2-0.20180830191138-d8f796af33cc"
+        },
+        {
+          "importpath": "github.com/grpc-ecosystem/grpc-gateway/v2",
+          "sha256": "d325b642570f6fb7cff2e783b150327f883db51f8e206b96f8253e252bd457eb",
+          "version": "v2.35.0"
+        },
+        {
+          "importpath": "github.com/munnerz/goautoneg",
+          "sha256": "90d8fdca000e05d751cfafb1546f4a1440a5696ab06c8c91c365cf9bbbc8bcef",
+          "version": "v0.0.0-20191010083416-a7dc8b61c822"
+        },
+        {
+          "importpath": "github.com/pandatix/go-abnf",
+          "sha256": "0e0dba7d8b9ce4c3d95e0f1ccf7ff1e645ab4c259125cc70dd888ddf155ee078",
+          "version": "v0.6.0"
+        },
+        {
+          "importpath": "github.com/prometheus/client_model",
+          "sha256": "c04d4e46b836c84588f8f619881d135653a157e233d3a87475940e15068b70a3",
+          "version": "v0.6.3"
+        },
+        {
+          "importpath": "github.com/prometheus/common",
+          "sha256": "08e343e98fc7cf56884d6d9df7be2eb9fa23e24d1ab530341b0851e809f99dc6",
+          "version": "v0.75.0"
+        },
+        {
+          "importpath": "github.com/prometheus/otlptranslator",
+          "sha256": "96c4801607ff9256c068f2d7cf2700fca2606cac212228c812ee5dc0a9e4ec51",
+          "version": "v1.0.0"
+        },
+        {
+          "importpath": "github.com/prometheus/procfs",
+          "sha256": "71b4e687d25c4fe752edd872cd8df8b7399e93e8cf38111b9ce1968cd2ddeb08",
+          "version": "v0.23.0"
+        },
+        {
+          "importpath": "go.opentelemetry.io/proto/otlp",
+          "sha256": "96abc99bfee514d8e2c608ea359d32642285d86a106120fa8f17d00a350a6482",
+          "version": "v1.12.0"
+        },
+        {
+          "importpath": "go.opentelemetry.io/proto/slim/otlp",
+          "sha256": "3e9242e4112f161897917158c87d16700e438f6d9f734de3a29723d8d9a9ddb3",
+          "version": "v1.12.0"
+        },
+        {
+          "importpath": "gotest.tools/v3",
+          "sha256": "e9353cd880d398afaacb0ba54e12575213b975f3cd7991d7b42aa3bfe5f6f9d6",
+          "version": "v3.5.2"
+        },
+        {
+          "importpath": "bitbucket.org/creachadair/stringset",
+          "sha256": "aa0c006289a11b323a1c8b60861835b30cb67a9ce40321f22719eb47ee394ef3",
+          "version": "v0.0.14"
+        },
+        {
+          "importpath": "github.com/bazelbuild/rules_go",
+          "sha256": "de22304b720f7f61350ec1c9739de6c0a1b1103fd22bfeb6e92c6c843ddc6d6e",
+          "version": "v0.50.1"
+        },
+        {
+          "importpath": "github.com/golang/glog",
+          "sha256": "6e86cbe37163d5e14017888a82c32bbe29e732e9bd66bbe9da8e42e08f6bfdcc",
+          "version": "v1.2.4"
+        },
+        {
+          "importpath": "golang.org/x/sync",
+          "sha256": "421f6139686d5891f3dc5a563d0995780d3279f65cad4d225cea52686794161c",
+          "version": "v0.0.0-20210220032951-036812b2e83c"
+        },
+        {
+          "importpath": "google.golang.org/protobuf",
+          "sha256": "3f7c7260a987dce2fdfb48ce2af8b4f364873507d21abcccebab0a2743761e27",
+          "version": "v1.31.0"
+        },
+        {
+          "importpath": "cloud.google.com/go/accessapproval",
+          "sha256": "ca7885b3af295267c3e08c0fd90d0d11bb11c771cc991c8a2f46083eddbfa5cd",
+          "version": "v1.8.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/accesscontextmanager",
+          "sha256": "090819745ee5b73b39ecae55f095c81fab7f49f8051896097d08d59d54f1c428",
+          "version": "v1.9.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/analytics",
+          "sha256": "958bdd68a9ed99f38137725d99e2fdfa589b4fe4ad41866423bccee644d3c140",
+          "version": "v0.25.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/apigateway",
+          "sha256": "3d9a6d445b78cd9064eea2cec1927a96409bfe7dbaca0c6c939839739f0fc919",
+          "version": "v1.7.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/apigeeconnect",
+          "sha256": "9ff223d679fa03a95d953e6d295b80b97cfc4c4bb94ac195b5e314fb20b42772",
+          "version": "v1.7.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/apigeeregistry",
+          "sha256": "2b22c0aa6238ca4129f4543e8cca33b4568faf35ab7061316316d8fb98a2d6a2",
+          "version": "v0.9.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/area120",
+          "sha256": "4693c08bfe14b5f5fff33877ea86ecc2257101df91f94d57bc8b12bd4de14a71",
+          "version": "v0.9.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/artifactregistry",
+          "sha256": "ada8082c393adee33bf64a794ec68967a392c560259f59dc29f25904ca858b6f",
+          "version": "v1.16.1"
+        },
+        {
+          "importpath": "cloud.google.com/go/asset",
+          "sha256": "9fd5e78025c40146930cc4f43af5e818aef5061aae253e6ef70bc1242f6c3da5",
+          "version": "v1.20.4"
+        },
+        {
+          "importpath": "cloud.google.com/go/assuredworkloads",
+          "sha256": "5335e3c0e69db1e479692644f72335087c0d065c4513215442699b9d604297da",
+          "version": "v1.12.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/automl",
+          "sha256": "4a42dfebb9691a5573a1749e5ace0e4058900aef2e9687cd84e135c47ebc3cf1",
+          "version": "v1.14.4"
+        },
+        {
+          "importpath": "cloud.google.com/go/baremetalsolution",
+          "sha256": "1e601e61eee585f5e2a8aca370c5a44aaa19bf2248692b7184d1e30afd64bf9d",
+          "version": "v1.3.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/batch",
+          "sha256": "2e41e27d008c6531fae244401f08dffd46cd91e5060b4ff64651989a85f322ea",
+          "version": "v1.11.5"
+        },
+        {
+          "importpath": "cloud.google.com/go/beyondcorp",
+          "sha256": "75be1748500f6c44e2102bf1114e412c218e5dce8b39db08ce23017876cae0b2",
+          "version": "v1.1.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/bigtable",
+          "sha256": "04501684d5e09182f7ac431dcb168a63a40c282e97cde365cb3f37a7bb21f779",
+          "version": "v1.34.0"
+        },
+        {
+          "importpath": "cloud.google.com/go/billing",
+          "sha256": "d2702a0526496c762559c453dc0186b5d6653192e666fcdfb6059f966ef2c1d9",
+          "version": "v1.20.1"
+        },
+        {
+          "importpath": "cloud.google.com/go/binaryauthorization",
+          "sha256": "b5d7177fd45d5c0ce919c3920d04d81f5cfbb64e42637a8196239231f3e50874",
+          "version": "v1.9.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/certificatemanager",
+          "sha256": "18fbeb56900f833f6adb826c9fd6a961367193d52cb61ec292afe86b7a03dd5f",
+          "version": "v1.9.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/channel",
+          "sha256": "4301c5f64cc621418d1e28fd4eb87c8fed0ff5eb74e876a085b9c13d6ea83269",
+          "version": "v1.19.2"
+        },
+        {
+          "importpath": "cloud.google.com/go/cloudbuild",
+          "sha256": "cafe9dc8ca1d4042a378a939e0274ddfae3ad6cb42ef3e1f7e8479058d3b3a63",
+          "version": "v1.19.2"
+        },
+        {
+          "importpath": "cloud.google.com/go/clouddms",
+          "sha256": "ddab5d9dd7e4b39af8686d085db699276de4be6e692d321c8059763139a8abf4",
+          "version": "v1.8.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/compute",
+          "sha256": "ddaad94602d2fcee86f75c4629e0736ed69ccf9967055a3e19077079f694b475",
+          "version": "v1.31.1"
+        },
+        {
+          "importpath": "cloud.google.com/go/contactcenterinsights",
+          "sha256": "12e7207afc3a81bd4d38563e8bc200b1c0c790c9d3cc0a62caca6dc8d4c880d4",
+          "version": "v1.17.1"
+        },
+        {
+          "importpath": "cloud.google.com/go/dataform",
+          "sha256": "d0d54690631cfca879c736dc0a9ffb5c3c0d8c68acd5eff568ad16fe38859121",
+          "version": "v0.10.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/datafusion",
+          "sha256": "15d24a38c4d467e048b42acf5befa9fcb2a4af8b9d4f2ef0410c40f1c82938f1",
+          "version": "v1.8.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/datalabeling",
+          "sha256": "daf5879a9080ccce69eff3560499c6d61bd50144a460deaca925dbc1520ee791",
+          "version": "v0.9.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/dataplex",
+          "sha256": "0aaacc0d5b934f499569b6525e0eeba148f8a817a4056f91c3a17e9eee0fc969",
+          "version": "v1.21.0"
+        },
+        {
+          "importpath": "cloud.google.com/go/dataqna",
+          "sha256": "76cacba1b414ffa76fac685cbed4e1fe0592e464acf3d3525fc68c7f7b641fd3",
+          "version": "v0.9.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/datastore",
+          "sha256": "5290a524bace5480004f28f024bb9cc700692cce82ab1621b150d81ce2a857b5",
+          "version": "v1.20.0"
+        },
+        {
+          "importpath": "cloud.google.com/go/datastream",
+          "sha256": "be9f20185665144b358065751036454e9d36d2fbe79cbc730262dc5bc7b6db93",
+          "version": "v1.12.1"
+        },
+        {
+          "importpath": "cloud.google.com/go/deploy",
+          "sha256": "02994479f19c7a8eefc646183c15f06d88e8aa4a1c933d66d88f34133dadc410",
+          "version": "v1.26.1"
+        },
+        {
+          "importpath": "cloud.google.com/go/dialogflow",
+          "sha256": "125af0a0edf8c4e42ccaa2dc4edb31987b53260c410f6c1438361c0cae36db1d",
+          "version": "v1.64.1"
+        },
+        {
+          "importpath": "cloud.google.com/go/dlp",
+          "sha256": "40174353632b4dc39542e537f3b80e2d439d27b1123ada7fbe65dc802acf5991",
+          "version": "v1.20.1"
+        },
+        {
+          "importpath": "cloud.google.com/go/edgecontainer",
+          "sha256": "6be454a0f63b00826f3758cbcd16490e770574bb69aecb15d8c9e3f65143f558",
+          "version": "v1.4.1"
+        },
+        {
+          "importpath": "cloud.google.com/go/errorreporting",
+          "sha256": "067ae46803bff4cc0d51d9570705f40f19dc0bfc6cb2c957a9f29fa21fb771fd",
+          "version": "v0.3.2"
+        },
+        {
+          "importpath": "cloud.google.com/go/essentialcontacts",
+          "sha256": "e886149791f10840674aad6ea8c8d7f6bc23b94324c568419f8de9c89123a76d",
+          "version": "v1.7.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/eventarc",
+          "sha256": "79cff17fa21cbc9aee50f3c18ad9ef8db04ce5dfe5318681c77c466185dcafad",
+          "version": "v1.15.1"
+        },
+        {
+          "importpath": "cloud.google.com/go/filestore",
+          "sha256": "f03417260d6ad7779cca345a268b023aff03b105bde564097a2bb7cdcb25f143",
+          "version": "v1.9.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/firestore",
+          "sha256": "fb4c2bd546af8261b81b5ac92fad8fb9297a15b13b5e64f7822039883f59e0d9",
+          "version": "v1.18.0"
+        },
+        {
+          "importpath": "cloud.google.com/go/functions",
+          "sha256": "824b29ab33ab30a04d39550b60387b7058f44e2fe1e72d72d24ee629b940c9a5",
+          "version": "v1.19.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/gkebackup",
+          "sha256": "ef771d5bce4460831726f157964c0d9957e0bd208bee7a4ed4c477aa0f9c6952",
+          "version": "v1.6.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/gkeconnect",
+          "sha256": "9d5dca454af3459db4ddc883cabf4594af0bcc610babc065f8d30995a295a4fa",
+          "version": "v0.12.1"
+        },
+        {
+          "importpath": "cloud.google.com/go/gkehub",
+          "sha256": "273701af47def6b122eac79162d5601b564dcf22133c482cac6bed80643fdf4e",
+          "version": "v0.15.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/gkemulticloud",
+          "sha256": "564cdaf2ce3528eae505e02e40d017880948a5ff81218383fe08e998187b0704",
+          "version": "v1.5.0"
+        },
+        {
+          "importpath": "cloud.google.com/go/gsuiteaddons",
+          "sha256": "aa6364548abc32b08fa52a43fbfbd7fa3a87a98d985a405684ad48f9fa7cadac",
+          "version": "v1.7.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/iap",
+          "sha256": "041662affa29929642ba2be727a72fff45060434144a8ece6d3d8e49987b3e4d",
+          "version": "v1.10.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/ids",
+          "sha256": "2933494d9427661ab367929963c53029a3a36bec3f3cf44bc7f7eba3127b7ce5",
+          "version": "v1.5.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/iot",
+          "sha256": "c19b8db0865f31fbf087d9c1ea6ea6b3c0d9a957c28c12e76669f91fba597a0e",
+          "version": "v1.8.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/lifesciences",
+          "sha256": "d6d8ed1e82003f5fcc7faac77deef7e51916fb813a321638aabfcbcf88f9c255",
+          "version": "v0.10.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/logging",
+          "sha256": "c7b37cf11c936fe5068dd505f575679bbd4647d18848c5e890da278f8657f0e2",
+          "version": "v1.22.0"
+        },
+        {
+          "importpath": "cloud.google.com/go/managedidentities",
+          "sha256": "abb96037708ee977e4ee00a9e33b4d3f6e7f579564842394babefbb8acbf6d3d",
+          "version": "v1.7.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/maps",
+          "sha256": "47b99bffe45b471784963eb58adc26729d1ffb09777709da8fae580778a4e009",
+          "version": "v1.17.1"
+        },
+        {
+          "importpath": "cloud.google.com/go/mediatranslation",
+          "sha256": "6aa42e3feb5c138dc97332ea5d22372c9ac38e4617f6aa30957da220ccc946b6",
+          "version": "v0.9.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/memcache",
+          "sha256": "dc91d3562b1fbe66e24cee44957d629e2ff424c14601c3fe150c262b119bf6b5",
+          "version": "v1.11.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/metastore",
+          "sha256": "95eeb3e74c0acceced145f4a375d683f905cfbae84c1fce7d4bcd2a338e3bbc1",
+          "version": "v1.14.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/networkconnectivity",
+          "sha256": "c8808a1592d777837343a6cdb5a06399ddd99983064e4cece78034fce59c85d4",
+          "version": "v1.16.1"
+        },
+        {
+          "importpath": "cloud.google.com/go/networkmanagement",
+          "sha256": "52db47e114834658b19cc938d8b3c7df8f1352b11283049449607a09ce494d87",
+          "version": "v1.17.1"
+        },
+        {
+          "importpath": "cloud.google.com/go/networksecurity",
+          "sha256": "2fef61fed15313aa65f38e38114402217061a659e86bba148adbb709ca06dbde",
+          "version": "v0.10.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/notebooks",
+          "sha256": "fc0e6a124fb4ff18c0b6c68f9bef3f98a6acb152a6fbfab96e5315fc18771a96",
+          "version": "v1.12.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/optimization",
+          "sha256": "7dead098fd86526a51796ad15f6e785726334649c8ad8d57e5d466668a165dd7",
+          "version": "v1.7.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/orchestration",
+          "sha256": "8a4eecf4d633256c046970ecb1f0634101aa8b2a7b8cb3c9a86862da9c35f0d1",
+          "version": "v1.11.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/orgpolicy",
+          "sha256": "043ab863a4bcf8a0efbcf55c398576889c55588f2e857176df24e992eb024c7e",
+          "version": "v1.14.2"
+        },
+        {
+          "importpath": "cloud.google.com/go/osconfig",
+          "sha256": "cefad24f7c2bb96008f68df9b866cbfd1edb654ebaeae3871639551639f33588",
+          "version": "v1.14.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/oslogin",
+          "sha256": "656d5420f2b8295211eeedbeef946d7035a4beb112fa52e798530d3844509c7b",
+          "version": "v1.14.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/phishingprotection",
+          "sha256": "34d5558adaf8a41051a557f2be195cef24a2e71584fc199a67a000213dc04db2",
+          "version": "v0.9.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/policytroubleshooter",
+          "sha256": "e3aa513d71f605bc149dd7134795980f754230873718fa57e10217c0302ecd35",
+          "version": "v1.11.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/privatecatalog",
+          "sha256": "c77dabf20b82af684e4c0603c5113f0933ecab1a11f23ef17e8138ed65966d84",
+          "version": "v0.10.4"
+        },
+        {
+          "importpath": "cloud.google.com/go/pubsub",
+          "sha256": "6d8efd14cec26fe8488cce7b9122955b9cceb034b39b6afbba153995163e4084",
+          "version": "v1.45.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/pubsublite",
+          "sha256": "c2015c3e0f6e0efcac42fb723241870ce210f680079d2139cf5f449b90b79df8",
+          "version": "v1.8.2"
+        },
+        {
+          "importpath": "cloud.google.com/go/recaptchaenterprise/v2",
+          "sha256": "a64ed86aa7c27e19ae1f4ab42b0247ba6afe2fa7bddc8e31d699ae586a304ad5",
+          "version": "v2.19.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/recommendationengine",
+          "sha256": "3a3d67cc2bf897875f756df40261857de8bc5d09de95b5e8dcc5c4679faacf2d",
+          "version": "v0.9.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/redis",
+          "sha256": "bd49b2497a1fadcb2dcfe59f15abd881b95745d00976779c912c5bba0d8c56b7",
+          "version": "v1.17.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/resourcemanager",
+          "sha256": "a07fa2949a3de6ec5c04a68ec3a24fc386505a5899e49a1870f98df0be38aae7",
+          "version": "v1.10.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/resourcesettings",
+          "sha256": "94fae5cf7329e9eabe2b771796699f9ded2f574f3d24e470780959ca19812503",
+          "version": "v1.8.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/retail",
+          "sha256": "a98f609c0ddb329a6c7c524a608372d153cfa8a755779ed4b86a8532da1611ee",
+          "version": "v1.19.2"
+        },
+        {
+          "importpath": "cloud.google.com/go/run",
+          "sha256": "27dd3fb18ebeddcb1af238a928ba09fd30d050a28a748516e7ca4fc98fe57652",
+          "version": "v1.8.1"
+        },
+        {
+          "importpath": "cloud.google.com/go/scheduler",
+          "sha256": "ba9b8b2e87a999ce93b67cf874a05eb48e837084efd9084aa5fdfc6e189c5b03",
+          "version": "v1.11.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/secretmanager",
+          "sha256": "6f16a2f02a78895e1179742267660cd0c165f966d3f618cbefd900002e48fca7",
+          "version": "v1.14.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/shell",
+          "sha256": "2ff9b24fb92b0b955adefff674c62fc76709dd40be482d654c8b88607d1ba864",
+          "version": "v1.8.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/speech",
+          "sha256": "355a21032182c64b5b56dd707d9df87330bde09dfc3b247de226c60480125802",
+          "version": "v1.26.0"
+        },
+        {
+          "importpath": "cloud.google.com/go/storagetransfer",
+          "sha256": "8406c173fcefa1912c5be567c0e1d3d315b4fd206bd3996a3664053f7722be65",
+          "version": "v1.12.1"
+        },
+        {
+          "importpath": "cloud.google.com/go/talent",
+          "sha256": "7c5f447453e272b74df23159072f73f1f79c00a15620fafe9183283d503b6ffe",
+          "version": "v1.8.0"
+        },
+        {
+          "importpath": "cloud.google.com/go/texttospeech",
+          "sha256": "4dd5811831a861dbb731550fa128ab5f97f744bed1ef1159ad2cdac05de4e0bb",
+          "version": "v1.11.0"
+        },
+        {
+          "importpath": "cloud.google.com/go/tpu",
+          "sha256": "52a5740ff09e9aa7d18a5bcfd3d478331fa86c7d04ae02e37e2aa5dd2fc559a3",
+          "version": "v1.7.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/trace",
+          "sha256": "e0aa70e46ca8255458701e26f4b3ff9d93cddc2ebe1855969ae4ce8e94d1c99a",
+          "version": "v1.17.0"
+        },
+        {
+          "importpath": "cloud.google.com/go/translate",
+          "sha256": "4b49ccd6113462ce97e621ca8cda7f273eca9a0f16a747c7447a6b75c348091a",
+          "version": "v1.12.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/vision/v2",
+          "sha256": "ca7f2d89054de6b3119290d89352bec5cd8cac74edf2770b6371e43ee59da5b7",
+          "version": "v2.9.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/vmmigration",
+          "sha256": "8e89112e2be4485aec351b17e29284668bd7dc5aeabcb369221b7d062bc2623c",
+          "version": "v1.8.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/vmwareengine",
+          "sha256": "176cf12b96ca0f7b33acb970bf766c039ff4c8d07f017d3ac2cc7ae9b706d6fc",
+          "version": "v1.3.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/vpcaccess",
+          "sha256": "0fe05ee7eef5d89bb6c172b7ac9121d3e0c3dbc4e8e8cc11dc633bf50e5780ce",
+          "version": "v1.8.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/webrisk",
+          "sha256": "5486773b4891f84fa02487664b250e4b98d94dfe7daa062fedd552f7b7981d47",
+          "version": "v1.10.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/websecurityscanner",
+          "sha256": "740d5bb5ac47988677aacb9f126ff83cdb1f87fb1890d8effbb793b3746492c9",
+          "version": "v1.7.3"
+        },
+        {
+          "importpath": "cloud.google.com/go/workflows",
+          "sha256": "dc9e0adc021924e199bebdff0dd40265f79f44bad37e19315a0dec5435c9f5cf",
+          "version": "v1.13.3"
+        },
+        {
+          "importpath": "dmitri.shuralyov.com/gpu/mtl",
+          "sha256": "fac4c5d8f682f9ec97721b2fc9fd53062ab170b2d2b7fab8ffc10ae183a1951e",
+          "version": "v0.0.0-20190408044501-666a987793e9"
+        },
+        {
+          "importpath": "github.com/AdaLogics/go-fuzz-headers",
+          "sha256": "92f806956402ddfa00ac879314ef850a41ca9e23f6f8c6dd65b14001bef0d8a4",
+          "version": "v0.0.0-20240806141605-e8a1dd7889d6"
+        },
+        {
+          "importpath": "github.com/BurntSushi/xgb",
+          "sha256": "96ebde202b092f6f4d1f3930bc07cf18a5699998ddea51b94fe858113b29a8d8",
+          "version": "v0.0.0-20160522181843-27f122750802"
+        },
+        {
+          "importpath": "github.com/DataDog/datadog-go",
+          "sha256": "5deca8a8fe39c63aba49666bc8ed0e86f6099bacd09766ecf0741e13fedc58a3",
+          "version": "v3.2.0+incompatible"
+        },
+        {
+          "importpath": "github.com/GoogleCloudPlatform/opentelemetry-operations-go/internal/cloudmock",
+          "sha256": "10fea84b90b3e6d005af45049af5bfcc7d708f83fa8899e57619569d52c4c477",
+          "version": "v0.63.0"
+        },
+        {
+          "importpath": "github.com/alecthomas/template",
+          "sha256": "c02193cdaff23f70224597390832f568250af384f98dc4378aeb5bf8fec690fc",
+          "version": "v0.0.0-20190718012654-fb15b899a751"
+        },
+        {
+          "importpath": "github.com/andreyvit/diff",
+          "sha256": "879be5498c39a57e4e344d3975351d8f859383f4b6c93eaa4c4e91bdd75ee3f5",
+          "version": "v0.0.0-20170406064948-c7f18ee00883"
+        },
+        {
+          "importpath": "github.com/anmitsu/go-shlex",
+          "sha256": "605bf0aa0d98223540f5daf7fa97091eafbbf48989c7d17652af992ca764afb6",
+          "version": "v0.0.0-20200514113438-38f4b401e2be"
+        },
+        {
+          "importpath": "github.com/antihax/optional",
+          "sha256": "d2c22137f5621027f874b122546cf1587229df8618f9615ba9fe4e630e280beb",
+          "version": "v1.0.0"
+        },
+        {
+          "importpath": "github.com/armon/circbuf",
+          "sha256": "2422a1e1f3bb9468429f36e06bce454781336a4097262f74f5dda5a754e9be78",
+          "version": "v0.0.0-20150827004946-bbbad097214e"
+        },
+        {
+          "importpath": "github.com/armon/go-metrics",
+          "sha256": "d4ff3bbf71086c1a31a036203bbca18df4bdca12d56b8f4aac055c0c31ad9106",
+          "version": "v0.3.10"
+        },
+        {
+          "importpath": "github.com/armon/go-radix",
+          "sha256": "2dcdaf62ec29f7afa0d38534d48f5a97fa3e027343b0f8bf661aedb710214fd6",
+          "version": "v1.0.0"
+        },
+        {
+          "importpath": "github.com/armon/go-socks5",
+          "sha256": "787f5f98ab21174f71164cab8eea65125e60aa72f5d7517e12e08e7b8eecccd2",
+          "version": "v0.0.0-20160902184237-e75332964ef5"
+        },
+        {
+          "importpath": "github.com/atotto/clipboard",
+          "sha256": "871822cbc7df3792f78a100886b7f499f73555938e336b918682119688ea8ad0",
+          "version": "v0.1.4"
+        },
+        {
+          "importpath": "github.com/bgentry/speakeasy",
+          "sha256": "ddcc290dbdf013f4aac95f19d37fe35df7a4cad7b02f27e530a88935cfeb2c38",
+          "version": "v0.1.0"
+        },
+        {
+          "importpath": "github.com/bradleyjkemp/cupaloy/v2",
+          "sha256": "22bc36015f850b25deef74a112c340471748efa702f6d6895a7ea9708ba62193",
+          "version": "v2.8.0"
+        },
+        {
+          "importpath": "github.com/census-instrumentation/opencensus-proto",
+          "sha256": "61bf7c4e662f78ed335208f085d441c9dcaa15b69bdf0ec786ed06a12302b303",
+          "version": "v0.4.1"
+        },
+        {
+          "importpath": "github.com/cespare/xxhash",
+          "sha256": "9ae45651a15a665cda784dba0316a0043aa1996598e6efbb91c1b09361be51a5",
+          "version": "v1.1.0"
+        },
+        {
+          "importpath": "github.com/charmbracelet/bubbles",
+          "sha256": "6fee04124ddada5577874172fd047447970fda33bba97cf53b4deb1e57030301",
+          "version": "v1.0.1"
+        },
+        {
+          "importpath": "github.com/charmbracelet/bubbletea",
+          "sha256": "e2bff7e5adf05ef60faa46498ba2da511af9d8d44a83bfcad1ca4bedd6efc03d",
+          "version": "v1.3.11"
+        },
+        {
+          "importpath": "github.com/chromedp/cdproto",
+          "sha256": "361f2b2035e6d3d52ff00b779dc123d5ca6d4876cba9e3012a60c83c9e3240d1",
+          "version": "v0.0.0-20230802225258-3cf4e6d46a89"
+        },
+        {
+          "importpath": "github.com/chromedp/chromedp",
+          "sha256": "e643a221db182cd327a02e53dc3b0d033eb6c16ca35cc2c10f71cee90a8994f6",
+          "version": "v0.9.2"
+        },
+        {
+          "importpath": "github.com/chromedp/sysutil",
+          "sha256": "c1adc289d5f8d170d5e0ab63d576456f0df9f507f72629e890f27077e3c222d1",
+          "version": "v1.0.0"
+        },
+        {
+          "importpath": "github.com/chzyer/logex",
+          "sha256": "c9133edf3ffc200bdfeb056da30903c2c065e4c3f18c6ed2e03de657d6bf0812",
+          "version": "v1.2.1"
+        },
+        {
+          "importpath": "github.com/chzyer/readline",
+          "sha256": "40b07659685e93f0e52ca42a8096117f81a3799f71e989c92d0108fa1c2ed90e",
+          "version": "v1.5.1"
+        },
+        {
+          "importpath": "github.com/chzyer/test",
+          "sha256": "7b0e1c7b009a0cb18d7e45ca3ca615014bf14e96c3bbdff5f47fffda51bd1a2c",
+          "version": "v1.0.0"
+        },
+        {
+          "importpath": "github.com/circonus-labs/circonus-gometrics",
+          "sha256": "d265e594e624d5c8477c1b7b8363f356f74f05935d8d6d314520d0369bbe4b52",
+          "version": "v2.3.1+incompatible"
+        },
+        {
+          "importpath": "github.com/circonus-labs/circonusllhist",
+          "sha256": "43397c98639eedf692cc4de8dd068d255e24a00efae8a5781c27087059d861f3",
+          "version": "v0.1.3"
+        },
+        {
+          "importpath": "github.com/client9/misspell",
+          "sha256": "d1bc362dddd96fb3a43ed4b92aaab70aa6c7ef5a500d7f09564e3eb24abcf0b8",
+          "version": "v0.3.4"
+        },
+        {
+          "importpath": "github.com/cncf/udpa/go",
+          "sha256": "a0ed6d5c370a1473671b8b0e288bab175dfeb64a7af5ce2fc9874b139aea0207",
+          "version": "v0.0.0-20210930031921-04548b0d99d4"
+        },
+        {
+          "importpath": "github.com/coreos/go-semver",
+          "sha256": "ee50112db8a41c9d7c852cb88ea4a087f21d68e367a8f76ad6ee0fb79ac6bd1c",
+          "version": "v0.3.0"
+        },
+        {
+          "importpath": "github.com/dgrijalva/jwt-go/v4",
+          "sha256": "54ee43fdd6e8db8de1b53dae586773955f11c3a2a017f9cbda2fe2d895e8af4e",
+          "version": "v4.0.0-preview1"
+        },
+        {
+          "importpath": "github.com/djherbis/times",
+          "sha256": "ecc07de30ea561b21c6bac61760f30c30da8aa8667d7902cfb1f5bb59743808a",
+          "version": "v1.6.0"
+        },
+        {
+          "importpath": "github.com/docker/distribution",
+          "sha256": "f16260a4eb9bc66cf3314cccd2abfe4245c3fb7ca816531e648df7de05c56004",
+          "version": "v2.8.3+incompatible"
+        },
+        {
+          "importpath": "github.com/dsnet/golib",
+          "sha256": "3b5266f69965a715f27de5d5e34da0ff809eb54a2ae6d7f5453d064d5a3dd5df",
+          "version": "v0.0.0-20171103203638-1ea166775780"
+        },
+        {
+          "importpath": "github.com/elliotwutingfeng/asciiset",
+          "sha256": "a71147b0ecd33def45800568067c70e7e1a5f9b6a644844a2ab64903dcdd942f",
+          "version": "v0.0.0-20260129054604-cfde2086bc57"
+        },
+        {
+          "importpath": "github.com/envoyproxy/go-control-plane",
+          "sha256": "d8a4b948f183dbf5c98a8e589a6e6bc164b09514674538e1dbe3d64869f43a90",
+          "version": "v0.14.0"
+        },
+        {
+          "importpath": "github.com/envoyproxy/go-control-plane/ratelimit",
+          "sha256": "c64805e312c68210f504ec5c4ba69be9af8dc99d9d31a0be8c1d1fd7f0902dbb",
+          "version": "v0.1.0"
+        },
+        {
+          "importpath": "github.com/erikgeiser/coninput",
+          "sha256": "48c6ce643a4c56e550e8d5735fba0776b460d9cfb83e80d17a5a500573b9692f",
+          "version": "v0.0.0-20211004153227-1c3628e74d0f"
+        },
+        {
+          "importpath": "github.com/erofs/go-erofs",
+          "sha256": "fa558029c6868bb3be2718acace696beeebcbc0629f0cee6160c3b6484613594",
+          "version": "v0.3.1"
+        },
+        {
+          "importpath": "github.com/facebookincubator/flog",
+          "sha256": "f327c02206f2a7cb1ff8ba0cef92bd4df1c197920d817297ba450f3d46f3e08d",
+          "version": "v0.0.0-20190930132826-d2511d0ce33c"
+        },
+        {
+          "importpath": "github.com/fatih/set",
+          "sha256": "073f070aefaea5e6df6d20ffc88013af8004a44ce38eb76fa7ade501d5004e51",
+          "version": "v0.2.1"
+        },
+        {
+          "importpath": "github.com/frankban/quicktest",
+          "sha256": "68b2ad84a2273d23bac4a5741775a3fa594a07d2a71f80e847a7d63c53a5bd9f",
+          "version": "v1.14.6"
+        },
+        {
+          "importpath": "github.com/ghodss/yaml",
+          "sha256": "78a1ae1e7f0cdb8547e903fd0aeda6d3d67a18a63e0bd19bfb4b689184410bcc",
+          "version": "v1.0.0"
+        },
+        {
+          "importpath": "github.com/gkampitakis/ciinfo",
+          "sha256": "73116a39667482a07842a367d597bb0c5934e603513e2701c02461d8f76a49ef",
+          "version": "v0.3.4"
+        },
+        {
+          "importpath": "github.com/gkampitakis/go-snaps",
+          "sha256": "d4952a262a168ccc9629b5e150c57d140e7edbb09f654f1e6f2b60021556a8e7",
+          "version": "v0.5.26"
+        },
+        {
+          "importpath": "github.com/glebarez/go-sqlite",
+          "sha256": "9690f060df36a8c4addbaf7419b452f71cf2980f8feb36c74e52cd4f905d1b97",
+          "version": "v1.23.0"
+        },
+        {
+          "importpath": "github.com/gliderlabs/ssh",
+          "sha256": "344dc4650ea5bcf7ecdde32c836a00ffaaa20be80b2cf6f048f918373236ee87",
+          "version": "v0.3.8"
+        },
+        {
+          "importpath": "github.com/go-git/go-git-fixtures/v4",
+          "sha256": "0bdc42811cb65370a30e67ccdaece7d5db61dd35a6dc8273c0f515432f974247",
+          "version": "v4.3.2-0.20231010084843-55a94097c399"
+        },
+        {
+          "importpath": "github.com/go-gl/glfw",
+          "sha256": "510b2d54bf2c8b48ef87c5d05576f8771224c7e7ee2a85a5a97ea01925603eb7",
+          "version": "v0.0.0-20190409004039-e6da0acd62b1"
+        },
+        {
+          "importpath": "github.com/go-gl/glfw/v3.3/glfw",
+          "sha256": "d5636e44afa30d498cbad7330102f0cec8de5db5c6a70376e69c6cfe3e1435ca",
+          "version": "v0.0.0-20200222043503-6f7a984d4dc4"
+        },
+        {
+          "importpath": "github.com/go-kit/kit",
+          "sha256": "807c52d36bed2dbf7c6dc993567a386e6bd1307396a335ef2ef9ec8ce7b5c2db",
+          "version": "v0.9.0"
+        },
+        {
+          "importpath": "github.com/go-logfmt/logfmt",
+          "sha256": "496161c9b253bfd71dfdb40233c322786d55e9e42953785c3be4838983fe7e79",
+          "version": "v0.4.0"
+        },
+        {
+          "importpath": "github.com/go-sql-driver/mysql",
+          "sha256": "73d3fd47aab6b0de51a44df27feb1e381b914060da318aed3fed646280474a08",
+          "version": "v1.6.0"
+        },
+        {
+          "importpath": "github.com/go-stack/stack",
+          "sha256": "591552a7ca5f4351d9bef6b868f2d85a61ea028271442581f5f487dced196129",
+          "version": "v1.8.0"
+        },
+        {
+          "importpath": "github.com/go-test/deep",
+          "sha256": "311037719d404cfba918be41fc9ca4b337b0610447ce5712e2187490ccaf6c7f",
+          "version": "v1.1.2"
+        },
+        {
+          "importpath": "github.com/gobwas/httphead",
+          "sha256": "3d0248b03954819231ecd05dba139ad1b169bd654c3837b1c3d26bb0967928fa",
+          "version": "v0.1.0"
+        },
+        {
+          "importpath": "github.com/gobwas/pool",
+          "sha256": "cd3762f5b971bce0fae059e54445ccb6efc5a5a43ef65711ed407ead049c5633",
+          "version": "v0.2.1"
+        },
+        {
+          "importpath": "github.com/gobwas/ws",
+          "sha256": "830dad5ef4cbbbb4b17afd842f9f1ab54628f1442f4056103deda63c159b0952",
+          "version": "v1.2.1"
+        },
+        {
+          "importpath": "github.com/google/btree",
+          "sha256": "cf12f487b0c289aca69d62b38fb224ec7ace357f1273da1f5fa578e991aa09a2",
+          "version": "v1.0.0"
+        },
+        {
+          "importpath": "github.com/google/gofuzz",
+          "sha256": "fb009c01ee165bbaa85c85e8a3a794ea8e83f80714d4183465dc81d811b54427",
+          "version": "v1.0.0"
+        },
+        {
+          "importpath": "github.com/google/martian",
+          "sha256": "1db357f56865909a6e939b240d8db1920df6000f610f90b0c3af3a093de607e7",
+          "version": "v2.1.0+incompatible"
+        },
+        {
+          "importpath": "github.com/google/martian/v3",
+          "sha256": "4bd33b1ecb29aa09dfc0b5de32892e8f645682725f81b22ac0815775939c9d53",
+          "version": "v3.3.3"
+        },
+        {
+          "importpath": "github.com/google/renameio",
+          "sha256": "ba9b5eb0878008a891e16b08c17922b03f92c76a03e7bfe1832635eada1c1a35",
+          "version": "v0.1.0"
+        },
+        {
+          "importpath": "github.com/gookit/assert",
+          "sha256": "2214ebbc557aa97bc9a150cf50e5db36ea0a5d22eba40c97e869c06d3d12426a",
+          "version": "v0.1.1"
+        },
+        {
+          "importpath": "github.com/gorilla/mux",
+          "sha256": "f291c6cca97f4c0e46c8fc4dc1005380d225800a42f28774928bec80f2c553bd",
+          "version": "v1.8.1"
+        },
+        {
+          "importpath": "github.com/grpc-ecosystem/grpc-gateway",
+          "sha256": "992a51d5c4cf888774083d23a8e1c87ffd9b045585ab778572e51ee318baa0aa",
+          "version": "v1.16.0"
+        },
+        {
+          "importpath": "github.com/hashicorp/consul/api",
+          "sha256": "32ce4f519b3e14eb307e2b16ccee223247e361ab4deb8fe9f064f2a2aa383064",
+          "version": "v1.11.0"
+        },
+        {
+          "importpath": "github.com/hashicorp/consul/sdk",
+          "sha256": "74d5c4f572ac49fcd0c3f928abf8b56506ae0e19958573bdb9b08a4e50001f4b",
+          "version": "v0.8.0"
+        },
+        {
+          "importpath": "github.com/hashicorp/go-immutable-radix",
+          "sha256": "171a92df70eb519629fec3566c37a67ca67dcda669878e523571b7888617b487",
+          "version": "v1.3.1"
+        },
+        {
+          "importpath": "github.com/hashicorp/go-msgpack",
+          "sha256": "3826cb2dc9bffd8d5bad6d17f52fd19fd4db203872abec62b9ebf4057b1fb1d7",
+          "version": "v0.5.3"
+        },
+        {
+          "importpath": "github.com/hashicorp/go-rootcerts",
+          "sha256": "35a1cf75e24cb06f2b6013c16fdfbb13b740a8dd289fc33214b0c03b29976513",
+          "version": "v1.0.2"
+        },
+        {
+          "importpath": "github.com/hashicorp/go-syslog",
+          "sha256": "628ea5197c3c1c9f1e04c7354d9323d12ccb79b1f8a851f817e3bd04f6828aa6",
+          "version": "v1.0.0"
+        },
+        {
+          "importpath": "github.com/hashicorp/go-uuid",
+          "sha256": "1c4a96ad155de1eab04062a5be4010bb9aaa371252aed524217c2e69c14adecf",
+          "version": "v1.0.1"
+        },
+        {
+          "importpath": "github.com/hashicorp/golang-lru",
+          "sha256": "1618fd16c29c3e3a09499a103e2e32b63c268d8206c901d48da72e281f4e3bbe",
+          "version": "v0.5.4"
+        },
+        {
+          "importpath": "github.com/hashicorp/logutils",
+          "sha256": "abc76131b179f8555c8c18dc3e2061ddefd42b7d7c8cecb2447f0669a27cf944",
+          "version": "v1.0.0"
+        },
+        {
+          "importpath": "github.com/hashicorp/mdns",
+          "sha256": "420f9d30902cfdcac577b43da49cbcc86ec46796a49a22bd606a8c970ba1d318",
+          "version": "v1.0.4"
+        },
+        {
+          "importpath": "github.com/hashicorp/memberlist",
+          "sha256": "ec2b7d605680655a4d8fed2b923797963b3a01b0dfd5412901bb0201634540ad",
+          "version": "v0.3.0"
+        },
+        {
+          "importpath": "github.com/hashicorp/serf",
+          "sha256": "eac4b87bc35a1ca4c59893fbfaf785958f28d852f979753b4e80e7132f2f04ac",
+          "version": "v0.9.6"
+        },
+        {
+          "importpath": "github.com/jessevdk/go-flags",
+          "sha256": "9fff48f350dbc6bb066594e94496defa195e8b55206d261ca5b2f989f6782a2d",
+          "version": "v1.4.0"
+        },
+        {
+          "importpath": "github.com/josharian/intern",
+          "sha256": "b5027a67f5c127bb46b9ffac9d35a333b1df71cfc220e7196a7993e16a10a2b2",
+          "version": "v1.0.0"
+        },
+        {
+          "importpath": "github.com/jstemmer/go-junit-report",
+          "sha256": "a95b0023e341a69205d350697ee18cb5118f968199d2cb06af5c83ed73f97bd4",
+          "version": "v0.9.1"
+        },
+        {
+          "importpath": "github.com/kisielk/errcheck",
+          "sha256": "107d26460d41b5322b6911c9b5eb233117421943b3a1453ba99f01c4fdf2f8e8",
+          "version": "v1.5.0"
+        },
+        {
+          "importpath": "github.com/kisielk/gotool",
+          "sha256": "77aca7bffc0ec29fc9f088d5962ab3128f405d7b10c7ceb9693ff7a08958955d",
+          "version": "v1.0.0"
+        },
+        {
+          "importpath": "github.com/klauspost/cpuid",
+          "sha256": "9b443b5b06355eca91f4e773a4df7d8a3bf0c9abad5ff472d6973e688e6a9392",
+          "version": "v1.2.0"
+        },
+        {
+          "importpath": "github.com/konsorten/go-windows-terminal-sequences",
+          "sha256": "6b69dafd3cf64d7b57e978848a7e271a2be0a04d9a2564dd2556491d27d0a034",
+          "version": "v1.0.1"
+        },
+        {
+          "importpath": "github.com/kr/fs",
+          "sha256": "b5bced587ede9949a28f1a460313c49b08f5715b9880dbb57978327f8582efc0",
+          "version": "v0.1.0"
+        },
+        {
+          "importpath": "github.com/kr/logfmt",
+          "sha256": "eea467153d80336f6174d40d1ca022618c4f3b93610fd62040929ffe009ba9a6",
+          "version": "v0.0.0-20140226030751-b84e30acd515"
+        },
+        {
+          "importpath": "github.com/kr/pretty",
+          "sha256": "84f3e40803b1ebd4a802e55794b9997df0b173c4809e8572ff9042ec558ca1bc",
+          "version": "v0.3.1"
+        },
+        {
+          "importpath": "github.com/kr/pty",
+          "sha256": "6da4c9c7364446894e5ef877e19f985cd51d671ce6e8f4ca87862b449f6dd7f6",
+          "version": "v1.1.1"
+        },
+        {
+          "importpath": "github.com/kr/text",
+          "sha256": "f63879b204f6ce895cea53594b814f5ac0af08486b33b1ca79c657384efbc726",
+          "version": "v0.2.0"
+        },
+        {
+          "importpath": "github.com/kylelemons/godebug",
+          "sha256": "1605871e895331a39f5952559ebbc91228d86b8100354f857b562866eca5bb13",
+          "version": "v1.1.0"
+        },
+        {
+          "importpath": "github.com/ledongthuc/pdf",
+          "sha256": "d1d960782b9367ce766c36a24747ef5ae337bd99f725ebe71f5b2d01b6b66a54",
+          "version": "v0.0.0-20220302134840-0c2507a12d80"
+        },
+        {
+          "importpath": "github.com/lyft/protoc-gen-star",
+          "sha256": "4d6e19a8a24d2b66196bad2197bd53afe48a3c0f3cb5741216317579dcaaba7c",
+          "version": "v0.5.3"
+        },
+        {
+          "importpath": "github.com/magiconair/properties",
+          "sha256": "da3229c1eaabc0de293c14ea5bcfa80f63300c0a03005377a3e421a2f35ce632",
+          "version": "v1.18.13"
+        },
+        {
+          "importpath": "github.com/mailru/easyjson",
+          "sha256": "03ccdeb9f770bd5de2a0bc9f000878b08f52fa094b3f5e7e1b7390959b008f98",
+          "version": "v0.7.7"
+        },
+        {
+          "importpath": "github.com/maruel/natural",
+          "sha256": "da971df8265df5c39d599b32e5d5b516dbd4a7a7eb423c9f36f0240caad9f246",
+          "version": "v1.3.0"
+        },
+        {
+          "importpath": "github.com/mattn/go-localereader",
+          "sha256": "f7e77590fe4e1f139df43931a85df4205026ea7110d9e0428c11653030fa5f64",
+          "version": "v0.0.2-0.20220822084749-2491eb6c1c75"
+        },
+        {
+          "importpath": "github.com/matttproud/golang_protobuf_extensions",
+          "sha256": "5c9c0086b9b2eb6dc9f27ba1d33b28a66463fe30c2f876ff05b7c848e779ea77",
+          "version": "v1.0.1"
+        },
+        {
+          "importpath": "github.com/miekg/dns",
+          "sha256": "015459e2906bd8178c9e28f02c1245859919e706579203f802fa3e9044d0fe25",
+          "version": "v1.1.41"
+        },
+        {
+          "importpath": "github.com/mitchellh/cli",
+          "sha256": "3e0d85d6fc15bf26e845078aa2519ff800aa7c882743e6d1b5616f99218ef66e",
+          "version": "v1.1.0"
+        },
+        {
+          "importpath": "github.com/muesli/ansi",
+          "sha256": "2b1bf9e02f09e84b49a2a5e350911428530150f4c4fabf74da62114df33dbbc1",
+          "version": "v0.0.0-20230316100256-276c6243b2f6"
+        },
+        {
+          "importpath": "github.com/muesli/cancelreader",
+          "sha256": "4343f36dcc06d4ce4e170190062b5d224ff5be831f742531ec27a3d709378fe1",
+          "version": "v0.2.2"
+        },
+        {
+          "importpath": "github.com/nsf/jsondiff",
+          "sha256": "260f646c265496272bfa61c979d849bec9c5f349afd1097b5cb43c8546322d5a",
+          "version": "v0.0.0-20210926074059-1e845ec5d249"
+        },
+        {
+          "importpath": "github.com/onsi/gomega",
+          "sha256": "edcb61f4f4c068368e7b0512cecb1202a0ffd9225c3ce4d90d9a94b14969f846",
+          "version": "v1.34.1"
+        },
+        {
+          "importpath": "github.com/orisano/pixelmatch",
+          "sha256": "8a1a7edcac3cfa9b311c85c7d8ba1c0b9016b24075871b0c0638f049b3ade5b5",
+          "version": "v0.0.0-20220722002657-fb0b55479cde"
+        },
+        {
+          "importpath": "github.com/pascaldekloe/goe",
+          "sha256": "07772a11d813fab617f99018f06ec1521579e9c72b15364028f0d8af2e486a0c",
+          "version": "v0.1.0"
+        },
+        {
+          "importpath": "github.com/pkg/sftp",
+          "sha256": "f9d63cbcc7935394dd47b065c7f87f384318594eddebe9e04e6d726507c2f81b",
+          "version": "v1.10.1"
+        },
+        {
+          "importpath": "github.com/pmezard/go-difflib",
+          "sha256": "74b2e766eb215377864d587badf57e95521f692d2a7860b3c7759093f9c9bec2",
+          "version": "v1.0.1-0.20181226105442-5d4384ee4fb2"
+        },
+        {
+          "importpath": "github.com/posener/complete",
+          "sha256": "6f0250b50a42e2599ae414a01f40eecf7ee5dfd83fead46d6c0580363c8de330",
+          "version": "v1.2.3"
+        },
+        {
+          "importpath": "github.com/rogpeppe/fastuuid",
+          "sha256": "6df13891d67344ca0c8d6e8d7d392f24674bf3d9b39d9393b4073e4909755a0c",
+          "version": "v1.2.0"
+        },
+        {
+          "importpath": "github.com/rogpeppe/go-internal",
+          "sha256": "5146850223a460d7bfb5e3e4caf323337f745903e829c96083bd2c9a722caf8d",
+          "version": "v1.14.1"
+        },
+        {
+          "importpath": "github.com/russross/blackfriday/v2",
+          "sha256": "c39547cce6e866e8cfa395d2937bce30801cd07f0b901c2133248f1fba12f58d",
+          "version": "v2.1.0"
+        },
+        {
+          "importpath": "github.com/ryanuber/columnize",
+          "sha256": "4be3d0de19837b596052653c6688849da251ea54b9b84db5bf053805631a189d",
+          "version": "v0.0.0-20160712163229-9b3edd62028f"
+        },
+        {
+          "importpath": "github.com/sagikazarmark/crypt",
+          "sha256": "11c258ab1cebb77fe0ddc098cf3c4c6e8dd484d0b9ccd1704c988d5ee3434b10",
+          "version": "v0.3.0"
+        },
+        {
+          "importpath": "github.com/sahilm/fuzzy",
+          "sha256": "bbdcc8e6b5c13d65f0aed0d9c029c39f117b71b8f03343edd9a9d974a2d042cf",
+          "version": "v0.1.1"
+        },
+        {
+          "importpath": "github.com/sanity-io/litter",
+          "sha256": "9202c4b43d62a291b37a6cecab10a3d844767826c22e9af4bea9804667fe060b",
+          "version": "v1.5.8"
+        },
+        {
+          "importpath": "github.com/santhosh-tekuri/jsonschema/v6",
+          "sha256": "48f5e138633d4d85be9f6cd447e2db32aabd00e530a00a45985695af5e0372e5",
+          "version": "v6.0.3"
+        },
+        {
+          "importpath": "github.com/sean-/seed",
+          "sha256": "13322d50770f4e621832d65c467ed80fe7249077442bb1fcee3d23d4a779560f",
+          "version": "v0.0.0-20170313163322-e2103e2c3529"
+        },
+        {
+          "importpath": "github.com/sebdah/goldie/v2",
+          "sha256": "b69c4fe345fedcc3dd97d0747fb9d314aa1be35e47bc6104bba3e2aa26381ead",
+          "version": "v2.8.0"
+        },
+        {
+          "importpath": "github.com/spf13/jwalterweatherman",
+          "sha256": "cc494f4c678ae4534284325796c80fa7bbf715d971262903ecaff3fa8317a0e9",
+          "version": "v1.1.0"
+        },
+        {
+          "importpath": "github.com/stretchr/objx",
+          "sha256": "6791b5edf7bd0ad12f53a046718d24b3a395191419167aa0bda604e866892cc5",
+          "version": "v0.5.3"
+        },
+        {
+          "importpath": "github.com/terminalstatic/go-xsd-validate",
+          "sha256": "7d453e834372dd11bb76199be9cfcbe22e74186eaeb86681969fac670106d8d5",
+          "version": "v0.1.8"
+        },
+        {
+          "importpath": "github.com/tidwall/gjson",
+          "sha256": "22020a837a3000290937b1795ea2505a97de8ebf0ec6bd7b8e56bd3c9be66e28",
+          "version": "v1.19.0"
+        },
+        {
+          "importpath": "github.com/tidwall/match",
+          "sha256": "02364e515327d9988d1f6bd37af9c584f8b98d3b4f43f9e1f18e26d76aec0f44",
+          "version": "v1.1.1"
+        },
+        {
+          "importpath": "github.com/tidwall/pretty",
+          "sha256": "6e5c5fa493d8f18e8974b38ed63e8c71863cce59e659d98d0ef8417bf81e3ecf",
+          "version": "v1.2.1"
+        },
+        {
+          "importpath": "github.com/tidwall/sjson",
+          "sha256": "38b09323ab8ef8f803b3d86bae2c94765d3815a2d5b751fd4f07039f4551cc6f",
+          "version": "v1.2.5"
+        },
+        {
+          "importpath": "github.com/tv42/httpunix",
+          "sha256": "dccb98af4b371cf1bb27e948f6b97d9e9e45d6fc62bc28de62e656bd24318b6f",
+          "version": "v0.0.0-20150427012821-b75d8614f926"
+        },
+        {
+          "importpath": "github.com/xeipuuv/gojsonpointer",
+          "sha256": "a97ded77d2029dcadd1f696ba09a2eda15f129a1bea5194274bcb61aee75b5d9",
+          "version": "v0.0.0-20190905194746-02993c407bfb"
+        },
+        {
+          "importpath": "github.com/xeipuuv/gojsonreference",
+          "sha256": "2970656211ecb91988833502dbe64c5f375f31b2f8bb6daa6fc71ee5c0855044",
+          "version": "v0.0.0-20180127040603-bd5ef7bd5415"
+        },
+        {
+          "importpath": "github.com/xeipuuv/gojsonschema",
+          "sha256": "b41c940caaab3bb3c1af6d275ccb4716989084a1f3c5c5fe4757f8651de5afc2",
+          "version": "v1.2.0"
+        },
+        {
+          "importpath": "github.com/xyproto/randomstring",
+          "sha256": "a7d51dd77422d16f9cf46888d7ce14a3e8f11a7c3c7f024916f50c065805fc8a",
+          "version": "v1.0.5"
+        },
+        {
+          "importpath": "github.com/yuin/goldmark",
+          "sha256": "ee7fe4466203a01d3ac19adc134cdec99bc6de71992c28f3dd9a74480bff0603",
+          "version": "v1.4.13"
+        },
+        {
+          "importpath": "github.com/zclconf/go-cty-debug",
+          "sha256": "d64fddcd34b47c1c2dc7276a04188702110accc1e7daa0591fe438cfa175eb38",
+          "version": "v0.0.0-20240509010212-0d6042c53940"
+        },
+        {
+          "importpath": "go.etcd.io/etcd/api/v3",
+          "sha256": "9b3e516b0656b010fe241a8d4ffb426418b95ae6944ae43cb6b0015b4dea6400",
+          "version": "v3.5.1"
+        },
+        {
+          "importpath": "go.etcd.io/etcd/client/pkg/v3",
+          "sha256": "dcec4ec27560bc747faa6ef09aa9938dfa9efa6940bd7d03aec475d24ad724f5",
+          "version": "v3.5.1"
+        },
+        {
+          "importpath": "go.etcd.io/etcd/client/v2",
+          "sha256": "17bd6c08f323713b863d0743e9d2990a9465f4e9df2352bce495b58efa0c2fef",
+          "version": "v2.305.1"
+        },
+        {
+          "importpath": "go.opentelemetry.io/otel/metric/x",
+          "sha256": "bd35d08765cd54f745e7f67f06a6908f5ffa2cbee06a304f451aa42e373e5ed5",
+          "version": "v0.70.0"
+        },
+        {
+          "importpath": "go.starlark.net",
+          "sha256": "c5a490dbdb1f72bb981aa84258fe42cea5d02aabc615546ba527c465d6769dd4",
+          "version": "v0.0.0-20210223155950-e043a3d3c984"
+        },
+        {
+          "importpath": "go.uber.org/atomic",
+          "sha256": "f7476ceca88ad6eceea6936b4902d27c5071e88c24ed262e814923260e9778c7",
+          "version": "v1.7.0"
+        },
+        {
+          "importpath": "go.uber.org/goleak",
+          "sha256": "3f15dc6354aae8fe42d3cbd130230731d5c6aae6aa651ca6a73f4c646cda8fec",
+          "version": "v1.3.0"
+        },
+        {
+          "importpath": "go.yaml.in/yaml/v2",
+          "sha256": "4bba343588a8a81f5cc4884d3d7ac7f5dd612b21af59d3f2ebea37ec476079bb",
+          "version": "v2.4.5"
+        },
+        {
+          "importpath": "golang.org/x/lint",
+          "sha256": "4be743c2c22d63cc685d604114b0ab9312ab1f1c35266441e503317b78b7cf50",
+          "version": "v0.0.0-20210508222113-6edffad5e616"
+        },
+        {
+          "importpath": "golang.org/x/mobile",
+          "sha256": "6bb86972375503a74822f0750f14d8e60e82ed73bf079522b8f564ad2077eaed",
+          "version": "v0.0.0-20190719004257-d2bd2a29d028"
+        },
+        {
+          "importpath": "gopkg.in/alecthomas/kingpin.v2",
+          "sha256": "6f22dc94266475313a2c8a75850cea41345aa5e338119302fca5768b4198b3ec",
+          "version": "v2.2.6"
+        },
+        {
+          "importpath": "gopkg.in/check.v1",
+          "sha256": "6e6e2fca40eb8fe1455e6a08cd39833c7c2e9a2341a81fb181b89d0b1c725f48",
+          "version": "v1.0.0-20201130134442-10cb98267c6c"
+        },
+        {
+          "importpath": "gopkg.in/errgo.v2",
+          "sha256": "e305204248256627966ff85c7dc591cf2d0e7de2094d0f465849f1b62a102748",
+          "version": "v2.1.0"
+        },
+        {
+          "importpath": "gopkg.in/ini.v1",
+          "sha256": "13aedd85db8e555104108e0e613bb7e4d1242af7f27c15423dd9ab63b60b72a1",
+          "version": "v1.66.2"
+        },
+        {
+          "importpath": "gopkg.in/yaml.v1",
+          "sha256": "17b76a6ecf3c4d0aff62a58bfe7e401a5f58fe9bc38f9c4b6fd8da660bca4135",
+          "version": "v1.0.0-20140924161607-9f9df34309c0"
+        },
+        {
+          "importpath": "gopkg.in/yaml.v2",
+          "sha256": "c3b11ba9a0775ff9bc6f11dbb58a1e48cc1e68bac378a8cdc620becc661d4c33",
+          "version": "v2.4.0"
+        },
+        {
+          "importpath": "gopkg.in/yaml.v3",
+          "sha256": "21579860a20306fcf43b1bd234d1fba319499c77611b71c05f9bf3ba90dab939",
+          "version": "v3.0.1"
+        },
+        {
+          "importpath": "modernc.org/cc/v4",
+          "sha256": "bfa286bbbafa4144f3db3cc3c65716d29e5110165283adc563f66743aec9f661",
+          "version": "v4.36.0"
+        },
+        {
+          "importpath": "modernc.org/ccgo/v4",
+          "sha256": "9d358e9c50981840e95fa463e57d5db887e3decdb0d65becea65f436c9a023e3",
+          "version": "v4.39.6"
+        },
+        {
+          "importpath": "modernc.org/fileutil",
+          "sha256": "6ef732867ea97f4cd80792f8b97675b2e3f4ec72fe05b179b9d90e7f734e027a",
+          "version": "v1.4.0"
+        },
+        {
+          "importpath": "modernc.org/gc/v2",
+          "sha256": "857e68c70d2ad2e55ce2226a54180f0bbfb299d08b4d4bef7dabf4a14879a2dc",
+          "version": "v2.6.5"
+        },
+        {
+          "importpath": "modernc.org/gc/v3",
+          "sha256": "9d69e5e459810daf7124a45cdc9d3d4516a0eb60b4f5002d24f34ee478847ed5",
+          "version": "v3.2.0"
+        },
+        {
+          "importpath": "modernc.org/goabi0",
+          "sha256": "b2d18d6a900923c55c9bb8dcbb327ea9dab29fa1b356ccccf0cd398462e87725",
+          "version": "v0.2.2"
+        },
+        {
+          "importpath": "modernc.org/opt",
+          "sha256": "69f60162693ccdfa5b89a85451a85f3721ac5162e9fb00e4f2f2af5631ed39a6",
+          "version": "v0.2.0"
+        },
+        {
+          "importpath": "modernc.org/sortutil",
+          "sha256": "652b6c4908a8d7b6babf529daa7b0691112124fa2cf59604b7860391d38d8e26",
+          "version": "v1.2.1"
+        },
+        {
+          "importpath": "modernc.org/strutil",
+          "sha256": "85771745c7851d4ea16a41bf69eea1551cec1928af079735468ff9b59ba92c28",
+          "version": "v1.2.1"
+        },
+        {
+          "importpath": "modernc.org/token",
+          "sha256": "7af3b35ced52ead4b0ed0e22101d95bc0061d20e13dd0d9aa0716164a8f5db1c",
+          "version": "v1.1.0"
+        },
+        {
+          "importpath": "rsc.io/binaryregexp",
+          "sha256": "032473bbe554a54a445fa855bbb2bfa6234d786f61f1926de96b5aa85e91f13d",
+          "version": "v0.2.0"
+        },
+        {
+          "importpath": "rsc.io/quote/v3",
+          "sha256": "b211d9f16b5542970f03a2e6249df45038304a37a1a0c41d6ebd1aeb1416a923",
+          "version": "v3.1.0"
+        },
+        {
+          "importpath": "rsc.io/sampler",
+          "sha256": "a2ae6e8540a40b85e57703cc618b99c5b1075386d958e8999a0e2d4c02f3a705",
+          "version": "v1.3.0"
+        }
+      ]
     },
     "@@rules_go+//go:extensions.bzl%go_sdk": {
       "1.22.4": {

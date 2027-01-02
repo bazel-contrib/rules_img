@@ -51,10 +51,6 @@ bazel_dep(name = "gazelle", version = "0.55.0")
 
 go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps")
 go_deps.gazelle_override(
-    build_file_generation = "clean",
-    path = "github.com/bazel-contrib/supply-chain/lib/supplychain-go",
-)
-go_deps.gazelle_override(
     directives = ["gazelle:go_generate_proto false"],
     path = "github.com/sigstore/rekor-tiles/v2",
 )
@@ -72,7 +68,7 @@ register_toolchains("@rules_img_tool//toolchain:all")
 # END BAZEL_DEP
 
 bazel_dep(name = "bazel_skylib", version = "1.9.2")
-bazel_dep(name = "package_metadata", version = "0.0.13")
+bazel_dep(name = "package_metadata", version = "0.0.16")
 bazel_dep(name = "platforms", version = "1.1.0")
 
 # Attach a CycloneDX and an SPDX SBOM to every image, made from the base image's

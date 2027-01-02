@@ -6,14 +6,14 @@ artifacts it returns into OCI artifact manifests whose subject is the image.
 """
 
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
+load("@supply_chain_tools//gather_metadata:providers.bzl", "TargetWithMetadataInfo", "TransitiveMetadataInfo", "null_transitive_metadata_info")
+load("@supply_chain_tools//gather_metadata:serialization.bzl", "metadata_info_to_json")
 load("//img/private:stamp.bzl", "should_stamp")
 load("//img/private/common:build.bzl", "TOOLCHAIN")
 load("//img/private/common:layer_helper.bzl", "calculate_layer_info")
 load("//img/private/common:sparse_oci_layout.bzl", "build_sparse_oci_layout_for_manifest")
 load("//img/private/providers:automatic_referrers_info.bzl", "BaseSbomInfo", "ImageSbomInfo", "ReferrersInfo")
 load("//img/private/providers:manifest_info.bzl", "ImageManifestInfo")
-load("//img/private/supply_chain_tools/gather_metadata:providers.bzl", "TargetWithMetadataInfo", "TransitiveMetadataInfo", "null_transitive_metadata_info")
-load("//img/private/supply_chain_tools/gather_metadata:serialization.bzl", "metadata_info_to_json")
 load(":aspects.bzl", "automatic_referrers_toolchain", "layer_scans")
 
 _EMPTY_JSON_MEDIA_TYPE = "application/vnd.oci.empty.v1+json"

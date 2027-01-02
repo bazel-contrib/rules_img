@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	cdx "github.com/CycloneDX/cyclonedx-go"
-	spdxjson "github.com/spdx/tools-golang/json"
+	spdx "github.com/spdx/tools-golang/spdx/v3/v3_0"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -254,40 +254,35 @@ func TestManifestInheritsSPDXAcrossFormats(t *testing.T) {
 	// id scoped to the document it came from, which the package refers to.
 	data, err = bom.WriteSPDX(doc, bom.SPDXNamespace(imageRef))
 	require.NoError(t, err)
-	out, err := spdxjson.Read(bytes.NewReader(data))
-	require.NoError(t, err)
-	extra := ""
-	for _, l := range out.OtherLicenses {
-		if strings.HasPrefix(l.LicenseIdentifier, "LicenseRef-") && strings.HasSuffix(l.LicenseIdentifier, "-libc-extra") {
-			extra = l.LicenseIdentifier
-			assert.Equal(t, "some text", l.ExtractedText)
-		}
-	}
-	require.NotEmpty(t, extra, "the inherited license is defined")
-	declared := map[string]string{}
-	for _, p := range out.Packages {
-		declared[p.PackageName] = p.PackageLicenseDeclared
-	}
-	assert.Equal(t, extra, declared["libc6"])
-	var purposes []string
-	for _, p := range out.Packages {
-		purposes = append(purposes, p.PrimaryPackagePurpose)
-	}
-	assert.Contains(t, purposes, "OPERATING-SYSTEM")
-	assert.Equal(t, "Image", string(out.Packages[0].PackageSPDXIdentifier))
-	assert.Equal(t, "CONTAINER", out.Packages[0].PrimaryPackagePurpose)
+	out := readSPDXOutput(t, data)
+	extra := declaredLicense(t, out, "libc6")
+	require.True(t, strings.HasPrefix(extra, "LicenseRef-") && strings.HasSuffix(extra, "-libc-extra"))
+	require.Len(t, out.Elements.CustomLicenses(), 1)
+	license := out.Elements.CustomLicenses()[0]
+	assert.Equal(t, out.ID+"#"+extra, license.GetID())
+	assert.Equal(t, "some text", license.GetText())
+	require.Len(t, out.RootElements, 1)
+	image := out.RootElements[0].(*spdx.SBOM).RootElements[0].(*spdx.Package)
+	assert.Equal(t, out.ID+"#Image", image.ID)
+	assert.Equal(t, spdx.SoftwarePurpose_Container, image.PrimaryPurpose)
 
-	// The base SPDX document is an external document reference.
-	require.Len(t, out.ExternalDocumentReferences, 1)
-	assert.Equal(t, "https://example.com/spdxdocs/debian", out.ExternalDocumentReferences[0].URI)
-	assert.NotEmpty(t, out.ExternalDocumentReferences[0].Checksum.Value)
-	found := false
-	for _, r := range out.Relationships {
-		if r.Relationship == "DESCRIBED_BY" && r.RefB.DocumentRefID != "" && r.RefB.ElementRefID == "Image" {
-			found = true
+	// Read it back as the base of another image.
+	imported, err := bom.Read(data)
+	require.NoError(t, err)
+	require.Len(t, imported.Described, 1)
+	assert.Contains(t, imported.Dependencies[imported.Described[0].Ref], basePURL)
+	var purposes []string
+	var refs []bom.ExternalBOM
+	for _, c := range imported.Components {
+		purposes = append(purposes, c.Type)
+		if c.PURL == basePURL {
+			refs = c.ExternalBOMs
 		}
 	}
-	assert.True(t, found, "the base package must be DESCRIBED_BY the base document's subject")
+	assert.Contains(t, purposes, bom.TypeOperatingSystem)
+	require.Len(t, refs, 1)
+	assert.Equal(t, "https://example.com/spdxdocs/debian", refs[0].URL)
+	assert.NotEmpty(t, refs[0].SHA256)
 }
 
 func TestManifestUnwrapsAttestations(t *testing.T) {
@@ -444,7 +439,7 @@ func TestIndex(t *testing.T) {
 		// SPDX keeps the relationship that connects the manifest to the index.
 		spdx, err := bom.WriteSPDX(composeIndex(bom.IndexReference), bom.SPDXNamespace("app/index"))
 		require.NoError(t, err)
-		assert.Contains(t, string(spdx), `"relationshipType":"DEPENDS_ON"`)
+		assert.Contains(t, string(spdx), `"relationshipType":"dependsOn"`)
 	})
 
 	t.Run("child without an SBOM", func(t *testing.T) {
@@ -616,9 +611,8 @@ func TestManifestForwardsReferencesOfStubNamedAfterBase(t *testing.T) {
 	assert.Equal(t, "https://sboms.example.com/fetch/42", references[0].URL)
 }
 
-// An SPDX stub whose external document has no SHA-1 checksum can't be
-// forwarded to as an SPDX document: the stub itself stays the reference.
-func TestManifestKeepsSPDXStubWithoutSHA1(t *testing.T) {
+// SPDX 3 can forward a reference with a SHA-256 checksum directly.
+func TestManifestForwardsSPDXStubWithoutSHA1(t *testing.T) {
 	stub := `{
   "spdxVersion": "SPDX-2.3",
   "dataLicense": "CC0-1.0",
@@ -638,11 +632,213 @@ func TestManifestKeepsSPDXStubWithoutSHA1(t *testing.T) {
 	require.NoError(t, err)
 	data, err := bom.WriteSPDX(doc, bom.SPDXNamespace(imageRef))
 	require.NoError(t, err)
-	out, err := spdxjson.Read(bytes.NewReader(data))
+	out, err := bom.Read(data)
 	require.NoError(t, err)
 	var uris []string
-	for _, external := range out.ExternalDocumentReferences {
-		uris = append(uris, external.URI)
+	for _, c := range out.Components {
+		for _, ref := range c.ExternalBOMs {
+			uris = append(uris, ref.URL)
+			assert.Equal(t, strings.Repeat("4", 64), ref.SHA256)
+		}
 	}
-	assert.Equal(t, []string{"https://example.com/spdxdocs/debian-stub"}, uris)
+	assert.Equal(t, []string{"https://sboms.example.com/spdx/42"}, uris)
+}
+
+func TestLocalPatchMetadata(t *testing.T) {
+	dir := t.TempDir()
+	m := manifest(t, bom.BaseIgnore, "")
+	m.Graph = bazelGraph(t, dir)
+	patch := writeFile(t, dir, "patch.json", `{
+        "type":"unofficial", "file":"patches/fix.patch",
+        "file_exec_path":"external/private-repo/patches/fix.patch",
+        "description":"Local change",
+        "integrity":["sha256-EbbT7lVO7feSmZBamPm5oE5JghC1nxUJTJFskdFQ51Q="]
+    }`)
+	paths, err := json.Marshal([]string{patch})
+	require.NoError(t, err)
+	writeFile(t, dir, "module.package-metadata.json", `{
+        "purl":"pkg:generic/local@1", "label":"@module//:package_metadata",
+        "attributes":{"build.bazel.attribute.patch":`+string(paths)+`}
+    }`)
+	doc, err := bom.ComposeManifest(m)
+	require.NoError(t, err)
+	spdxData, err := bom.WriteSPDX(doc, bom.SPDXNamespace(imageRef))
+	require.NoError(t, err)
+	cdxData, err := bom.WriteCycloneDX(doc, bom.CycloneDXSerial(imageRef))
+	require.NoError(t, err)
+	for _, data := range [][]byte{spdxData, cdxData} {
+		assert.Contains(t, string(data), "patches/fix.patch")
+		assert.NotContains(t, string(data), "private-repo")
+	}
+
+	// The error from the upstream decoder must identify the affected target.
+	writeFile(t, dir, "patch.json", `{"type":"backport","url":"https://example.com/fix.patch","integrity":["sha256-AAAA"]}`)
+	_, err = bom.ComposeManifest(m)
+	require.ErrorContains(t, err, "@module//:lib")
+	assert.ErrorContains(t, err, "sha256")
+}
+
+func TestInheritBaseImageHistory(t *testing.T) {
+	base := bom.Document{Primary: bom.Component{
+		Ref: "image", Name: "base", Type: bom.TypeContainer,
+		Ancestors: []bom.Component{{Ref: "upstream", Name: "upstream", Type: bom.TypeContainer}},
+		Patches:   []bom.Patch{{Name: "backport", URL: "https://example.com/fix.patch"}},
+	}}
+	data, err := bom.WriteSPDX(base, bom.SPDXNamespace("base"))
+	require.NoError(t, err)
+	m := manifest(t, bom.BaseInherit, string(data))
+	m.OmitPackageMetadata = true
+	doc, err := bom.ComposeManifest(m)
+	require.NoError(t, err)
+	require.Len(t, doc.Components, 1, "history stays outside the installed inventory")
+	pulled := doc.Components[0]
+	assert.Equal(t, m.BaseImage.Repository, pulled.Name)
+	assert.Equal(t, map[string][]string{doc.Primary.Ref: {pulled.Ref}}, doc.Dependencies)
+	require.Len(t, pulled.Ancestors, 1)
+	assert.Equal(t, "upstream", pulled.Ancestors[0].Name)
+	assert.Equal(t, base.Primary.Patches, pulled.Patches)
+
+	data, err = bom.WriteCycloneDX(doc, bom.CycloneDXSerial(imageRef))
+	require.NoError(t, err)
+	pedigree := components(decodeCycloneDX(t, data))[pulled.Ref].Pedigree
+	require.NotNil(t, pedigree)
+	require.NotNil(t, pedigree.Ancestors)
+	require.Len(t, *pedigree.Ancestors, 1)
+	assert.Equal(t, "upstream", (*pedigree.Ancestors)[0].Name)
+	require.NotNil(t, pedigree.Patches)
+	require.Len(t, *pedigree.Patches, 1)
+	assert.Equal(t, base.Primary.Patches[0].URL, (*pedigree.Patches)[0].Diff.URL)
+}
+
+func TestNestedAncestorsAcrossFormats(t *testing.T) {
+	doc := bom.Document{
+		Primary: bom.Component{Ref: "image", Type: bom.TypeContainer, Name: "app"},
+		Components: []bom.Component{{
+			Ref: "pkg:generic/fork@1", PURL: "pkg:generic/fork@1", Name: "fork", Type: bom.TypeLibrary,
+			Ancestors: []bom.Component{{
+				Ref: "pkg:generic/middle@1", PURL: "pkg:generic/middle@1", Name: "middle", Type: bom.TypeLibrary,
+				Ancestors: []bom.Component{{
+					Ref: "pkg:generic/original@1", PURL: "pkg:generic/original@1", Name: "original", Type: bom.TypeLibrary,
+				}},
+			}},
+		}},
+	}
+	data, err := bom.WriteSPDX(doc, bom.SPDXNamespace("image"))
+	require.NoError(t, err)
+	imported, err := bom.Read(data)
+	require.NoError(t, err)
+	require.Len(t, imported.Components, 1)
+	doc.Components = imported.Components
+	cdxData, err := bom.WriteCycloneDX(doc, bom.CycloneDXSerial("image"))
+	require.NoError(t, err)
+	imported, err = bom.Read(cdxData)
+	require.NoError(t, err)
+	require.Len(t, imported.Components, 1)
+	require.Len(t, imported.Components[0].Ancestors, 1)
+	middle := imported.Components[0].Ancestors[0]
+	assert.Equal(t, "middle", middle.Name)
+	require.Len(t, middle.Ancestors, 1)
+	assert.Equal(t, "original", middle.Ancestors[0].Name)
+
+	// A cyclic relationship from a registry cannot be rendered as a tree.
+	var graph struct {
+		Context string           `json:"@context"`
+		Nodes   []map[string]any `json:"@graph"`
+	}
+	require.NoError(t, json.Unmarshal(data, &graph))
+	for _, node := range graph.Nodes {
+		if node["relationshipType"] == "descendantOf" {
+			node["to"] = []any{node["from"]}
+			break
+		}
+	}
+	cyclic, err := json.Marshal(graph)
+	require.NoError(t, err)
+	_, err = bom.Read(cyclic)
+	require.ErrorContains(t, err, "cycle")
+}
+
+func TestJSONLDContextForms(t *testing.T) {
+	data, err := bom.WriteSPDX(bom.Document{Primary: bom.Component{Ref: "img", Name: "img", Type: bom.TypeContainer}}, bom.SPDXNamespace("img"))
+	require.NoError(t, err)
+	const context = `"https://spdx.org/rdf/3.0.1/spdx-context.jsonld"`
+	array := bytes.Replace(data, []byte(context), []byte("["+context+"]"), 1)
+	require.NotEqual(t, data, array)
+	for _, input := range [][]byte{
+		array,
+		[]byte(strings.Replace(baseSPDX, "{", `{"@context":{},`, 1)),
+	} {
+		assert.Equal(t, "spdx", bom.DetectFormat(input))
+		_, err := bom.Read(input)
+		require.NoError(t, err)
+	}
+	assert.Equal(t, "spdx", bom.DetectFormat([]byte(`{"@context":[{},`+context+`]}`)))
+	assert.Empty(t, bom.DetectFormat([]byte(`{"@context":[{},"https://example.com/other"]}`)))
+	assert.Equal(t, "cyclonedx", bom.DetectFormat([]byte(`{"@context":{},"bomFormat":"CycloneDX"}`)))
+}
+
+func TestIndexMergesAncestorMetadata(t *testing.T) {
+	dir := t.TempDir()
+	child := func(file, digest, ancestors string) bom.Child {
+		raw := `{"bomFormat":"CycloneDX","specVersion":"1.6","version":1,"components":[
+			{"type":"library","name":"fork","purl":"pkg:generic/fork@1","pedigree":{"ancestors":[` + ancestors + `]}}
+		]}`
+		return bom.Child{Descriptor: bom.Descriptor{Digest: digest}, SBOM: writeFile(t, dir, file, raw)}
+	}
+	doc, err := bom.ComposeIndex(bom.Index{
+		Name: "image", Descriptor: bom.Descriptor{Digest: indexDigest},
+		Children: []bom.Child{
+			child("first.json", imageDigest, `
+				{"type":"library","bom-ref":"upstream","name":"first","purl":"pkg:generic/common@1",
+				 "pedigree":{"ancestors":[{"type":"library","bom-ref":"older","name":"a"}]}},
+				{"type":"library","bom-ref":"local","name":"left","purl":"pkg:generic/left@1"}`),
+			child("second.json", baseDigest, `
+				{"type":"library","bom-ref":"other","name":"second","purl":"pkg:generic/common@1?repository_url=example.com",
+				 "cpe":"cpe:/a:example:common:1","licenses":[{"license":{"id":"MIT"}}],
+				 "pedigree":{"ancestors":[{"type":"library","bom-ref":"older","name":"b"}]}},
+				{"type":"library","bom-ref":"local","name":"right","purl":"pkg:generic/right@1"}`),
+		},
+	})
+	require.NoError(t, err)
+	require.Len(t, doc.Components, 3, "two images and the shared fork")
+	ancestors := doc.Components[2].Ancestors
+	require.Len(t, ancestors, 3)
+	assert.Equal(t, "pkg:generic/left@1", ancestors[1].Ref)
+	assert.Equal(t, "pkg:generic/right@1", ancestors[2].Ref)
+	common := ancestors[0]
+	assert.Equal(t, "first", common.Name, "keep the first value where the children disagree")
+	assert.Equal(t, []string{"cpe:/a:example:common:1"}, common.CPEs)
+	assert.Equal(t, []bom.License{{Expression: "MIT"}}, common.Licenses)
+	require.Len(t, common.Ancestors, 2)
+	assert.NotEqual(t, common.Ancestors[0].Ref, common.Ancestors[1].Ref, "local references belong to different children")
+}
+
+func TestSPDXSharedAncestorHistory(t *testing.T) {
+	upstream := bom.Component{Ref: "pkg:generic/common@1", PURL: "pkg:generic/common@1", Name: "common", Type: bom.TypeLibrary}
+	richer := upstream
+	richer.Ancestors = []bom.Component{{Ref: "older", Name: "older", Type: bom.TypeLibrary}}
+	richer.Licenses = []bom.License{{Expression: "MIT"}, {Name: "Terms", Text: "Custom terms"}}
+	doc := sourceDocument(
+		bom.Component{Ref: "first", Name: "first", Type: bom.TypeLibrary, Ancestors: []bom.Component{upstream}},
+		bom.Component{Ref: "second", Name: "second", Type: bom.TypeLibrary, Ancestors: []bom.Component{richer}},
+	)
+	data, err := bom.WriteSPDX(doc, bom.SPDXNamespace("image"))
+	require.NoError(t, err)
+	out, err := bom.Read(data)
+	require.NoError(t, err)
+	require.Len(t, out.Components, 2)
+	require.Len(t, out.ExtractedLicenses, 1)
+	assert.Equal(t, "Custom terms", out.ExtractedLicenses[0].Text)
+	for _, fork := range out.Components {
+		require.Len(t, fork.Ancestors, 1)
+		a := fork.Ancestors[0]
+		if fork.Name == "first" {
+			assert.Empty(t, a.Ancestors)
+			continue
+		}
+		require.Equal(t, "second", fork.Name)
+		require.Len(t, a.Ancestors, 1)
+		assert.Equal(t, "older", a.Ancestors[0].Name)
+		assert.Equal(t, []bom.License{{Expression: "MIT"}, {Expression: out.ExtractedLicenses[0].ID}}, a.Licenses)
+	}
 }

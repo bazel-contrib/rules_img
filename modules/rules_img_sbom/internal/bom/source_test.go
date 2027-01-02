@@ -37,8 +37,8 @@ func spdxSourceInfos(t *testing.T, data []byte) map[string]string {
 	var doc struct {
 		Packages []struct {
 			Name       string `json:"name"`
-			SourceInfo string `json:"sourceInfo"`
-		} `json:"packages"`
+			SourceInfo string `json:"software_sourceInfo"`
+		} `json:"@graph"`
 	}
 	require.NoError(t, json.Unmarshal(data, &doc))
 	out := map[string]string{}

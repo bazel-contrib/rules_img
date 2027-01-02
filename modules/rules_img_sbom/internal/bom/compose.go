@@ -221,10 +221,9 @@ func ComposeManifest(m Manifest) (Document, error) {
 	return b.Document(), nil
 }
 
-// writable reports whether a reference to another SBOM can be written as one:
-// a reference to an SPDX document needs its SHA-1 checksum.
+// writable reports whether a reference identifies another SBOM.
 func writable(external ExternalBOM) bool {
-	return external.URL != "" && (external.Format != "spdx" || external.SHA1 != "")
+	return external.URL != ""
 }
 
 // addBase adds the base image, and its SBOM as BaseMode says. It returns the
@@ -393,8 +392,16 @@ func (imported *Imported) childGraph(base *BaseImage) *Imported {
 func inherit(b *Builder, imported *Imported, subjectRef string) map[string]bool {
 	refOf := map[string]string{}
 	copied := map[string]bool{}
+	subject := b.Component(subjectRef)
 	for _, described := range imported.Described {
 		refOf[described.Ref] = subjectRef
+		// Retain the subject's history and references under its new identity.
+		// Ancestors and patches stay on the image, outside the dependency graph.
+		mergeInto(subject, Component{
+			Supplier: described.Supplier, Originator: described.Originator,
+			Licenses: described.Licenses, ExternalDependencies: described.ExternalDependencies,
+			Ancestors: described.Ancestors, Patches: described.Patches, PedigreeNotes: described.PedigreeNotes,
+		})
 	}
 	for _, c := range imported.Components {
 		// A package that is already in the document (its Bazel package
