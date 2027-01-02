@@ -20,6 +20,13 @@ name: Release module
 on:
   # tag.yaml dispatches this workflow at the newly created tag.
   workflow_dispatch:
+    inputs:
+      author_name:
+        description: Checklist operator's GitHub login (bot dispatches only)
+        type: string
+      author_email:
+        description: Checklist operator's noreply email (bot dispatches only)
+        type: string
   push:
     tags:
       - "rules_img_signer_cosign-v*.*.*"
@@ -70,6 +77,8 @@ jobs:
     uses: ./.github/workflows/publish.yaml
     with:
       tag_name: ${{ github.ref_name }}
+      author_name: ${{ inputs.author_name }}
+      author_email: ${{ inputs.author_email }}
       # The tag is <module>-v<version>; strip that prefix so publish-to-bcr
       # derives the module version (e.g. 0.0.1), and publish only this module's
       # root (not the co-versioned rules_img/img_tool set).

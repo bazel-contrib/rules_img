@@ -75,6 +75,19 @@ def check_available(tags, sha):
             raise SystemExit(f"A tag or release already exists for {tag}")
 
 
+def bcr_author_args():
+    # Capture the operator before GITHUB_TOKEN dispatches the release as a bot.
+    # Without a human actor, publish.yaml supplies the default BCR author.
+    actor = os.environ.get("GITHUB_ACTOR")
+    actor_id = os.environ.get("GITHUB_ACTOR_ID")
+    if not actor or not actor_id or actor.endswith("[bot]"):
+        return []
+    return [
+        "-f", f"author_name={actor}",
+        "-f", f"author_email={actor_id}+{actor}@users.noreply.github.com",
+    ]
+
+
 def main():
     selected = json.loads(os.environ["COMPONENTS"])
     tags = {module: release_tag(module) for module in MODULES if selected.get(module) is True}
@@ -97,6 +110,8 @@ def main():
             workflows = ("release_module.yaml",)
         for workflow in workflows:
             command = ["gh", "workflow", "run", workflow, "--ref", tag]
+            if workflow != "push_services.yaml":
+                command.extend(bcr_author_args())
             print(f"Dispatching {workflow} at {tag}", flush=True)
             if subprocess.run(command).returncode:
                 failed.append(" ".join(command))

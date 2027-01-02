@@ -3,6 +3,13 @@ name: Release
 on:
   # tag.yaml dispatches this workflow at the newly created tag.
   workflow_dispatch:
+    inputs:
+      author_name:
+        description: Checklist operator's GitHub login (bot dispatches only)
+        type: string
+      author_email:
+        description: Checklist operator's noreply email (bot dispatches only)
+        type: string
   workflow_call:
     inputs:
       tag_name:
@@ -40,6 +47,8 @@ jobs:
     uses: ./.github/workflows/publish.yaml
     with:
       tag_name: ${{ inputs.tag_name || github.ref_name }}
+      author_name: ${{ inputs.author_name }}
+      author_email: ${{ inputs.author_email }}
     secrets:
       publish_token: ${{ secrets.publish_token || secrets.BCR_PUBLISH_TOKEN }}
   create_tool_tags:
