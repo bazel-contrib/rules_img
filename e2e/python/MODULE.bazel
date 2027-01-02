@@ -27,10 +27,6 @@ local_path_override(
 bazel_dep(name = "gazelle", version = "0.55.0")
 
 go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps")
-go_deps.gazelle_override(
-    build_file_generation = "clean",
-    path = "github.com/bazel-contrib/supply-chain/lib/supplychain-go",
-)
 
 # Required when building rules_img_sbom from source (local dev mode only:
 # the released module is prebuilt). Both overrides are root-module-only.

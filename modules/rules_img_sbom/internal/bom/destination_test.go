@@ -107,6 +107,18 @@ func TestSetDestinationSPDX(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(patched), bom.SPDXNamespace(pushedImagePURL))
 	assert.NotContains(t, string(patched), bom.SPDXNamespace(imageRef))
+	for _, raw := range [][]byte{original, patched} {
+		out := readSPDXOutput(t, raw)
+		assert.Equal(t, "https://spdx.org/licenses/CC0-1.0", out.DataLicense.GetID())
+		for _, element := range out.Elements {
+			if element.GetID() != out.DataLicense.GetID() {
+				assert.True(t, strings.HasPrefix(element.GetID(), out.ID+"#"), "unscoped element %q", element.GetID())
+			}
+		}
+	}
+	again, err := bom.SetDestination(patched, "spdx", ghcr, imageDigest, "app/image")
+	require.NoError(t, err)
+	assert.Equal(t, string(patched), string(again), "rebasing to the same destination is stable")
 
 	// What an index (or a downstream image) reads of it.
 	imported, err := bom.Read(patched)
@@ -119,7 +131,7 @@ func TestSetDestinationSPDX(t *testing.T) {
 	before, err := bom.Read(original)
 	require.NoError(t, err)
 	assert.Equal(t, len(before.Components), len(imported.Components), "the packages are unchanged")
-	assert.Equal(t, 1, strings.Count(string(patched), `"referenceType":"purl","referenceLocator":"`+pushedImagePURL+`"`), "exactly one purl")
+	assert.Equal(t, 1, strings.Count(string(patched), `"software_packageUrl":"`+pushedImagePURL+`"`), "exactly one purl")
 }
 
 func TestIndexWithDestination(t *testing.T) {

@@ -15,8 +15,7 @@ import (
 
 	cdx "github.com/CycloneDX/cyclonedx-go"
 	"github.com/bazelbuild/rules_go/go/runfiles"
-	spdxjson "github.com/spdx/tools-golang/json"
-	spdx "github.com/spdx/tools-golang/spdx"
+	spdx "github.com/spdx/tools-golang/spdx/v3/v3_0"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -75,10 +74,19 @@ func readSPDX(t *testing.T, path string) *spdx.Document {
 	t.Helper()
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
-	doc, err := spdxjson.Read(bytes.NewReader(data))
-	require.NoError(t, err)
-	assert.Equal(t, "SPDX-2.3", doc.SPDXVersion)
-	return doc
+	var doc spdx.Document
+	require.NoError(t, json.Unmarshal(data, &doc))
+	require.NoError(t, doc.Validate(false))
+	assert.Equal(t, "3.0.1", doc.CreationInfo.GetSpecVersion())
+	return &doc
+}
+
+func spdxImage(t *testing.T, doc *spdx.Document) *spdx.Package {
+	t.Helper()
+	require.Len(t, doc.RootElements, 1)
+	sbom := doc.RootElements[0].(*spdx.SBOM)
+	require.Len(t, sbom.RootElements, 1)
+	return sbom.RootElements[0].(*spdx.Package)
 }
 
 func byRef(bom cdx.BOM) map[string]cdx.Component {
@@ -103,11 +111,9 @@ func hasOperatingSystem(components map[string]cdx.Component, name string) bool {
 
 func purlsOf(doc *spdx.Document) map[string]*spdx.Package {
 	out := map[string]*spdx.Package{}
-	for _, pkg := range doc.Packages {
-		for _, ref := range pkg.PackageExternalReferences {
-			if ref.RefType == "purl" {
-				out[ref.Locator] = pkg
-			}
+	for _, pkg := range doc.Elements.Packages() {
+		if purl := pkg.GetPackageURL(); purl != "" {
+			out[string(purl)] = pkg.(*spdx.Package)
 		}
 	}
 	return out
@@ -157,32 +163,34 @@ func TestImageSBOMs(t *testing.T) {
 
 	t.Run("spdx", func(t *testing.T) {
 		doc := readSPDX(t, sboms["image.spdx.json"])
-		assert.Equal(t, "1970-01-01T00:00:00Z", doc.CreationInfo.Created, "SPDX requires a creation time: the epoch by default")
+		assert.Equal(t, int64(0), doc.CreationInfo.GetCreated().Unix(), "SPDX requires a creation time: the epoch by default")
 		packages := purlsOf(doc)
-		var image *spdx.Package
-		for _, pkg := range doc.Packages {
-			if pkg.PackageSPDXIdentifier == "Image" {
-				image = pkg
-			}
-		}
-		require.NotNil(t, image, "the image is the package SPDXRef-Image")
-		assert.Equal(t, "CONTAINER", image.PrimaryPackagePurpose)
-		assert.Empty(t, image.PackageVersion, "the digest is its checksum, not a version")
-		assert.Empty(t, image.PackageExternalReferences, "where the image is pushed is unknown when its SBOM is built")
-		require.Len(t, image.PackageChecksums, 1)
-		assert.Equal(t, "SHA256", string(image.PackageChecksums[0].Algorithm))
-		assert.Equal(t, imageHash, image.PackageChecksums[0].Value)
+		image := spdxImage(t, doc)
+		assert.Equal(t, spdx.SoftwarePurpose_Container, image.PrimaryPurpose)
+		assert.Empty(t, image.Version, "the digest is its checksum, not a version")
+		assert.Empty(t, image.PackageURL, "where the image is pushed is unknown when its SBOM is built")
+		require.Len(t, image.VerifiedUsing, 1)
+		hash := image.VerifiedUsing[0].(*spdx.Hash)
+		assert.Equal(t, spdx.HashAlgorithm_Sha256, hash.Algorithm)
+		assert.Equal(t, imageHash, hash.Value)
 		require.Contains(t, packages, basePURL)
 		require.Contains(t, packages, "pkg:generic/hello@1.0.0")
 
 		// The base only has a CycloneDX SBOM: it is inherited across formats.
 		require.Contains(t, packages, "pkg:apk/alpine/musl@1.2.5-r9?arch=x86_64")
-		assert.Equal(t, "MIT", packages["pkg:apk/alpine/musl@1.2.5-r9?arch=x86_64"].PackageLicenseDeclared)
-		var purposes []string
-		for _, pkg := range doc.Packages {
-			purposes = append(purposes, pkg.PrimaryPackagePurpose)
+		musl := packages["pkg:apk/alpine/musl@1.2.5-r9?arch=x86_64"]
+		var declared []string
+		for _, rel := range doc.Elements.Relationships() {
+			if rel.GetFrom().GetID() == musl.ID && rel.GetType() == spdx.RelationshipType_HasDeclaredLicense {
+				declared = append(declared, rel.GetTo()[0].(*spdx.LicenseExpression).LicenseExpression)
+			}
 		}
-		assert.Contains(t, purposes, "OPERATING-SYSTEM")
+		assert.Equal(t, []string{"MIT"}, declared)
+		var purposes []spdx.SoftwarePurpose
+		for _, pkg := range doc.Elements.Packages() {
+			purposes = append(purposes, pkg.GetPrimaryPurpose())
+		}
+		assert.Contains(t, purposes, spdx.SoftwarePurpose_OperatingSystem)
 	})
 }
 
@@ -230,12 +238,20 @@ func TestIndexSBOMs(t *testing.T) {
 	// The SPDX SBOM of the index refers to the SPDX SBOMs of its manifests.
 	namespaces := map[string]bool{}
 	for _, name := range []string{"image.spdx.json", "image_arm64.spdx.json"} {
-		namespaces[readSPDX(t, sboms[name]).DocumentNamespace] = true
+		namespaces[readSPDX(t, sboms[name]).ID] = true
 	}
 	spdxIndex := readSPDX(t, sboms["index.spdx.json"])
-	require.Len(t, spdxIndex.ExternalDocumentReferences, 2)
-	for _, ref := range spdxIndex.ExternalDocumentReferences {
-		assert.True(t, namespaces[ref.URI], "%s should be a child's SPDX SBOM", ref.URI)
+	var references []string
+	for _, pkg := range spdxIndex.Elements.Packages() {
+		for _, ref := range pkg.GetExternalRefs() {
+			if ref.GetContentType() == "application/spdx+json" {
+				references = append(references, ref.GetLocators()...)
+			}
+		}
+	}
+	require.Len(t, references, 2)
+	for _, uri := range references {
+		assert.True(t, namespaces[uri], "%s should be a child's SPDX SBOM", uri)
 	}
 	require.Contains(t, purlsOf(spdxIndex), "pkg:generic/hello@1.0.0")
 }
@@ -272,24 +288,10 @@ func readPushedSBOM(t *testing.T, path string) pushedSBOM {
 		return sbom
 	}
 	doc := readSPDX(t, path)
-	for _, pkg := range doc.Packages {
-		if pkg.PackageSPDXIdentifier != "Image" {
-			continue
-		}
-		purls := 0
-		sbom := pushedSBOM{format: "spdx", name: pkg.PackageName}
-		for _, ref := range pkg.PackageExternalReferences {
-			if ref.RefType == "purl" {
-				sbom.primary = ref.Locator
-				purls++
-			}
-		}
-		assert.Equal(t, 1, purls, "one package URL: %s", path)
-		assert.True(t, strings.HasPrefix(doc.DocumentNamespace, "https://spdx.org/spdxdocs/pkg:docker"), "a namespace of its own: %s", doc.DocumentNamespace)
-		return sbom
-	}
-	t.Fatalf("%s describes no image", path)
-	return pushedSBOM{}
+	image := spdxImage(t, doc)
+	assert.NotEmpty(t, image.PackageURL)
+	assert.True(t, strings.HasPrefix(doc.ID, "https://spdx.org/spdxdocs/pkg:docker"), "a namespace of its own: %s", doc.ID)
+	return pushedSBOM{format: "spdx", name: image.Name, primary: string(image.PackageURL)}
 }
 
 func imagePURL(registry, repository, digest string) string {
@@ -413,4 +415,102 @@ func TestImagePushPushesSBOMsNamingTheDestination(t *testing.T) {
 func sha256Hex(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
+}
+
+// An index aggregates its children's documents. Check the same declarations
+// on the original manifest and after reading, merging and writing them again.
+func TestPackageMetadata(t *testing.T) {
+	const (
+		hello     = "pkg:generic/hello@1.0.0"
+		stale     = "pkg:generic/hello@0.1.0"
+		source    = "pkg:generic/source@1.0"
+		upstream  = "pkg:generic/upstream@0.9.0"
+		cpe23     = "cpe:2.3:a:example:hello:1.0.0:*:*:*:*:*:*:*"
+		cpe22     = "cpe:/a:example:hello:1.0.0"
+		checksum  = "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03"
+		patchURL  = "https://example.com/hello.patch"
+		patchHash = "11b6d3ee554eedf79299905a98f9b9a04e498210b59f15094c916c91d150e754"
+	)
+	sboms := files(t, "INDEX_SBOMS")
+	for _, name := range []string{"image", "index"} {
+		t.Run(name+"/cyclonedx", func(t *testing.T) {
+			doc := readCycloneDX(t, sboms[name+".cdx.json"])
+			components := byRef(doc)
+			require.Contains(t, components, hello)
+			assert.NotContains(t, components, stale)
+			assert.Contains(t, components, source)
+			assert.NotContains(t, components, upstream, "ancestors aren't installed dependencies")
+			c := components[hello]
+			require.NotNil(t, c.Supplier)
+			assert.Equal(t, "Example", c.Supplier.Name)
+			assert.Equal(t, &[]string{"https://example.com"}, c.Supplier.URL)
+			require.NotNil(t, c.Supplier.Contact)
+			assert.Equal(t, "oss@example.com", (*c.Supplier.Contact)[0].Email)
+			assert.Equal(t, "Jane Doe", c.Publisher)
+			assert.Equal(t, cpe23, c.CPE)
+			require.NotNil(t, c.Properties)
+			assert.Contains(t, *c.Properties, cdx.Property{Name: "bazel:cpe", Value: cpe22})
+			assert.Equal(t, &[]cdx.Hash{{Algorithm: cdx.HashAlgoSHA256, Value: checksum}}, c.Hashes)
+			require.NotNil(t, c.Licenses)
+			assert.Equal(t, "MIT OR Apache-2.0", (*c.Licenses)[0].Expression)
+			require.NotNil(t, c.Pedigree)
+			require.NotNil(t, c.Pedigree.Ancestors)
+			require.Len(t, *c.Pedigree.Ancestors, 1)
+			assert.Equal(t, upstream, (*c.Pedigree.Ancestors)[0].PackageURL)
+			require.NotNil(t, c.Pedigree.Patches)
+			require.Len(t, *c.Pedigree.Patches, 1)
+			patch := (*c.Pedigree.Patches)[0]
+			assert.Equal(t, cdx.PatchTypeBackport, patch.Type)
+			require.NotNil(t, patch.Diff)
+			assert.Equal(t, patchURL, patch.Diff.URL)
+			require.NotNil(t, patch.Resolves)
+			assert.Equal(t, cdx.IssueTypeSecurity, (*patch.Resolves)[0].Type)
+			assert.Equal(t, "GHSA-2345-6789-cfgh", (*patch.Resolves)[0].ID)
+			assert.Equal(t, "hello.patch: Fix greeting", c.Pedigree.Notes)
+		})
+		t.Run(name+"/spdx", func(t *testing.T) {
+			doc := readSPDX(t, sboms[name+".spdx.json"])
+			packages := purlsOf(doc)
+			require.Contains(t, packages, hello)
+			assert.NotContains(t, packages, stale)
+			require.Contains(t, packages, source)
+			require.Contains(t, packages, upstream)
+			pkg := packages[hello]
+			require.NotNil(t, pkg.SuppliedBy)
+			assert.Equal(t, "Example", pkg.SuppliedBy.GetName())
+			require.Len(t, pkg.SuppliedBy.GetExternalIdentifiers(), 1)
+			assert.Equal(t, "oss@example.com", pkg.SuppliedBy.GetExternalIdentifiers()[0].GetIdentifier())
+			require.Len(t, pkg.SuppliedBy.GetExternalRefs(), 1)
+			assert.Equal(t, []string{"https://example.com"}, pkg.SuppliedBy.GetExternalRefs()[0].GetLocators())
+			require.Len(t, pkg.OriginatedBy, 1)
+			assert.IsType(t, &spdx.Person{}, pkg.OriginatedBy[0])
+			assert.Equal(t, "Jane Doe", pkg.OriginatedBy[0].GetName())
+			identifiers := map[spdx.ExternalIdentifierType]string{}
+			for _, id := range pkg.ExternalIdentifiers {
+				identifiers[id.GetType()] = id.GetIdentifier()
+			}
+			assert.Equal(t, cpe22, identifiers[spdx.ExternalIdentifierType_Cpe22])
+			assert.Equal(t, cpe23, identifiers[spdx.ExternalIdentifierType_Cpe23])
+			require.Len(t, pkg.VerifiedUsing, 1)
+			assert.Equal(t, checksum, pkg.VerifiedUsing[0].(*spdx.Hash).Value)
+			related := map[spdx.RelationshipType]spdx.ElementList{}
+			for _, r := range doc.Elements.Relationships() {
+				if r.GetFrom().GetID() == pkg.ID {
+					related[r.GetType()] = append(related[r.GetType()], r.GetTo()...)
+				}
+			}
+			require.Len(t, related[spdx.RelationshipType_DependsOn], 1)
+			assert.Equal(t, packages[source].ID, related[spdx.RelationshipType_DependsOn][0].GetID())
+			require.Len(t, related[spdx.RelationshipType_DescendantOf], 1)
+			assert.Equal(t, packages[upstream].ID, related[spdx.RelationshipType_DescendantOf][0].GetID())
+			require.Len(t, related[spdx.RelationshipType_PatchedBy], 1)
+			file := related[spdx.RelationshipType_PatchedBy][0].(*spdx.File)
+			assert.Equal(t, spdx.SoftwarePurpose_Patch, file.PrimaryPurpose)
+			assert.Equal(t, "Fix greeting", file.Description)
+			require.Len(t, file.ExternalRefs, 1)
+			assert.Equal(t, []string{patchURL}, file.ExternalRefs[0].GetLocators())
+			require.Len(t, file.VerifiedUsing, 1)
+			assert.Equal(t, patchHash, file.VerifiedUsing[0].(*spdx.Hash).Value)
+		})
+	}
 }

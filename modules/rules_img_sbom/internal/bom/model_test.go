@@ -93,3 +93,34 @@ func TestMergeKeepsMavenClassifiersApart(t *testing.T) {
 		t.Errorf("Merge() = %q, want type=jar to be the default", got)
 	}
 }
+
+func TestMergeKeepsSharedAncestorsIndependent(t *testing.T) {
+	b := bom.NewBuilder(bom.Component{Ref: "image"}, time.Time{})
+	shared := []bom.Component{{
+		Ref: "upstream", Hashes: map[string]string{"SHA-256": "first"},
+		CPEs: make([]string, 0, 1), Patches: make([]bom.Patch, 0, 1), ExternalBOMs: make([]bom.ExternalBOM, 0, 1),
+	}}
+	b.Merge(bom.Component{Ref: "fork1", Ancestors: shared})
+	b.Merge(bom.Component{Ref: "fork2", Ancestors: shared})
+	b.Merge(bom.Component{Ref: "fork1", Ancestors: []bom.Component{{
+		Ref: "upstream", Description: "extra", Hashes: map[string]string{"SHA-512": "second"},
+	}}})
+	if a := b.Component("fork1").Ancestors[0]; a.Description != "extra" || len(a.Hashes) != 2 {
+		t.Errorf("missing metadata for fork1: %+v", a)
+	}
+	if a := b.Component("fork2").Ancestors[0]; a.Description != "" || len(a.Hashes) != 1 {
+		t.Errorf("metadata from fork1 leaked into fork2: %+v", a)
+	}
+	// Appends must not share the spare capacity in the original slices.
+	for _, ref := range []string{"fork1", "fork2"} {
+		b.Merge(bom.Component{Ref: ref, Ancestors: []bom.Component{{
+			Ref: "upstream", CPEs: []string{ref}, Patches: []bom.Patch{{Name: ref}}, ExternalBOMs: []bom.ExternalBOM{{URL: ref}},
+		}}})
+	}
+	for _, ref := range []string{"fork1", "fork2"} {
+		a := b.Component(ref).Ancestors[0]
+		if len(a.CPEs) != 1 || a.CPEs[0] != ref || len(a.Patches) != 1 || a.Patches[0].Name != ref || len(a.ExternalBOMs) != 1 || a.ExternalBOMs[0].URL != ref {
+			t.Errorf("wrong ancestor metadata for %s: %+v", ref, a)
+		}
+	}
+}

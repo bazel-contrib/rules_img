@@ -29,12 +29,6 @@ bazel_dep(name = "gazelle", version = "0.55.0")
 
 go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps")
 
-# supplychain-go ships BUILD files that a Go repository can't load.
-go_deps.gazelle_override(
-    build_file_generation = "clean",
-    path = "github.com/bazel-contrib/supply-chain/lib/supplychain-go",
-)
-
 # The signer plugins (through sigstore): checked-in generated protobuf code.
 go_deps.gazelle_override(
     directives = ["gazelle:go_generate_proto false"],

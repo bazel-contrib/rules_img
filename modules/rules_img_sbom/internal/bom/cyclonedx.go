@@ -5,7 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"os"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -104,8 +104,22 @@ func toCycloneDX(c Component, extracted map[string]ExtractedLicense) (cdx.Compon
 	if len(c.CPEs) > 0 {
 		component.CPE = c.CPEs[0]
 	}
-	if c.Supplier != "" {
-		component.Supplier = &cdx.OrganizationalEntity{Name: strings.TrimPrefix(strings.TrimPrefix(c.Supplier, "Organization: "), "Person: ")}
+	if supplier := c.Supplier; supplier.Name != "" {
+		component.Supplier = &cdx.OrganizationalEntity{Name: supplier.Name}
+		if supplier.URL != "" {
+			component.Supplier.URL = &[]string{supplier.URL}
+		}
+		if supplier.Email != "" {
+			component.Supplier.Contact = &[]cdx.OrganizationalContact{{Name: supplier.Name, Email: supplier.Email}}
+		}
+	}
+	component.Publisher = c.Originator.Name
+	if len(c.Ancestors) > 0 || len(c.Patches) > 0 || c.PedigreeNotes != "" {
+		pedigree, err := cycloneDXPedigree(c, extracted)
+		if err != nil {
+			return cdx.Component{}, err
+		}
+		component.Pedigree = pedigree
 	}
 	// Where both are known, the concluded license is shown (CycloneDX has
 	// either several licenses or a single expression, not both statements).
@@ -205,7 +219,14 @@ func toCycloneDX(c Component, extracted map[string]ExtractedLicense) (cdx.Compon
 	if len(references) > 0 {
 		component.ExternalReferences = &references
 	}
-	if properties := sourceProperties(c); len(properties) > 0 {
+	properties := sourceProperties(c)
+	// CycloneDX has one cpe field. Follow supply_chain_tools for aliases.
+	for i, cpe := range c.CPEs {
+		if i > 0 {
+			properties = append(properties, cdx.Property{Name: "bazel:cpe", Value: cpe})
+		}
+	}
+	if len(properties) > 0 {
 		component.Properties = &properties
 	}
 	return component, nil
@@ -248,13 +269,69 @@ func licensesOf(attribute *supplychain.LicenseAttribute) (*cdx.Licenses, error) 
 		if license.Name == "" {
 			license.Name = kind.Identifier
 		}
-		if attribute.Text != "" {
-			content, err := os.ReadFile(attribute.Text)
-			if err != nil {
-				return nil, fmt.Errorf("reading the license text: %w", err)
-			}
-			license.Text = &cdx.AttachedText{ContentType: "text/plain", Content: string(content)}
+		texts, err := attribute.Texts()
+		if err != nil {
+			return nil, fmt.Errorf("reading the license text: %w", err)
+		}
+		if text, ok := texts[kind.Identifier]; ok {
+			license.Text = &cdx.AttachedText{ContentType: "text/plain", Content: text}
 		}
 	}
 	return &cdx.Licenses{{License: &license}}, nil
+}
+
+// CycloneDX keeps upstream packages in the pedigree, outside the dependency
+// graph. A patch has no checksum or description field, so keep its description
+// and local path in the pedigree notes, like supply_chain_tools.
+func cycloneDXPedigree(c Component, extracted map[string]ExtractedLicense) (*cdx.Pedigree, error) {
+	pedigree := &cdx.Pedigree{Notes: c.PedigreeNotes}
+	var ancestors []cdx.Component
+	for _, ancestor := range c.Ancestors {
+		a, err := toCycloneDX(ancestor, extracted)
+		if err != nil {
+			return nil, err
+		}
+		a.BOMRef = ""
+		ancestors = append(ancestors, a)
+	}
+	if len(ancestors) > 0 {
+		pedigree.Ancestors = &ancestors
+	}
+	var patches []cdx.Patch
+	for _, p := range c.Patches {
+		patch := cdx.Patch{Type: cdx.PatchType(p.Type)}
+		if patch.Type == "" {
+			// SPDX has no patch type.
+			patch.Type = cdx.PatchTypeUnofficial
+		}
+		if p.URL != "" {
+			patch.Diff = &cdx.Diff{URL: p.URL}
+		}
+		var issues []cdx.Issue
+		for _, id := range p.Resolves {
+			issue := cdx.Issue{Type: cdx.IssueTypeDefect, ID: id}
+			upper := strings.ToUpper(id)
+			if strings.HasPrefix(upper, "CVE-") || strings.HasPrefix(upper, "GHSA-") {
+				issue.Type = cdx.IssueTypeSecurity
+			}
+			if u, err := url.Parse(id); err == nil && u.Host != "" && (u.Scheme == "http" || u.Scheme == "https") {
+				issue.References = &[]string{id}
+			}
+			issues = append(issues, issue)
+		}
+		if len(issues) > 0 {
+			patch.Resolves = &issues
+		}
+		patches = append(patches, patch)
+		if note := strings.TrimSpace(p.Description + " " + p.Comment); note != "" {
+			if pedigree.Notes != "" {
+				pedigree.Notes += "\n"
+			}
+			pedigree.Notes += p.Name + ": " + note
+		}
+	}
+	if len(patches) > 0 {
+		pedigree.Patches = &patches
+	}
+	return pedigree, nil
 }

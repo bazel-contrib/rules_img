@@ -12,7 +12,7 @@ import (
 const (
 	CycloneDXPredicateType = "https://cyclonedx.org/bom"
 	// SPDXPredicateTypePrefix is followed by the document's SPDX version, as in
-	// https://spdx.dev/Document/v2.3.
+	// https://spdx.dev/Document/v3.0.1.
 	SPDXPredicateTypePrefix = "https://spdx.dev/Document/v"
 )
 
@@ -47,6 +47,14 @@ func MaybeSBOM(mediaType string) bool {
 	return ok
 }
 
+type spdxNode struct {
+	Type         string          `json:"type"`
+	ID           string          `json:"spdxId"`
+	CreationInfo json.RawMessage `json:"creationInfo"`
+	NodeID       string          `json:"@id"`
+	SpecVersion  string          `json:"specVersion"`
+}
+
 // SBOMPredicateType returns the predicate type of an attestation of data, a
 // blob of the given media type, if it's an SBOM: a CycloneDX or SPDX JSON
 // document. It reports false for anything else.
@@ -57,10 +65,12 @@ func SBOMPredicateType(mediaType string, data []byte) (string, bool, error) {
 	}
 
 	var doc struct {
-		// CycloneDX
-		BOMFormat   string `json:"bomFormat"`
-		SpecVersion string `json:"specVersion"`
-		// SPDX
+		// A top-level SPDX 3 document or a graph of SPDX nodes.
+		spdxNode
+		Graph []spdxNode `json:"@graph"`
+		// CycloneDX also uses specVersion.
+		BOMFormat string `json:"bomFormat"`
+		// SPDX 2
 		SPDXVersion string `json:"spdxVersion"`
 		SPDXID      string `json:"SPDXID"`
 	}
@@ -75,8 +85,46 @@ func SBOMPredicateType(mediaType string, data []byte) (string, bool, error) {
 		return CycloneDXPredicateType, true, nil
 	case (format == "" || format == "spdx") && strings.HasPrefix(doc.SPDXVersion, "SPDX-") && doc.SPDXID != "":
 		return SPDXPredicateTypePrefix + strings.TrimPrefix(doc.SPDXVersion, "SPDX-"), true, nil
-	case format != "":
+	}
+	if format == "" || format == "spdx" {
+		// SPDX 3.0 JSON-LD records the version on the creation info.
+		if doc.Graph == nil {
+			doc.Graph = []spdxNode{doc.spdxNode}
+		}
+		for _, docNode := range doc.Graph {
+			if docNode.Type != "SpdxDocument" || docNode.ID == "" {
+				continue
+			}
+			creationID, version := spdxCreationInfo(docNode.CreationInfo)
+			if strings.HasPrefix(version, "3.") {
+				return SPDXPredicateTypePrefix + version, true, nil
+			}
+			if creationID == "" {
+				continue
+			}
+			for _, info := range doc.Graph {
+				if info.Type == "CreationInfo" && info.NodeID == creationID && strings.HasPrefix(info.SpecVersion, "3.") {
+					return SPDXPredicateTypePrefix + info.SpecVersion, true, nil
+				}
+			}
+			break
+		}
+	}
+	if format != "" {
 		return "", false, fmt.Errorf("the blob of media type %s is not a %s SBOM", mediaType, format)
 	}
 	return "", false, nil
+}
+
+// CreationInfo can be inline, a string reference or an object with an @id.
+func spdxCreationInfo(ref json.RawMessage) (string, string) {
+	var id string
+	if json.Unmarshal(ref, &id) == nil {
+		return id, ""
+	}
+	var node spdxNode
+	if json.Unmarshal(ref, &node) != nil {
+		return "", ""
+	}
+	return node.NodeID, node.SpecVersion
 }

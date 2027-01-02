@@ -1,15 +1,19 @@
 # The test is written by hand: its arguments come from the image targets.
 # gazelle:ignore
 
-load("@package_metadata//rules:package_metadata.bzl", "package_metadata")
+load("@package_metadata//:defs.bzl", "package_metadata", "package_metadata_toolchain")
+load("@package_metadata//attributes:defs.bzl", "ancestor", "cpe", "integrity", "originator", "patch", "supplier")
+load("@package_metadata//licenses:defs.bzl", "license")
 load("@rules_go//go:def.bzl", "go_test")
 load("@rules_img//img:image.bzl", "image_index", "image_manifest")
 load("@rules_img//img:layer.bzl", "image_layer")
+load("@rules_img//img:metadata.bzl", "package_metadata_override")
 load("@rules_img//img:multi_deploy.bzl", "multi_deploy")
 load("@rules_img//img:push.bzl", "image_push", "image_push_spec")
 
 # A pulled image without the network: the fixture of a pull repository rule.
 load("@rules_img//img/private:import.bzl", "image_import")  # buildifier: disable=bzl-visibility
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//sbom:toolchain.bzl", "sbom_toolchain")
 load(":fixture.bzl", "AMD64", "DATA", "INDEX", "SBOM", "files")
 load(":toolchain_test.bzl", "drops_children_test", "push_without_automatic_referrers_test", "rejects_dangling_references_test")
@@ -40,9 +44,105 @@ image_import(
     repository = "example/base",
 )
 
+cpe(
+    name = "hello_cpes",
+    identifiers = [
+        "cpe:2.3:a:example:hello:1.0.0:*:*:*:*:*:*:*",
+        "cpe:/a:example:hello:1.0.0",
+    ],
+)
+
+integrity(
+    name = "hello_integrity",
+    values = ["sha256-WJG1tSLV3whtD/CxEPvZ0hu0/HFjrzTQgoai6Eb2vgM="],
+)
+
+supplier(
+    name = "hello_supplier",
+    email = "oss@example.com",
+    entity_name = "Example",
+    url = "https://example.com",
+)
+
+originator(
+    name = "hello_author",
+    entity_name = "Jane Doe",
+    type = "person",
+)
+
+license(
+    name = "hello_license",
+    expression = "MIT OR Apache-2.0",
+)
+
+package_metadata(
+    name = "upstream",
+    purl = "pkg:generic/upstream@0.9.0",
+)
+
+ancestor(
+    name = "hello_ancestor",
+    package_metadata = ":upstream",
+)
+
+patch(
+    name = "hello_patch",
+    description = "Fix greeting",
+    integrity = ["sha256-EbbT7lVO7feSmZBamPm5oE5JghC1nxUJTJFskdFQ51Q="],
+    resolves = ["GHSA-2345-6789-cfgh"],
+    type = "backport",
+    url = "https://example.com/hello.patch",
+)
+
 package_metadata(
     name = "hello_metadata",
+    attributes = [
+        ":hello_ancestor",
+        ":hello_author",
+        ":hello_cpes",
+        ":hello_integrity",
+        ":hello_license",
+        ":hello_patch",
+        ":hello_supplier",
+    ],
     purl = "pkg:generic/hello@1.0.0",
+)
+
+# Override the layer's stale metadata and supply metadata for a bare leaf.
+package_metadata(
+    name = "stale",
+    purl = "pkg:generic/hello@0.1.0",
+)
+
+package_metadata(
+    name = "source",
+    purl = "pkg:generic/source@1.0",
+)
+
+package_metadata_override(
+    name = "layer_override",
+    metadata = ":hello_metadata",
+    targets = [":layer"],
+)
+
+package_metadata_override(
+    name = "source_override",
+    metadata = ":source",
+    targets = [":hello"],
+)
+
+package_metadata_toolchain(
+    name = "metadata_impl",
+    overrides = [
+        ":layer_override",
+        ":source_override",
+    ],
+)
+
+toolchain(
+    name = "metadata_toolchain",
+    toolchain = ":metadata_impl",
+    toolchain_type = "@rules_img//img:package_metadata_toolchain_type",
 )
 
 genrule(
@@ -54,7 +154,7 @@ genrule(
 image_layer(
     name = "layer",
     srcs = {"/hello.txt": ":hello"},
-    package_metadata = [":hello_metadata"],
+    package_metadata = [":stale"],
 )
 
 image_manifest(
@@ -205,8 +305,7 @@ go_test(
     },
     deps = [
         "@com_github_cyclonedx_cyclonedx_go//:cyclonedx-go",
-        "@com_github_spdx_tools_golang//json",
-        "@com_github_spdx_tools_golang//spdx",
+        "@com_github_spdx_tools_golang//spdx/v3/v3_0",
         "@com_github_stretchr_testify//assert",
         "@com_github_stretchr_testify//require",
         "@rules_go//go/runfiles",
@@ -249,4 +348,24 @@ sbom_toolchain(
 rejects_dangling_references_test(
     name = "rejects_dangling_references_test",
     target_under_test = ":dangling_references_toolchain",
+)
+
+# Exercise the published formats independently of the writers' Go libraries.
+sh_test(
+    name = "validate_test",
+    srcs = ["validate.sh"],
+    args = [
+        "$(rootpath @cyclonedx_cli_linux_x64//:cyclonedx)",
+        "$(rootpath @spdx_tools_java//:tools-java-jar)",
+        "$(rootpaths :index_sboms)",
+    ],
+    data = [
+        ":index_sboms",
+        "@cyclonedx_cli_linux_x64//:cyclonedx",
+        "@spdx_tools_java//:tools-java-jar",
+    ],
+    target_compatible_with = [
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
+    ],
 )

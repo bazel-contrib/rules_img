@@ -299,7 +299,7 @@ contains their components (see `index_sbom`).""",
         "formats": attr.string_list(
             default = ["cyclonedx"],
             doc = """Formats of the SBOMs to generate for every image, each its own referrer:
-`"cyclonedx"` (CycloneDX 1.6 JSON) and/or `"spdx"` (SPDX 2.3 JSON).
+`"cyclonedx"` (CycloneDX 1.6 JSON) and/or `"spdx"` (SPDX 3.0.1 JSON-LD).
 
 When a base image has SBOMs in several formats, each SBOM is built from the base image SBOM in
 its own format (an SBOM of the base manifest still wins over one of the index it was selected

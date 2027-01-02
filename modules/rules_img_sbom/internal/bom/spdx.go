@@ -1,308 +1,389 @@
 package bom
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net/url"
-	"regexp"
+	"sort"
 	"strings"
 	"time"
 
-	supplychain "github.com/bazel-contrib/supply-chain/lib/supplychain-go"
-	spdxjson "github.com/spdx/tools-golang/json"
-	spdx "github.com/spdx/tools-golang/spdx"
-	"github.com/spdx/tools-golang/spdx/v2/common"
+	spdx "github.com/spdx/tools-golang/spdx/v3/v3_0"
 )
 
-// PrimarySPDXID is the SPDX identifier of the package describing the image.
-const PrimarySPDXID = "SPDXRef-Image"
-
-var spdxPurposes = map[string]string{
-	TypeApplication:     "APPLICATION",
-	TypeContainer:       "CONTAINER",
-	TypeFile:            "FILE",
-	TypeFramework:       "FRAMEWORK",
-	TypeLibrary:         "LIBRARY",
-	TypeOperatingSystem: "OPERATING-SYSTEM",
+var spdxPurposes = map[string]spdx.SoftwarePurpose{
+	TypeApplication:     spdx.SoftwarePurpose_Application,
+	TypeContainer:       spdx.SoftwarePurpose_Container,
+	TypeFile:            spdx.SoftwarePurpose_File,
+	TypeFramework:       spdx.SoftwarePurpose_Framework,
+	TypeLibrary:         spdx.SoftwarePurpose_Library,
+	TypeOperatingSystem: spdx.SoftwarePurpose_OperatingSystem,
 }
 
-var spdxChecksumAlgorithms = map[string]common.ChecksumAlgorithm{
-	"SHA-1":    common.SHA1,
-	"SHA-256":  common.SHA256,
-	"SHA-384":  common.SHA384,
-	"SHA-512":  common.SHA512,
-	"SHA3-256": common.SHA3_256,
-	"SHA3-384": common.SHA3_384,
-	"SHA3-512": common.SHA3_512,
-	"BLAKE3":   common.BLAKE3,
-	"MD5":      common.MD5,
+var spdxChecksumAlgorithms = map[string]spdx.HashAlgorithm{
+	"SHA-1":       spdx.HashAlgorithm_Sha1,
+	"SHA-224":     spdx.HashAlgorithm_Sha224,
+	"SHA-256":     spdx.HashAlgorithm_Sha256,
+	"SHA-384":     spdx.HashAlgorithm_Sha384,
+	"SHA-512":     spdx.HashAlgorithm_Sha512,
+	"SHA3-224":    spdx.HashAlgorithm_Sha3_224,
+	"SHA3-256":    spdx.HashAlgorithm_Sha3_256,
+	"SHA3-384":    spdx.HashAlgorithm_Sha3_384,
+	"SHA3-512":    spdx.HashAlgorithm_Sha3_512,
+	"BLAKE2b-256": spdx.HashAlgorithm_Blake2b256,
+	"BLAKE2b-384": spdx.HashAlgorithm_Blake2b384,
+	"BLAKE2b-512": spdx.HashAlgorithm_Blake2b512,
+	"BLAKE3":      spdx.HashAlgorithm_Blake3,
+	"MD2":         spdx.HashAlgorithm_Md2,
+	"MD4":         spdx.HashAlgorithm_Md4,
+	"MD5":         spdx.HashAlgorithm_Md5,
+	"MD6":         spdx.HashAlgorithm_Md6,
+	"ADLER32":     spdx.HashAlgorithm_Adler32,
 }
 
-// WriteSPDX encodes doc as SPDX 2.3 JSON. namespace is the document's
-// (unique) namespace.
+// WriteSPDX encodes doc as an SPDX 3.0.1 JSON-LD document. Its root is a
+// software SBOM whose root package is the image.
 func WriteSPDX(doc Document, namespace string) ([]byte, error) {
-	idOf := map[string]string{doc.Primary.Ref: PrimarySPDXID}
-	for _, c := range doc.Components {
-		sum := sha256.Sum256([]byte(c.Ref))
-		idOf[c.Ref] = "SPDXRef-Package-" + hex.EncodeToString(sum[:8])
-	}
-
-	var externalDocuments []spdx.ExternalDocumentRef
-	externalIDs := map[string]string{}
-	var relationships []*spdx.Relationship
-	relate := func(a, b common.DocElementID, kind string) {
-		relationships = append(relationships, &spdx.Relationship{RefA: a, RefB: b, Relationship: kind})
-	}
-	relate(common.MakeDocElementID("", "DOCUMENT"), common.MakeDocElementID("", PrimarySPDXID), "DESCRIBES")
-
-	licenseOf := map[*spdx.Package]*supplychain.LicenseAttribute{}
-	// The ids of the licenses defined in the document: those inherited (each
-	// document's scoped, see scopeLicenseRefs), and those defined here, which
-	// must not take an inherited one's id.
-	usedLicenseIDs := map[string]bool{}
-	for _, extracted := range doc.ExtractedLicenses {
-		usedLicenseIDs[extracted.ID] = true
-	}
-	namedLicenses := &namedLicenseCollector{used: usedLicenseIDs, idOf: map[string]string{}}
-	toPackage := func(c Component, id string) *spdx.Package {
-		name := c.Name
-		if c.Group != "" {
-			name = c.Group + "/" + name
-		}
-		pkg := &spdx.Package{
-			PackageSPDXIdentifier:   common.ElementID(strings.TrimPrefix(id, "SPDXRef-")),
-			PackageName:             name,
-			PackageVersion:          c.Version,
-			PackageDownloadLocation: "NOASSERTION",
-			FilesAnalyzed:           false,
-			PackageLicenseConcluded: "NOASSERTION",
-			PackageLicenseDeclared:  "NOASSERTION",
-			PackageCopyrightText:    "NOASSERTION",
-			PackageDescription:      c.Description,
-			PrimaryPackagePurpose:   spdxPurposes[c.Type],
-			PackageSourceInfo:       spdxSourceInfo(c),
-		}
-		if c.DownloadURL != "" {
-			pkg.PackageDownloadLocation = c.DownloadURL
-		}
-		if c.Supplier != "" {
-			supplier := c.Supplier
-			supplierType := "Organization"
-			for _, prefix := range []string{"Organization: ", "Person: "} {
-				if strings.HasPrefix(supplier, prefix) {
-					supplierType = strings.TrimSuffix(prefix, ": ")
-					supplier = strings.TrimPrefix(supplier, prefix)
-				}
-			}
-			pkg.PackageSupplier = &common.Supplier{Supplier: supplier, SupplierType: supplierType}
-		}
-		if c.PURL != "" {
-			pkg.PackageExternalReferences = append(pkg.PackageExternalReferences, &spdx.PackageExternalReference{
-				Category: "PACKAGE-MANAGER", RefType: "purl", Locator: c.PURL,
-			})
-		}
-		for _, cpe := range c.CPEs {
-			refType := "cpe23Type"
-			if strings.HasPrefix(cpe, "cpe:/") {
-				refType = "cpe22Type"
-			}
-			pkg.PackageExternalReferences = append(pkg.PackageExternalReferences, &spdx.PackageExternalReference{
-				Category: "SECURITY", RefType: refType, Locator: cpe,
-			})
-		}
-		for _, algorithm := range sortedKeys(c.Hashes) {
-			if spdxAlgorithm, ok := spdxChecksumAlgorithms[algorithm]; ok {
-				pkg.PackageChecksums = append(pkg.PackageChecksums, common.Checksum{Algorithm: spdxAlgorithm, Value: c.Hashes[algorithm]})
-			}
-		}
-		var declared []string
-		for _, license := range c.Licenses {
-			switch {
-			case license.Attribute != nil:
-				licenseOf[pkg] = license.Attribute
-			case license.Expression != "" && license.Concluded:
-				pkg.PackageLicenseConcluded = license.Expression
-			case license.Expression != "":
-				declared = append(declared, license.Expression)
-			case license.Name != "":
-				// A license known only by its name (from CycloneDX): a
-				// license of its own, with the text if it is known.
-				declared = append(declared, namedLicenses.define(license.Name, license.Text))
-			}
-		}
-		switch len(declared) {
-		case 0:
-		case 1:
-			pkg.PackageLicenseDeclared = declared[0]
-		default:
-			// Several licenses (as CycloneDX lists them) don't say whether
-			// they all apply or one of them: that's not for SPDX to make up.
-			pkg.PackageLicenseComments = "The package names several licenses, without saying how they combine: " + strings.Join(declared, ", ")
-		}
-		for _, external := range c.ExternalBOMs {
-			if external.Format == "spdx" && external.URL != "" && external.SHA1 != "" {
-				refID, ok := externalIDs[external.URL]
-				if !ok {
-					refID = fmt.Sprintf("DocumentRef-%d", len(externalDocuments))
-					externalIDs[external.URL] = refID
-					externalDocuments = append(externalDocuments, spdx.ExternalDocumentRef{
-						DocumentRefID: common.DocumentID(strings.TrimPrefix(refID, "DocumentRef-")),
-						URI:           external.URL,
-						Checksum:      common.Checksum{Algorithm: common.SHA1, Value: external.SHA1},
-					})
-				}
-				described := external.DescribedID
-				if described == "" {
-					described = "SPDXRef-DOCUMENT"
-				}
-				relate(
-					common.MakeDocElementID("", id),
-					common.MakeDocElementID(strings.TrimPrefix(refID, "DocumentRef-"), strings.TrimPrefix(described, "SPDXRef-")),
-					"DESCRIBED_BY",
-				)
-			} else if external.URL != "" {
-				// A CycloneDX SBOM can't be an external SPDX document.
-				pkg.PackageExternalReferences = append(pkg.PackageExternalReferences, &spdx.PackageExternalReference{
-					Category: "OTHER", RefType: "cyclonedx-bom", Locator: external.URL,
-					ExternalRefComment: "CycloneDX SBOM describing this package (sha256:" + external.SHA256 + ")",
-				})
-			}
-		}
-		return pkg
-	}
-
-	packages := []*spdx.Package{toPackage(doc.Primary, PrimarySPDXID)}
-	for _, c := range doc.Components {
-		packages = append(packages, toPackage(c, idOf[c.Ref]))
-	}
-	for _, from := range sortedKeys(doc.Dependencies) {
-		for _, to := range doc.Dependencies[from] {
-			if idOf[from] != "" && idOf[to] != "" {
-				relate(
-					common.MakeDocElementID("", strings.TrimPrefix(idOf[from], "SPDXRef-")),
-					common.MakeDocElementID("", strings.TrimPrefix(idOf[to], "SPDXRef-")),
-					"DEPENDS_ON",
-				)
-			}
-		}
-	}
-
-	otherLicenses, err := declaredLicenses23(packages, licenseOf, usedLicenseIDs)
-	if err != nil {
-		return nil, err
-	}
-	otherLicenses = append(otherLicenses, namedLicenses.others...)
-	for _, external := range doc.ExternalDocuments {
-		externalDocuments = append(externalDocuments, spdx.ExternalDocumentRef{
-			DocumentRefID: common.DocumentID(strings.TrimPrefix(external.ID, "DocumentRef-")),
-			URI:           external.URI,
-			Checksum:      common.Checksum{Algorithm: common.ChecksumAlgorithm(external.Algorithm), Value: external.Checksum},
-		})
-	}
-	for _, extracted := range doc.ExtractedLicenses {
-		otherLicenses = append(otherLicenses, &spdx.OtherLicense{
-			LicenseIdentifier: extracted.ID,
-			LicenseName:       extracted.Name,
-			ExtractedText:     extracted.Text,
-		})
-	}
-
+	d := spdx.NewDocument(spdx.ProfileIdentifierType_Software, doc.Primary.Name,
+		&spdx.SoftwareAgent{ID: "creator", Name: ToolName}, &spdx.Tool{ID: "tool", Name: ToolName})
+	d.ID = namespace
+	d.ProfileConformances = append(d.ProfileConformances, spdx.ProfileIdentifierType_SimpleLicensing, spdx.ProfileIdentifierType_ExpandedLicensing)
+	d.Name = doc.Primary.Name
 	created := doc.Created
 	if created.IsZero() {
 		created = time.Unix(0, 0)
 	}
-	document := &spdx.Document{
-		SPDXVersion:                "SPDX-2.3",
-		DataLicense:                "CC0-1.0",
-		SPDXIdentifier:             "DOCUMENT",
-		DocumentName:               doc.Primary.Name,
-		DocumentNamespace:          namespace,
-		ExternalDocumentReferences: externalDocuments,
-		CreationInfo:               &spdx.CreationInfo{Creators: []common.Creator{{Creator: ToolName, CreatorType: "Tool"}}, Created: created.UTC().Format(time.RFC3339)},
-		Packages:                   packages,
-		OtherLicenses:              dedupeOtherLicenses(otherLicenses),
-		Relationships:              relationships,
+	d.CreationInfo.(*spdx.CreationInfo).Created = created.UTC()
+	d.DataLicense = &spdx.ListedLicense{ID: "https://spdx.org/licenses/CC0-1.0", Name: "CC0-1.0"}
+	sbom := &spdx.SBOM{ID: "sbom", SbomTypes: []spdx.SbomType{spdx.SbomType_Build}}
+	d.RootElements = spdx.ElementList{sbom}
+	packages := map[string]*spdx.Package{}
+	// The Java verifier needs the Agent type for suppliedBy. Only assert
+	// the type implied by the reference, without inventing a name or role.
+	agents := map[string]*spdx.Agent{}
+	importedAgent := func(uri string) *spdx.Agent {
+		if agents[uri] == nil {
+			agents[uri] = &spdx.Agent{ID: uri}
+		}
+		return agents[uri]
 	}
-	return writeWithContentNamespace(document, namespace)
-}
-
-// writeWithContentNamespace encodes document under a namespace made of base
-// and a digest of the document itself: SPDX wants a namespace of its own for
-// every version of a document, and a rebuild of the same document still gets
-// the same one.
-func writeWithContentNamespace(document *spdx.Document, base string) ([]byte, error) {
-	document.DocumentNamespace = base
-	var buf bytes.Buffer
-	if err := spdxjson.Write(document, &buf); err != nil {
-		return nil, err
-	}
-	sum := sha256.Sum256(buf.Bytes())
-	document.DocumentNamespace = base + "-" + hex.EncodeToString(sum[:8])
-	buf.Reset()
-	if err := spdxjson.Write(document, &buf); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
-// namedLicenseCollector defines a license of its own for each license name
-// without an SPDX identifier (and each text it comes with: two licenses of the
-// same name aren't the same unless their texts are).
-type namedLicenseCollector struct {
-	others []*spdx.OtherLicense
-	used   map[string]bool
-	idOf   map[string]string
-}
-
-func (c *namedLicenseCollector) define(name, text string) string {
-	key := name + "\x00" + text
-	if id, ok := c.idOf[key]; ok {
+	// tools-golang would serialize an imported dependency as a local
+	// element. Attach the target IRI directly to the serialized relationship.
+	externalTargets := map[string]string{}
+	relate := func(from *spdx.Package, kind spdx.RelationshipType, to ...spdx.AnyElement) string {
+		// The reader sorts relationships by ID. Keep declaration order
+		// when an index incorporates multiple patches or ancestors.
+		id := fmt.Sprintf("rel-%08d", len(sbom.Elements))
+		sbom.Elements = append(sbom.Elements, &spdx.Relationship{
+			ID:   id,
+			Type: kind,
+			From: from,
+			To:   to,
+		})
 		return id
 	}
-	base := "LicenseRef-" + strings.Trim(nonIDChars.ReplaceAllString(name, "-"), "-")
-	if base == "LicenseRef-" {
-		base = "LicenseRef-named"
+	licenses := newSPDXLicenses(doc, sbom)
+	ancestorCount := 0
+	var addPackage func(Component, string) (*spdx.Package, error)
+	addPackage = func(c Component, id string) (*spdx.Package, error) {
+		pkg := spdxPackage(c, id)
+		sbom.Elements = append(sbom.Elements, pkg)
+		if c.Supplier.ExternalID != "" {
+			pkg.SuppliedBy = importedAgent(c.Supplier.ExternalID)
+		}
+		if c.Originator.ExternalID != "" {
+			pkg.OriginatedBy = spdx.AgentList{importedAgent(c.Originator.ExternalID)}
+		}
+		for _, uri := range c.ExternalDependencies {
+			rel := relate(pkg, spdx.RelationshipType_DependsOn)
+			externalTargets["SPDXRef:"+rel] = uri
+		}
+		for _, ancestor := range c.Ancestors {
+			// Each fork can have its own description of a common ancestor.
+			ancestorCount++
+			upstream, err := addPackage(ancestor, fmt.Sprintf("ancestor-%d", ancestorCount))
+			if err != nil {
+				return nil, err
+			}
+			relate(pkg, spdx.RelationshipType_DescendantOf, upstream)
+		}
+		for i, patch := range c.Patches {
+			file := &spdx.File{
+				ID:             fmt.Sprintf("%s-patch-%d", pkg.ID, i),
+				Name:           patch.Name,
+				Description:    patch.Description,
+				Comment:        patch.Comment,
+				PrimaryPurpose: spdx.SoftwarePurpose_Patch,
+				VerifiedUsing:  spdxHashes(patch.Hashes),
+			}
+			if patch.URL != "" {
+				file.ExternalRefs = spdx.ExternalRefList{&spdx.ExternalRef{
+					Type: spdx.ExternalRefType_AltDownloadLocation, Locators: []string{patch.URL},
+				}}
+			}
+			sbom.Elements = append(sbom.Elements, file)
+			relate(pkg, spdx.RelationshipType_PatchedBy, file)
+		}
+		for _, l := range c.Licenses {
+			license, err := licenses.element(l)
+			if err != nil {
+				return nil, fmt.Errorf("license of %s: %w", pkg.Name, err)
+			}
+			if license == nil {
+				continue
+			}
+			kind := spdx.RelationshipType_HasDeclaredLicense
+			if l.Concluded {
+				kind = spdx.RelationshipType_HasConcludedLicense
+			}
+			relate(pkg, kind, license)
+		}
+		return pkg, nil
 	}
-	id := allocateLicenseID(base, c.used)
-	c.idOf[key] = id
-	other := &spdx.OtherLicense{LicenseIdentifier: id, LicenseName: name, ExtractedText: text}
-	if text == "" {
-		other.ExtractedText = "NOASSERTION"
-		other.LicenseComment = "Only the name of this license is known."
+	for _, c := range append([]Component{doc.Primary}, doc.Components...) {
+		id := "Image"
+		if c.Ref != doc.Primary.Ref {
+			sum := sha256.Sum256([]byte(c.Ref))
+			id = "Package-" + hex.EncodeToString(sum[:8])
+		}
+		pkg, err := addPackage(c, id)
+		if err != nil {
+			return nil, err
+		}
+		packages[c.Ref] = pkg
 	}
-	c.others = append(c.others, other)
-	return id
-}
-
-var nonIDChars = regexp.MustCompile(`[^A-Za-z0-9.\-]+`)
-
-// allocateLicenseID returns base, or base with a numeric suffix, whichever
-// isn't in used yet, and records it there.
-func allocateLicenseID(base string, used map[string]bool) string {
-	id := base
-	for n := 1; used[id]; n++ {
-		id = fmt.Sprintf("%s-%d", base, n)
-	}
-	used[id] = true
-	return id
-}
-
-func dedupeOtherLicenses(licenses []*spdx.OtherLicense) []*spdx.OtherLicense {
-	seen := map[string]bool{}
-	var out []*spdx.OtherLicense
-	for _, l := range licenses {
-		if !seen[l.LicenseIdentifier] {
-			seen[l.LicenseIdentifier] = true
-			out = append(out, l)
+	sbom.RootElements = spdx.ElementList{packages[doc.Primary.Ref]}
+	for _, from := range sortedKeys(doc.Dependencies) {
+		for _, to := range doc.Dependencies[from] {
+			if packages[from] != nil && packages[to] != nil {
+				relate(packages[from], spdx.RelationshipType_DependsOn, packages[to])
+			}
 		}
 	}
-	return out
+	for _, external := range doc.ExternalDocuments {
+		// Individual elements are referenced directly by the expression's
+		// dictionary. Only a whole document needs a namespace prefix.
+		if strings.HasPrefix(external.ID, "DocumentRef-") {
+			d.NamespaceMaps = append(d.NamespaceMaps, &spdx.NamespaceMap{Prefix: external.ID, Namespace: spdx.URI(external.URI + "#")})
+		}
+		d.Imports = append(d.Imports, &spdx.ExternalMap{
+			ExternalSpdxID: spdx.URI(external.URI),
+			LocationHint:   spdx.URI(external.LocationHint),
+			VerifiedUsing:  spdxHashes(external.Hashes),
+		})
+	}
+	data, err := json.Marshal(d)
+	if err != nil {
+		return nil, err
+	}
+	return encodeSPDX(data, namespace, "", nil, externalTargets)
+}
+
+func spdxPackage(c Component, id string) *spdx.Package {
+	pkg := &spdx.Package{
+		ID:               id,
+		Name:             c.Name,
+		Version:          c.Version,
+		PrimaryPurpose:   spdxPurposes[c.Type],
+		Description:      c.Description,
+		SourceInfo:       spdxSourceInfo(c),
+		PackageURL:       spdx.URI(c.PURL),
+		DownloadLocation: spdx.URI(c.DownloadURL),
+	}
+	if c.Group != "" {
+		pkg.Name = c.Group + "/" + pkg.Name
+	}
+	if c.Supplier.Name != "" {
+		pkg.SuppliedBy = spdxAgent(c.Supplier, id+"-supplier")
+	}
+	if c.Originator.Name != "" {
+		pkg.OriginatedBy = spdx.AgentList{spdxAgent(c.Originator, id+"-originator")}
+	}
+	for _, cpe := range c.CPEs {
+		typ := spdx.ExternalIdentifierType_Cpe23
+		if strings.HasPrefix(cpe, "cpe:/") {
+			typ = spdx.ExternalIdentifierType_Cpe22
+		}
+		pkg.ExternalIdentifiers = append(pkg.ExternalIdentifiers, &spdx.ExternalIdentifier{Type: typ, Identifier: cpe})
+	}
+	pkg.VerifiedUsing = spdxHashes(c.Hashes)
+	for _, external := range c.ExternalBOMs {
+		if external.URL == "" {
+			continue
+		}
+		mediaType := "application/spdx+json"
+		if external.Format == "cyclonedx" {
+			mediaType = "application/vnd.cyclonedx+json"
+		}
+		ref := &spdx.ExternalRef{
+			Type:        spdx.ExternalRefType_ProductMetadata,
+			ContentType: mediaType,
+			Locators:    []string{external.URL},
+		}
+		if external.SHA256 != "" {
+			ref.Comment = "sha256:" + external.SHA256
+		} else if external.SHA1 != "" {
+			ref.Comment = "sha1:" + external.SHA1
+		}
+		pkg.ExternalRefs = append(pkg.ExternalRefs, ref)
+	}
+	return pkg
+}
+
+func spdxHashes(hashes map[string]string) spdx.IntegrityMethodList {
+	var methods spdx.IntegrityMethodList
+	for _, algorithm := range sortedKeys(hashes) {
+		if alg, ok := spdxChecksumAlgorithms[algorithm]; ok {
+			methods = append(methods, &spdx.Hash{Algorithm: alg, Value: hashes[algorithm]})
+		}
+	}
+	return methods
+}
+
+func spdxAgent(a Agent, id string) spdx.AnyAgent {
+	var agent spdx.AnyAgent
+	if a.Person {
+		agent = &spdx.Person{ID: id, Name: a.Name}
+	} else {
+		agent = &spdx.Organization{ID: id, Name: a.Name}
+	}
+	if a.Email != "" {
+		agent.SetExternalIdentifiers(spdx.ExternalIdentifierList{&spdx.ExternalIdentifier{
+			Type: spdx.ExternalIdentifierType_Email, Identifier: a.Email,
+		}})
+	}
+	if a.URL != "" {
+		agent.SetExternalRefs(spdx.ExternalRefList{&spdx.ExternalRef{
+			Type: spdx.ExternalRefType_AltWebPage, Locators: []string{a.URL},
+		}})
+	}
+	return agent
 }
 
 // SPDXNamespace returns a namespace for a document, derived from what it
 // describes so a rebuild produces the same document.
 func SPDXNamespace(primaryRef string) string {
 	return "https://spdx.org/spdxdocs/" + url.PathEscape(primaryRef)
+}
+
+// tools-golang serializes graph nodes and collection members in map order.
+// Normalize the local IDs and sort both before hashing the contents. This
+// makes a destination independent of the namespace of the original SBOM.
+func encodeSPDX(data []byte, base, purl string, rename func(string) string, externalTargets map[string]string) ([]byte, error) {
+	var graph struct {
+		Context json.RawMessage  `json:"@context"`
+		Nodes   []map[string]any `json:"@graph"`
+	}
+	if err := json.Unmarshal(data, &graph); err != nil {
+		return nil, fmt.Errorf("parsing SPDX: %w", err)
+	}
+	var document map[string]any
+	byID := make(map[string]map[string]any, len(graph.Nodes))
+	for _, node := range graph.Nodes {
+		if node["type"] == "SpdxDocument" {
+			document = node
+		}
+		if id, ok := node["spdxId"].(string); ok {
+			byID[id] = node
+			if target := externalTargets[id]; target != "" {
+				node["to"] = []any{target}
+			}
+		}
+		if members, ok := node["element"].([]any); ok {
+			sort.Slice(members, func(i, j int) bool { return fmt.Sprint(members[i]) < fmt.Sprint(members[j]) })
+		}
+	}
+	// Follow the document's root SBOM to its image. Both may already
+	// have absolute IDs when rewriting a previously generated SBOM.
+	root := func(node map[string]any) map[string]any {
+		ids, _ := node["rootElement"].([]any)
+		if len(ids) != 1 {
+			return nil
+		}
+		id, _ := ids[0].(string)
+		return byID[id]
+	}
+	primary := root(root(document))
+	if primary["type"] != "software_Package" {
+		return nil, fmt.Errorf("the SPDX document describes no image")
+	}
+	if rename != nil {
+		for _, node := range []map[string]any{document, primary} {
+			if name, ok := node["name"].(string); ok {
+				node["name"] = rename(name)
+			}
+		}
+		primary["software_packageUrl"] = purl
+	}
+	rebaseSPDX(graph.Nodes, document, base)
+	nodeID := func(n map[string]any) string {
+		if id, ok := n["spdxId"].(string); ok {
+			return id
+		}
+		id, _ := n["@id"].(string)
+		return id
+	}
+	sort.Slice(graph.Nodes, func(i, j int) bool { return nodeID(graph.Nodes[i]) < nodeID(graph.Nodes[j]) })
+	content, err := json.Marshal(graph)
+	if err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256(content)
+	rebaseSPDX(graph.Nodes, document, base+"-"+hex.EncodeToString(sum[:8]))
+	return json.Marshal(graph)
+}
+
+// namespaceMap does not define JSON-LD prefixes. Give each local element
+// an absolute IRI and rewrite the fields that link to it. Leave blank nodes,
+// imported identifiers, license text and other literal values alone.
+func rebaseSPDX(nodes []map[string]any, document map[string]any, namespace string) {
+	previous, _ := document["spdxId"].(string)
+	ids := make(map[string]string, len(nodes))
+	for _, node := range nodes {
+		id, ok := node["spdxId"].(string)
+		if !ok {
+			continue
+		}
+		local, ok := strings.CutPrefix(id, "SPDXRef:")
+		if !ok {
+			local, ok = strings.CutPrefix(id, previous+"#")
+		}
+		if ok {
+			ids[id] = namespace + "#" + local
+		}
+	}
+	document["spdxId"] = namespace
+	namespaces, _ := document["namespaceMap"].([]any)
+	for _, entry := range namespaces {
+		if m, ok := entry.(map[string]any); ok && m["prefix"] == "SPDXRef" {
+			m["namespace"] = namespace + "#"
+		}
+	}
+	for _, node := range nodes {
+		for _, key := range []string{"spdxId", "from", "to", "element", "rootElement", "suppliedBy", "originatedBy", "createdBy", "createdUsing"} {
+			switch ref := node[key].(type) {
+			case string:
+				if id, ok := ids[ref]; ok {
+					node[key] = id
+				}
+			case []any:
+				for i, item := range ref {
+					old, _ := item.(string)
+					if id, ok := ids[old]; ok {
+						ref[i] = id
+					}
+				}
+			}
+		}
+		entries, _ := node["simplelicensing_customIdToUri"].([]any)
+		for _, item := range entries {
+			entry, _ := item.(map[string]any)
+			old, _ := entry["value"].(string)
+			if id, ok := ids[old]; ok {
+				entry["value"] = id
+			}
+		}
+	}
 }

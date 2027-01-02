@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	"sort"
@@ -70,14 +71,37 @@ type ExtractedLicense struct {
 	ID, Name, Text string
 }
 
-// ExternalDocument is another SPDX document that license expressions refer
-// to, as DocumentRef-<id>:LicenseRef-<license>.
+// ExternalDocument is an SPDX document or an individual imported element.
 type ExternalDocument struct {
-	// ID is the DocumentRef-... identifier.
-	ID  string
-	URI string
-	// Algorithm and Checksum are the checksum of the document.
-	Algorithm, Checksum string
+	// ID is a DocumentRef-... prefix for a whole document, or the
+	// LicenseRef-... or AdditionRef-... token mapped to an external element.
+	// References directly by URI have no local ID.
+	ID           string
+	URI          string
+	LocationHint string
+	Hashes       map[string]string
+}
+
+// Agent is a supplier or originator. SPDX distinguishes people from organizations.
+type Agent struct {
+	Name, URL, Email string
+	Person           bool
+	// ExternalID is the IRI of an imported SPDX agent with no local definition.
+	ExternalID string
+}
+
+// Patch describes a modification to a package. A local patch is identified
+// by its name, repository-relative path and hashes, without embedding its contents.
+type Patch struct {
+	Name, Type, URL, Description, Comment string
+	Resolves                              []string
+	Hashes                                map[string]string
+}
+
+func (p Patch) equal(other Patch) bool {
+	return p.Name == other.Name && p.Type == other.Type && p.URL == other.URL &&
+		p.Description == other.Description && p.Comment == other.Comment &&
+		slices.Equal(p.Resolves, other.Resolves) && maps.Equal(p.Hashes, other.Hashes)
 }
 
 // Component is a package, an image, an operating system, ...
@@ -86,18 +110,26 @@ type Component struct {
 	Ref  string
 	Type string
 	// Group is the CycloneDX group (for example a Maven group id), if any.
-	Group       string
-	Name        string
-	Version     string
-	PURL        string
-	CPEs        []string
-	Licenses    []License
-	Supplier    string
-	Description string
-	DownloadURL string
+	Group      string
+	Name       string
+	Version    string
+	PURL       string
+	CPEs       []string
+	Licenses   []License
+	Supplier   Agent
+	Originator Agent
+	// Ancestors are the upstream packages this component derives from.
+	// They are separate from dependencies installed in the image.
+	Ancestors     []Component
+	Patches       []Patch
+	PedigreeNotes string
+	Description   string
+	DownloadURL   string
 	// Hashes maps CycloneDX hash algorithm names ("SHA-256", ...) to hex values.
 	Hashes       map[string]string
 	ExternalBOMs []ExternalBOM
+	// ExternalDependencies are imported SPDX targets outside the local inventory.
+	ExternalDependencies []string
 	// Source is the source package of an operating system package, if an
 	// SBOM it was read from names it (see sourceOf for the others).
 	Source SourcePackage
@@ -113,8 +145,7 @@ type Document struct {
 	// ExtractedLicenses are referenced by LicenseRef-... identifiers in license
 	// expressions inherited from SPDX documents.
 	ExtractedLicenses []ExtractedLicense
-	// ExternalDocuments are the SPDX documents that the license expressions
-	// of inherited packages refer to.
+	// ExternalDocuments are imports from inherited SPDX documents.
 	ExternalDocuments []ExternalDocument
 	Created           time.Time
 	// OmitCycloneDXDependencies leaves the dependency graph out of the
@@ -249,6 +280,16 @@ func (b *Builder) Find(c Component) string {
 }
 
 func mergeInto(into *Component, c Component) {
+	// A package may also appear in a fork's history. Keep that snapshot
+	// intact when merging into either the installed package or the fork.
+	if len(c.Hashes) > 0 {
+		into.Hashes = maps.Clone(into.Hashes)
+	}
+	// Appends must allocate their own storage if the slices are shared.
+	into.CPEs = slices.Clip(into.CPEs)
+	into.Patches = slices.Clip(into.Patches)
+	into.ExternalBOMs = slices.Clip(into.ExternalBOMs)
+	into.ExternalDependencies = slices.Clip(into.ExternalDependencies)
 	fill := func(field *string, value string) {
 		if *field == "" {
 			*field = value
@@ -259,7 +300,25 @@ func mergeInto(into *Component, c Component) {
 	fill(&into.Name, c.Name)
 	fill(&into.Version, c.Version)
 	fill(&into.PURL, c.PURL)
-	fill(&into.Supplier, c.Supplier)
+	mergeAgent := func(dst *Agent, src Agent) {
+		if dst.Name == "" && (dst.ExternalID == "" || src.Name != "") {
+			*dst = src
+		} else if dst.Name == src.Name && dst.Person == src.Person {
+			fill(&dst.URL, src.URL)
+			fill(&dst.Email, src.Email)
+		}
+	}
+	mergeAgent(&into.Supplier, c.Supplier)
+	mergeAgent(&into.Originator, c.Originator)
+	fill(&into.PedigreeNotes, c.PedigreeNotes)
+	if len(c.Ancestors) > 0 {
+		into.Ancestors = mergeAncestors(into.Ancestors, c.Ancestors)
+	}
+	for _, patch := range c.Patches {
+		if !slices.ContainsFunc(into.Patches, patch.equal) {
+			into.Patches = append(into.Patches, patch)
+		}
+	}
 	fill(&into.Description, c.Description)
 	fill(&into.DownloadURL, c.DownloadURL)
 	// The source package: into's own, or else what c knows of it (a scan's
@@ -290,6 +349,39 @@ func mergeInto(into *Component, c Component) {
 			into.ExternalBOMs = append(into.ExternalBOMs, external)
 		}
 	}
+	for _, uri := range c.ExternalDependencies {
+		if !slices.Contains(into.ExternalDependencies, uri) {
+			into.ExternalDependencies = append(into.ExternalDependencies, uri)
+		}
+	}
+}
+
+// Merge histories only within the same descendant. Different forks can
+// describe different parts of their common ancestor's history.
+func mergeAncestors(into, ancestors []Component) []Component {
+	// Reading a shared SPDX graph can leave forks sharing these slices.
+	// Copy the branch we are enriching before changing any of its entries.
+	into = slices.Clone(into)
+	key := func(c Component) string {
+		if c.PURL != "" {
+			return identity(c)
+		}
+		return "ref:" + c.Ref
+	}
+	byID := make(map[string]int, len(into))
+	for i, a := range into {
+		byID[key(a)] = i
+	}
+	for _, a := range ancestors {
+		id := key(a)
+		if i, ok := byID[id]; ok {
+			mergeInto(&into[i], a)
+		} else {
+			byID[id] = len(into)
+			into = append(into, a)
+		}
+	}
+	return into
 }
 
 // identity is what makes two components the same package, whichever source
@@ -438,8 +530,19 @@ func (b *Builder) AddExtractedLicenses(licenses []ExtractedLicense) {
 
 // AddExternalDocuments adds the external documents that are not present yet.
 func (b *Builder) AddExternalDocuments(documents []ExternalDocument) {
+	key := func(d ExternalDocument) string {
+		if d.ID == "" {
+			return d.URI
+		}
+		return d.ID
+	}
+	seen := map[string]bool{}
+	for _, d := range b.doc.ExternalDocuments {
+		seen[key(d)] = true
+	}
 	for _, d := range documents {
-		if !slices.ContainsFunc(b.doc.ExternalDocuments, func(e ExternalDocument) bool { return e.ID == d.ID }) {
+		if !seen[key(d)] {
+			seen[key(d)] = true
 			b.doc.ExternalDocuments = append(b.doc.ExternalDocuments, d)
 		}
 	}

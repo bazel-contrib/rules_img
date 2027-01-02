@@ -24,6 +24,19 @@ toolchain_type(
     visibility = ["//visibility:public"],
 )
 
+# package_metadata 0.0.16 supplies the toolchain implementation but no type.
+toolchain_type(
+    name = "package_metadata_toolchain_type",
+    visibility = ["//visibility:public"],
+)
+
+bzl_library(
+    name = "metadata",
+    srcs = ["metadata.bzl"],
+    visibility = ["//visibility:public"],
+    deps = ["@package_metadata//:srcs"],
+)
+
 resolved_toolchain(
     name = "resolved_toolchain",
     tags = ["manual"],

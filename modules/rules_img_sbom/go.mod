@@ -8,7 +8,7 @@ require (
 	github.com/CycloneDX/cyclonedx-go v0.12.0
 	github.com/anchore/stereoscope v0.4.3
 	github.com/anchore/syft v1.58.0
-	github.com/bazel-contrib/supply-chain/lib/supplychain-go v0.0.0-20261224030640-5fbeda7e2768
+	github.com/bazel-contrib/supply-chain/lib/supplychain-go v0.0.0-20261219113401-3a0319b0a19d
 	github.com/bazelbuild/rules_go v0.66.0
 	github.com/google/uuid v1.6.0
 	github.com/package-url/packageurl-go v0.1.7

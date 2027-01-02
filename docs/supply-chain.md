@@ -199,25 +199,93 @@ scan).
 
 ## Describe your own code: `package_metadata`
 
-Your own targets are described by their [`package_metadata`](https://github.com/bazel-contrib/supply-chain):
-a package URL (purl), licenses and a version. Rulesets attach it to what they fetch (Gazelle's
-`go_deps` does for every Go module, for example); for your own code, add it to the package:
+The SBOM includes packages declared on a layer and its transitive dependencies.
+Rulesets such as Gazelle's `go_deps` attach package metadata to the dependencies they fetch.
+Layer scans can add packages such as the Go standard library compiled into a binary.
+
+To declare richer metadata, add `bazel_dep(name = "package_metadata", version = "0.0.16")`
+to your root `MODULE.bazel`. For example, a fork can declare its supplier and upstream package
+in the same BUILD file as its package URL.
 
 ```starlark
-load("@package_metadata//rules:package_metadata.bzl", "package_metadata")
+load("@package_metadata//:defs.bzl", "package_metadata")
+load("@package_metadata//attributes:defs.bzl", "ancestor", "cpe", "supplier")
+load("@package_metadata//licenses:defs.bzl", "license")
 
 package(default_package_metadata = [":package_metadata"])
 
 package_metadata(
     name = "package_metadata",
+    attributes = [":upstream", ":identifiers", ":supplier", ":terms"],
     purl = "pkg:generic/my-app@1.2.3",
+)
+
+package_metadata(
+    name = "original",
+    purl = "pkg:generic/original-app@1.2.0",
+)
+
+ancestor(name = "upstream", package_metadata = ":original")
+cpe(name = "identifiers", identifiers = ["cpe:2.3:a:example:my-app:1.2.3:*:*:*:*:*:*:*"])
+supplier(name = "supplier", entity_name = "Example", url = "https://example.com")
+license(name = "terms", expression = "MIT OR Apache-2.0")
+```
+
+Both formats report the package's declared SHA-256, SHA-384 and SHA-512 checksums
+(from `integrity`), supplier, originator and CPEs. CycloneDX uses the first CPE for
+`cpe` and stores additional identifiers as `bazel:cpe` properties. It uses the originator's
+name as the publisher. SPDX distinguishes people from organizations.
+
+Use `ancestor` for upstream packages and `patch` for changes applied to them. SPDX links
+packages to ancestors with `descendantOf` and to patch files with `patchedBy`, including
+patch checksums. CycloneDX records ancestors, patch types and resolved issues in
+`pedigree`. A local patch's repository-relative path is included in the report. Its
+contents stay in the repository. See the [attribute rules](https://github.com/bazel-contrib/supply-chain/tree/package_metadata-0.0.16/metadata/attributes)
+for the accepted values.
+
+When importing SPDX 3, the reader accepts both `ancestorOf` and `descendantOf`.
+An ancestor or patch appears in the inventory only if it also has an installed
+role. To bound memory use when expanding shared histories, the reader rejects
+cycles and limits each document to 65,536 ancestor occurrences across packages.
+Expanded license expressions are limited to 1 MiB each and 16 MiB per document.
+The document limit counts each use, including copies in shared package histories.
+
+### Override a dependency's metadata
+
+You can supply missing metadata or replace a dependency's declaration from your own build.
+For example, define an override in `//metadata/BUILD.bazel`.
+
+```starlark
+load("@package_metadata//:defs.bzl", "package_metadata", "package_metadata_toolchain")
+load("@rules_img//img:metadata.bzl", "package_metadata_override")
+
+package_metadata(
+    name = "legacy",
+    purl = "pkg:generic/legacy@1.0",
+)
+
+package_metadata_override(
+    name = "legacy_override",
+    metadata = ":legacy",
+    targets = ["@legacy//lib:core"],
+)
+
+package_metadata_toolchain(
+    name = "overrides",
+    overrides = [":legacy_override"],
+)
+
+toolchain(
+    name = "toolchain",
+    toolchain = ":overrides",
+    toolchain_type = "@rules_img//img:package_metadata_toolchain_type",
 )
 ```
 
-Every layer's dependencies are walked, so whatever a layer is built from ends up in the SBOM, with
-dependencies between packages that follow the build graph. A layer scan adds what package metadata
-doesn't know about, such as the Go standard library compiled into a binary, or the packages of a
-`.deb` unpacked into a layer.
+Register it with `register_toolchains("//metadata:toolchain")` in your root `MODULE.bazel`
+alongside the SBOM toolchain. Use exact target labels. Each target can match one override.
+For a generated file, name its generating rule. The override applies to the SBOM and leaves
+the dependency's sources and build unchanged.
 
 ## Configure SBOM generation
 
@@ -248,7 +316,7 @@ register_toolchains("//:sbom")
 
 | Attribute            | Default                                           | What it does                                                                                                                                                                                                       |
 | -------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `formats`            | `["cyclonedx"]`                                   | `cyclonedx` (CycloneDX 1.6 JSON) and/or `spdx` (SPDX 2.3 JSON). Each SBOM is a referrer of its own.                                                                                                                |
+| `formats`            | `["cyclonedx"]`                                   | `cyclonedx` (CycloneDX 1.6 JSON) and/or `spdx` (SPDX 3.0.1 JSON-LD). Each SBOM is a referrer of its own.                                                                                                                |
 | `sources`            | `["base_sbom", "package_metadata", "layer_scan"]` | What an SBOM is made from: the base image's SBOM, the `package_metadata` of the layers' dependencies, and/or `layer_scan` (syft). A package found by several sources is one component.                         |
 | `base_sbom`          | `inherit`                                         | `inherit` copies the base image's packages into the image's SBOM (scanners like grype read a single document); `reference` only links to the base image's SBOM; `ignore` leaves it out.                           |
 | `scan_pulled_layers` | `best_effort`                                     | With `layer_scan`: scan the layers of pulled base images if they were downloaded (`best_effort`), fail if they weren't (`required`), or don't (`disabled`).                                                      |
@@ -362,7 +430,7 @@ cosign verify-attestation --new-bundle-format --key cosign.pub \
   | jq -r .payload | base64 -d | jq .predicate
 ```
 
-For the SPDX SBOM, use its versioned predicate type, `--type https://spdx.dev/Document/v2.3`. If
+For the SPDX SBOM, use its versioned predicate type, `--type https://spdx.dev/Document/v3.0.1`. If
 you signed with a key and `--tlog-upload=false`, add `--insecure-ignore-tlog=true` to both
 commands. For Notation signatures, see the
 [Notation plugin's README](/modules/rules_img_signer_notation/README.md#verifying).

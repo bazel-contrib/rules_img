@@ -7,6 +7,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/url"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -27,7 +29,7 @@ type Imported struct {
 	Dependencies map[string][]string
 	// ExtractedLicenses are the document's licenses that are not on the SPDX list.
 	ExtractedLicenses []ExtractedLicense
-	// ExternalDocuments are the documents its license expressions refer to.
+	// ExternalDocuments are the document's SPDX imports.
 	ExternalDocuments []ExternalDocument
 	// Reference refers to the document.
 	Reference ExternalBOM
@@ -86,20 +88,32 @@ func Unwrap(data []byte) ([]byte, error) {
 
 // DetectFormat returns "cyclonedx" or "spdx" for an SBOM document, or "".
 func DetectFormat(doc []byte) string {
+	format, _ := detectFormat(doc)
+	return format
+}
+
+// Identify SPDX 3 by its JSON-LD context. A document can contain its
+// elements directly, without a top-level @graph.
+func detectFormat(doc []byte) (format string, spdx3 bool) {
 	var probe struct {
 		BOMFormat   string `json:"bomFormat"`
 		SPDXVersion string `json:"spdxVersion"`
+		Context     any    `json:"@context"`
 	}
 	if json.Unmarshal(doc, &probe) != nil {
-		return ""
+		return "", false
 	}
+	const spdxContext = "https://spdx.org/rdf/3.0.1/spdx-context.jsonld"
+	contexts, _ := probe.Context.([]any)
 	switch {
 	case probe.BOMFormat == "CycloneDX":
-		return "cyclonedx"
+		return "cyclonedx", false
 	case strings.HasPrefix(probe.SPDXVersion, "SPDX-2."):
-		return "spdx"
+		return "spdx", false
+	case probe.Context == spdxContext, slices.Contains(contexts, spdxContext):
+		return "spdx", true
 	}
-	return ""
+	return "", false
 }
 
 // Read parses an SBOM, unwrapping it first (see Unwrap).
@@ -109,13 +123,14 @@ func Read(data []byte) (*Imported, error) {
 		return nil, err
 	}
 	var imported *Imported
-	switch format := DetectFormat(doc); format {
+	format, spdx3 := detectFormat(doc)
+	switch format {
 	case "cyclonedx":
 		imported, err = readCycloneDX(doc)
 	case "spdx":
-		imported, err = readSPDX(doc)
+		imported, err = readSPDX(doc, spdx3)
 	default:
-		return nil, fmt.Errorf("not a CycloneDX or SPDX 2.x JSON document")
+		return nil, fmt.Errorf("not a CycloneDX or SPDX JSON document")
 	}
 	if err != nil {
 		return nil, err
@@ -173,8 +188,12 @@ func readCycloneDX(doc []byte) (*Imported, error) {
 	}
 	sum := sha256.Sum256(identity)
 	scope := hex.EncodeToString(sum[:6])
+	for _, c := range imported.Described {
+		scopeCycloneDXAncestors(c.Ancestors, scope)
+	}
 	scoped := map[string]string{}
 	for i, c := range imported.Components {
+		scopeCycloneDXAncestors(c.Ancestors, scope)
 		// Refs that are scoped already (by the document they first came from,
 		// which an SBOM written here carries over) stay: the same package of the
 		// same base SBOM, inherited by two images, is the same component.
@@ -202,6 +221,20 @@ func readCycloneDX(doc []byte) (*Imported, error) {
 	return imported, nil
 }
 
+// A pedigree has no dependency edges to remap, so prefer a package URL
+// to an ancestor's document-local bom-ref wherever one is available.
+func scopeCycloneDXAncestors(ancestors []Component, scope string) {
+	for i := range ancestors {
+		a := &ancestors[i]
+		if a.PURL != "" {
+			a.Ref = a.PURL
+		} else if !scopedRefPattern.MatchString(a.Ref) {
+			a.Ref = "cdx:" + scope + ":" + a.Ref
+		}
+		scopeCycloneDXAncestors(a.Ancestors, scope)
+	}
+}
+
 func collectCycloneDX(components []cdx.Component, parent string, into *[]Component, contains map[string][]string) {
 	for _, c := range components {
 		component := fromCycloneDX(c)
@@ -213,6 +246,22 @@ func collectCycloneDX(components []cdx.Component, parent string, into *[]Compone
 			collectCycloneDX(*c.Components, component.Ref, into, contains)
 		}
 	}
+}
+
+func fromCycloneDXPatch(patch cdx.Patch) Patch {
+	p := Patch{Type: string(patch.Type), Name: "patch"}
+	if patch.Diff != nil && patch.Diff.URL != "" {
+		p.URL = patch.Diff.URL
+		if u, err := url.Parse(p.URL); err == nil && u.Path != "" {
+			p.Name = path.Base(u.Path)
+		}
+	}
+	if patch.Resolves != nil {
+		for _, issue := range *patch.Resolves {
+			p.Resolves = append(p.Resolves, issue.ID)
+		}
+	}
+	return p
 }
 
 func fromCycloneDX(c cdx.Component) Component {
@@ -235,8 +284,35 @@ func fromCycloneDX(c cdx.Component) Component {
 	if c.CPE != "" {
 		component.CPEs = []string{c.CPE}
 	}
-	if c.Supplier != nil {
-		component.Supplier = c.Supplier.Name
+	if c.Properties != nil {
+		for _, property := range *c.Properties {
+			if property.Name == "bazel:cpe" && !slices.Contains(component.CPEs, property.Value) {
+				component.CPEs = append(component.CPEs, property.Value)
+			}
+		}
+	}
+	if supplier := c.Supplier; supplier != nil {
+		component.Supplier.Name = supplier.Name
+		if supplier.URL != nil && len(*supplier.URL) > 0 {
+			component.Supplier.URL = (*supplier.URL)[0]
+		}
+		if supplier.Contact != nil && len(*supplier.Contact) > 0 {
+			component.Supplier.Email = (*supplier.Contact)[0].Email
+		}
+	}
+	component.Originator.Name = c.Publisher
+	if pedigree := c.Pedigree; pedigree != nil {
+		component.PedigreeNotes = pedigree.Notes
+		if pedigree.Ancestors != nil {
+			for _, ancestor := range *pedigree.Ancestors {
+				component.Ancestors = append(component.Ancestors, fromCycloneDX(ancestor))
+			}
+		}
+		if pedigree.Patches != nil {
+			for _, patch := range *pedigree.Patches {
+				component.Patches = append(component.Patches, fromCycloneDXPatch(patch))
+			}
+		}
 	}
 	if c.Licenses != nil {
 		for _, choice := range *c.Licenses {
@@ -299,10 +375,7 @@ var spdxPurposeTypes = map[string]string{
 	"OPERATING_SYSTEM": TypeOperatingSystem,
 }
 
-func readSPDX(doc []byte) (_ *Imported, err error) {
-	if err := checkSPDXElements(doc); err != nil {
-		return nil, fmt.Errorf("parsing SPDX: %w", err)
-	}
+func readSPDX(doc []byte, spdx3 bool) (_ *Imported, err error) {
 	// The document comes from a registry: whatever else the decoder can't
 	// cope with is an unreadable SBOM, not a crash.
 	defer func() {
@@ -310,6 +383,16 @@ func readSPDX(doc []byte) (_ *Imported, err error) {
 			err = fmt.Errorf("parsing SPDX: %v", r)
 		}
 	}()
+	if spdx3 {
+		return readSPDX3(doc)
+	}
+	var elements map[string]json.RawMessage
+	if err := json.Unmarshal(doc, &elements); err != nil {
+		return nil, err
+	}
+	if err := checkSPDXElements(elements); err != nil {
+		return nil, fmt.Errorf("parsing SPDX: %w", err)
+	}
 	document, err := spdxjson.Read(bytes.NewReader(doc))
 	if err != nil {
 		return nil, fmt.Errorf("parsing SPDX: %w", err)
@@ -331,12 +414,14 @@ func readSPDX(doc []byte) (_ *Imported, err error) {
 		components[pkg.PackageSPDXIdentifier] = component
 		order = append(order, pkg.PackageSPDXIdentifier)
 	}
-	type externalDoc struct{ URI, SHA1 string }
+	type externalDoc struct{ URI, SHA1, SHA256 string }
 	externalDocs := map[string]externalDoc{}
 	for _, external := range document.ExternalDocumentReferences {
 		doc := externalDoc{URI: external.URI}
 		if external.Checksum.Algorithm == common.SHA1 {
 			doc.SHA1 = external.Checksum.Value
+		} else if external.Checksum.Algorithm == common.SHA256 {
+			doc.SHA256 = external.Checksum.Value
 		}
 		externalDocs[string(external.DocumentRefID)] = doc
 	}
@@ -355,6 +440,7 @@ func readSPDX(doc []byte) (_ *Imported, err error) {
 							Format:      "spdx",
 							URL:         external.URI,
 							SHA1:        external.SHA1,
+							SHA256:      external.SHA256,
 							DescribedID: "SPDXRef-" + string(b.ElementRefID),
 						})
 						components[a.ElementRefID] = c
@@ -419,10 +505,10 @@ func readSPDX(doc []byte) (_ *Imported, err error) {
 		id := scopeLicenseRefs("DocumentRef-"+string(external.DocumentRefID), scope[:12])
 		if used[id] {
 			imported.ExternalDocuments = append(imported.ExternalDocuments, ExternalDocument{
-				ID:        id,
-				URI:       external.URI,
-				Algorithm: string(external.Checksum.Algorithm),
-				Checksum:  external.Checksum.Value,
+				ID:           id,
+				URI:          external.URI,
+				LocationHint: external.URI,
+				Hashes:       map[string]string{cycloneDXHashAlgorithm(string(external.Checksum.Algorithm)): external.Checksum.Value},
 			})
 		}
 	}
@@ -435,9 +521,9 @@ var (
 	// is a bom-ref like any other.
 	scopedRefPattern = regexp.MustCompile(`^(cdx|spdx):[0-9a-f]{12}:`)
 	// licenseRefPattern matches the license references of an SPDX license
-	// expression: LicenseRef-<id>, possibly of another document,
+	// expression: LicenseRef-<id> or AdditionRef-<id>, possibly of another document,
 	// DocumentRef-<doc>:LicenseRef-<id>.
-	licenseRefPattern = regexp.MustCompile(`(DocumentRef-[A-Za-z0-9.\-]+:)?LicenseRef-[A-Za-z0-9.\-]+|DocumentRef-[A-Za-z0-9.\-]+`)
+	licenseRefPattern = regexp.MustCompile(`(DocumentRef-[A-Za-z0-9.\-]+:)?(?:LicenseRef|AdditionRef)-[A-Za-z0-9.\-]+|DocumentRef-[A-Za-z0-9.\-]+`)
 	// documentRefPattern matches the DocumentRef-<doc> of a reference to a
 	// license of another document.
 	documentRefPattern = regexp.MustCompile(`(DocumentRef-[A-Za-z0-9.\-]+):LicenseRef-`)
@@ -450,7 +536,7 @@ var (
 func scopeLicenseRefs(expression, scope string) string {
 	return licenseRefPattern.ReplaceAllStringFunc(expression, func(ref string) string {
 		local, other, external := strings.Cut(ref, ":")
-		for _, prefix := range []string{"DocumentRef-", "LicenseRef-"} {
+		for _, prefix := range []string{"DocumentRef-", "LicenseRef-", "AdditionRef-"} {
 			if strings.HasPrefix(local, prefix) {
 				local = prefix + scope + "-" + strings.TrimPrefix(local, prefix)
 			}
@@ -464,11 +550,7 @@ func scopeLicenseRefs(expression, scope string) string {
 
 // checkSPDXElements rejects a document with a null among its packages, files,
 // snippets or relationships, which the decoder would dereference.
-func checkSPDXElements(doc []byte) error {
-	var elements map[string]json.RawMessage
-	if err := json.Unmarshal(doc, &elements); err != nil {
-		return err
-	}
+func checkSPDXElements(elements map[string]json.RawMessage) error {
 	for _, key := range []string{"packages", "files", "snippets", "relationships", "hasExtractedLicensingInfos", "externalDocumentRefs"} {
 		raw, ok := elements[key]
 		if !ok {
@@ -512,11 +594,7 @@ func fromSPDX(pkg *spdx.Package, scope string) Component {
 		component.Ref = "spdx:" + scope + ":" + string(pkg.PackageSPDXIdentifier)
 	}
 	if pkg.PackageSupplier != nil && pkg.PackageSupplier.Supplier != "" && pkg.PackageSupplier.Supplier != "NOASSERTION" {
-		// "Person: " stays (an organization is what a supplier is by default).
-		component.Supplier = pkg.PackageSupplier.Supplier
-		if pkg.PackageSupplier.SupplierType == "Person" {
-			component.Supplier = "Person: " + component.Supplier
-		}
+		component.Supplier = Agent{Name: pkg.PackageSupplier.Supplier, Person: pkg.PackageSupplier.SupplierType == "Person"}
 	}
 	// The declared and the concluded license are different statements, and
 	// both are kept: the concluded one first, which CycloneDX shows.
@@ -545,14 +623,14 @@ func cycloneDXHashAlgorithm(algorithm string) string {
 	switch algorithm {
 	case "SHA1":
 		return "SHA-1"
+	case "SHA224":
+		return "SHA-224"
 	case "SHA256":
 		return "SHA-256"
 	case "SHA384":
 		return "SHA-384"
 	case "SHA512":
 		return "SHA-512"
-	case "SHA3-256", "SHA3-384", "SHA3-512", "MD5":
-		return algorithm
 	}
 	return algorithm
 }
