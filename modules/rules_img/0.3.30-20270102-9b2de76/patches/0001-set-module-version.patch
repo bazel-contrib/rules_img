@@ -1,0 +1,10 @@
+--- a/MODULE.bazel
++++ b/MODULE.bazel
+@@ -1,6 +1,6 @@
+ module(
+     name = "rules_img",
+-    version = "0.3.29",
++    version = "0.3.30-20270102-9b2de76",
+     bazel_compatibility = [">=8.0.0"],
+ )
+ 
