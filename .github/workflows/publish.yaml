@@ -8,6 +8,10 @@ on:
       tag_name:
         required: true
         type: string
+      author_name:
+        type: string
+      author_email:
+        type: string
       tag_prefix:
         description: Prefix stripped from the tag to compute the module version (e.g. 'v', or '<module>-v' for an independently versioned module such as 'rules_img_sbom-v').
         required: false
@@ -44,6 +48,18 @@ jobs:
     uses: bazel-contrib/publish-to-bcr/.github/workflows/publish.yaml@v1.4.2
     with:
       tag_name: ${{ inputs.tag_name }}
+      # Use the human actor for direct pushes and manual retries. Dispatches
+      # via GITHUB_TOKEN run as a bot, so tag.py forwards the checklist operator.
+      # Keep the name and email together and leave the bot as committer.
+      author_name: >-
+        ${{ github.actor_id && !endsWith(github.actor, '[bot]') && github.actor
+            || inputs.author_email && inputs.author_name
+            || 'malt3' }}
+      author_email: >-
+        ${{ github.actor && github.actor_id && !endsWith(github.actor, '[bot]')
+            && format('{0}+{1}@users.noreply.github.com', github.actor_id, github.actor)
+            || inputs.author_name && inputs.author_email
+            || '1780588+malt3@users.noreply.github.com' }}
       # For an independently versioned module's tag (e.g. rules_img_sbom-v0.0.1)
       # the module version is the tag with tag_prefix stripped; the main release
       # keeps 'v'.

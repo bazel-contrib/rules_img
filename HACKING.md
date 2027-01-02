@@ -175,6 +175,12 @@ The workflow starts the existing release workflows at the new tags. Check their
 individual runs for build and publication status. If a dispatch fails after the
 push, the log prints the `gh workflow run` commands to retry it.
 
+For the BCR contributor license agreement (CLA) check, the registry commit uses
+the checklist operator's GitHub login and noreply email. Direct tag pushes and
+manual publish retries use the person who started them. If a bot starts a release
+without a human operator, the author defaults to `malt3`
+(`1780588+malt3@users.noreply.github.com`). GitHub Actions remains the committer.
+
 ### Adding a New Compression Algorithm
 
 1. Implement the compressor in `img_tool/pkg/compress/`
