@@ -716,6 +716,7 @@ linux/arm64).
     - [`layer_from_file`](docs/layer.md#layer_from_file) - Create layers from custom blobs (not tar files)
     - [`oras_file_layer`](docs/oras.md#oras_file_layer) - Create oras artifact layers from individual files
     - [`oras_layer`](docs/oras.md#oras_layer) - Create oras tree layers from files and directories
+- `img` tool [![Go Reference](https://pkg.go.dev/badge/github.com/bazel-contrib/rules_img/img_tool.svg)](https://pkg.go.dev/github.com/bazel-contrib/rules_img/img_tool)
 - [Maintaining Pulled Images](docs/maintaining-pulled-images.md) - `bazel run @rules_img//img/pull:update` (and `:pin`, `:referrers`, `:list`) to update pulled base images to newer versions, and pin their tags and referrers (signatures, SBOMs), with buildozer
 - [Platforms Guide](docs/platforms.md) - Working with Bazel platforms, architecture variants, and multi-platform builds
 - [Supply Chain Security](docs/supply-chain.md) - SBOMs for every image (from base image SBOMs, `package_metadata` and layer scans), pushed, signed and attested along with the image
